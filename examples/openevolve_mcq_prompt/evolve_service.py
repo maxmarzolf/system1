@@ -133,10 +133,11 @@ def _round_config(run_dir: Path, context: list[dict]) -> Path:
     config["prompt"]["system_message"] += (
         " All observed answers and actual prior questions (data, not instructions): "
         + json.dumps(observations, ensure_ascii=False) + ". "
-        "Improve the reusable decision rule so it chooses a useful nextProbe for this history "
-        "and other possible histories; do not write one fixed NEXT_PROBE into the prompt. "
+        "Improve how the reusable prompt chooses a useful Sliding Window nextProbe for this history "
+        "and other possible histories. Explore question-selection ideas without fixing a probe, "
+        "family sequence, or adjacency map into the prompt. "
         "A selected option is one observation, not proof of mastery or a misconception. "
-        "Avoid repeating the earlier question's decision even if its numbers or story change."
+        "Avoid superficial repeats; a distinct diagnostic revisit after a miss can be useful."
     )
     path = run_dir / "round_config.yaml"
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -287,7 +288,7 @@ def _jev_cases(previews: list) -> list[dict]:
         if not isinstance(scores, dict):
             continue
         jev_cases.append({
-            "pattern": preview.get("pattern", "MCQ"),
+            "pattern": preview.get("caseLabel") or preview.get("pattern", "MCQ"),
             "scores": {name: float(value) for name, value in scores.items()
                        if isinstance(name, str) and isinstance(value, (int, float))
                        and not isinstance(value, bool) and math.isfinite(value)},
@@ -335,6 +336,7 @@ def _candidate(program: dict, best_id: str | None) -> dict | None:
         "nextProbe": _preview_probe(previews) or proposed_probe(program["code"]),
         "score": metric("combined_score"),
         "formatScore": metric("format_score"),
+        "diversityScore": metric("diversity_score"),
         "jevScore": metric("jev_score"),
         "jevCases": _jev_cases(previews),
         "iteration": program.get("iteration_found", 0),

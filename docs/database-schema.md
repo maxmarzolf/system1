@@ -6,7 +6,7 @@ The tables fall into three groups:
 
 - **Content catalog:** what you practice. Seeded from code at boot whenever the code catalogs change.
 - **Practice records:** what you did. Written by `POST /api/attempts`.
-- **Signal registry and settings:** how every modality's answers are graded, and the server-side grading, generation and practice settings. Signals are seeded once (insert-if-missing), then owned by `/admin`. See [grading.md](grading.md).
+- **Signal registry and settings:** how every modality's answers are graded, and the server-side grading, generation and practice settings. Signals are seeded once (insert-if-missing), then owned by `/admin`. See [grading.md](grading.md). The separate `signal_static` table holds a curated skill checklist.
 
 ## Entity relationships
 
@@ -143,6 +143,14 @@ erDiagram
         varchar source "jev | deterministic | llm-grader | answer-key"
         varchar model
     }
+    signal_static {
+        varchar signal_key PK "sliding-window-01-01, ..."
+        varchar algorithm_slug
+        smallint section_order
+        text section_title
+        smallint item_order
+        text signal_text
+    }
     signal_definition_revision {
         bigserial id PK
         varchar subject
@@ -205,8 +213,9 @@ erDiagram
 
 ## Signal registry and settings
 
-These tables make grading data-driven for every modality. See [backend-architecture.md](backend-architecture.md) for the code side.
+The registry tables make grading data-driven for every modality. See [backend-architecture.md](backend-architecture.md) for the code side.
 
+- **`signal_static`:** 159 ordered, self-contained sliding-window skill statements in 13 sections, derived from the curated checklist. Each statement has a stable key. This is reference content; it does not change live grading unless a future feature explicitly reads it.
 - **`signal_definition`:** one row per signal, keyed by `(modality, key)`, so modalities can share keys with the same meaning (`nearMiss`, `completionTime`). A signal is either a Jev question (`source = 'jev'`, with a `primitive`) or a deterministic implementation registered in code (`source = 'deterministic'`, with an `implementation` such as `completionTime`). The `signal_definition_source_fields_check` constraint enforces that split.
   - `scope` is `general` (applies to every item of the modality) or an algorithm slug (applies only to that algorithm's items). It is checked in code, not by a foreign key.
   - Signals are archived, never deleted: past evaluations refer to their keys.
@@ -273,3 +282,8 @@ Relational signals:
 
 - **`0016`** adds `signal_definition.id` and the `correctness` role, turns each `signal_evaluation_directive` row into a `correctness` definition (same version; history moves to `<modality>:correctness`), archives definitions for orphan keys in old evaluations, creates `submission_evaluation` and `submission_signal`, adds `submission.elapsed_ms`, `flow_context` and `modality_context`, and backfills all of them by splitting each stored evaluation with the app's own `split_evaluation`.
 - **`0017`** checks, from the JSON itself, that every evaluation has its row and every signal its row (it stops the upgrade if not), then drops `submission.signals` and `signal_evaluation_directive`.
+
+Static skill statements:
+
+- **`0018`** creates `signal_static` and inserts the 102 sliding-window skill statements from the supplied checklist.
+- **`0019`** replaces those statements with 159 standalone atomic concepts and removes `signal_static.section_intro`.

@@ -22,7 +22,7 @@ Grading:
 |---|---|---|
 | Frontend | React 19, Vite, TypeScript, react-router, CodeMirror, three.js | 5173 |
 | Backend | Python 3.12, FastAPI, asyncpg (raw SQL) | 3001 |
-| Database | PostgreSQL 16 | 5432 |
+| Database | PostgreSQL 16 | 5433 on the host, 5432 in Docker |
 | Runtime | Docker Compose (`flashcard-postgres`, `flashcard-backend`, `flashcard-frontend`, `flashcard-evolve`) | n/a |
 
 ## Getting started
@@ -36,6 +36,8 @@ docker compose up -d --build
 ```
 
 Open http://localhost:5173 (Journey; press Enter to start practicing). Or run the Vite dev server yourself (`npm run dev:client`) against the containers.
+
+For pgAdmin, register the database with host `127.0.0.1`, port `5433`, database `flashcard_db`, username `flashcard_user`, and password `flashcard_password`. Port 5432 on the host may belong to a separate local PostgreSQL installation.
 
 Configuration lives in `backend/.env` (gitignored). The backend reads it only when the container is **created**, so after editing it run `docker compose up -d backend`, not `restart`.
 
@@ -148,7 +150,7 @@ WebGL is replaced with a fake renderer, so the terrain's scene, camera and hover
 Run from `backend/`. With the Docker Postgres running, point tests at it with `DATABASE_URL`:
 
 ```bash
-cd backend && DATABASE_URL=postgresql://flashcard_user:flashcard_password@localhost:5432/flashcard_db ../.venv/bin/python -m coverage run -m pytest -q && ../.venv/bin/python -m coverage report
+cd backend && DATABASE_URL=postgresql://flashcard_user:flashcard_password@localhost:5433/flashcard_db ../.venv/bin/python -m coverage run -m pytest -q && ../.venv/bin/python -m coverage report
 ```
 
 Unit tests only (no database):

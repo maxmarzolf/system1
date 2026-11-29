@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_MODEL = "jev-latest"
-SCORE_WEIGHTS = {"distractors": 2, "state_consistency": 3}
+SCORE_WEIGHTS = {"distractors": 2, "state_consistency": 3, "probe_alignment": 2, "novelty": 4}
 
 
 def proposed_probe(prompt: str) -> str:
@@ -30,57 +30,50 @@ def response_probe(raw: str) -> str:
 
 
 def judge_mcq(prompt: str, case: dict, raw: str, reviews: list[dict] | None = None,
-              api_key: str | None = None) -> dict:
+              api_key: str | None = None, prior_questions: list[dict] | None = None) -> dict:
     key = api_key or os.getenv("TYPESAFE_API_KEY", "").strip()
     if not key:
         raise RuntimeError("Set TYPESAFE_API_KEY before using Jev")
 
     related = [review for review in reviews or [] if review.get("pattern") == case["pattern"]]
     from evaluator import answer_history
-    history = answer_history(related)
+    history = prior_questions if prior_questions is not None else answer_history(related)
     questions = {
         "grounded": {"type": "noul", "instructions":
-            "Is the generated MCQ specifically grounded in the requested Sliding Window skill?"},
+            "Does the MCQ test a specific, useful Sliding Window reasoning decision under clearly stated assumptions?"},
         "one_correct": {"type": "noul", "instructions":
-            "Does the MCQ have exactly one defensibly correct answer for the stated numerical state?"},
+            "Does the MCQ have exactly one defensibly correct answer for the stated problem and assumptions?"},
         "distractors": {"type": "noul", "instructions":
-            "Are all three incorrect choices plausible mistakes at this exact step? "
-            "An unrelated reset, restart, or obviously absurd action is a weak distractor even "
-            "when the correct answer is clear."},
+            "Are all three incorrect choices plausible mistakes for this exact Sliding Window decision? "
+            "Reset, restart, or switch-algorithm actions are filler unless genuinely plausible here. "
+            "A choice that becomes correct under an unstated assumption is also weak."},
         "state_consistency": {"type": "noul", "instructions":
-            "Are all stated window elements, sums, removals, and comparisons with the limit "
-            "arithmetically and logically consistent? Check the actual numbers. If the question "
-            "claims a window is still above the limit when its sum is at or below the limit, "
-            "answer no even if the intended lesson is clear."},
+            "Are the stated example, window boundaries, updates, arithmetic, and validity checks "
+            "internally consistent? Check any concrete numbers and trace against the stated assumptions."},
         "explanation": {"type": "noul", "instructions":
             "Does the explanation accurately justify the correct choice and teach the decision?"},
-        "policy_use": {"type": "noul", "instructions":
-            "Does generation_prompt give a reusable rule for choosing nextProbe from the input's answerHistory, "
-            "and does the generated response follow that rule? A fixed probe written into the prompt "
-            "is not a reusable rule. If nextProbe is empty, answer no."},
         "probe_choice": {"type": "noul", "instructions":
-            "Does proposed_probe name a specific, useful NEXT Sliding Window reasoning decision, "
-            "chosen with the observed answer history in mind? With no history, judge specificity and usefulness. "
-            "A correct answer alone does not prove mastery or demand greater difficulty. "
-            "If proposed_probe is empty, answer no. Judge the proposal, "
-            "not a supposed diagnosis of the learner."},
+            "Does proposed_probe name a specific, useful Sliding Window decision for the next question? "
+            "With history, judge whether it is a sensible next test given the actual prior questions. "
+            "A correct or incorrect answer is only one observation. An informative revisit after a miss is allowed. "
+            "If proposed_probe is empty, answer no."},
         "probe_alignment": {"type": "noul", "instructions":
-            "Does solving the generated MCQ actually require the specific proposed_probe decision, "
-            "rather than merely mentioning it or asking the generic move-left rule? If proposed_probe "
-            "is empty, answer no."},
+            "Does solving the generated MCQ actually require the specific proposed_probe decision? "
+            "Merely mentioning the probe does not count. If proposed_probe is empty, answer no."},
     }
     if history:
         questions["novelty"] = {"type": "noul", "instructions":
-            "Compared with the prior generated questions in answer_history, does this MCQ test a "
-            "materially different reasoning decision? Changed numbers, setting, or wording alone do not count. "
-            "Judge the generated MCQ, not a promise in the prompt."}
+            "Compared with answer_history, is this MCQ more informative than a superficial repeat? "
+            "A different reasoning decision qualifies. After a miss, a distinct diagnostic angle on the "
+            "same concept can also qualify. Reasking the same decision with changed numbers, wording, "
+            "or story does not qualify, even after an incorrect answer."}
 
     payload = {
         "model": JEV_MODEL,
         "state": {
             "generation_prompt": prompt,
             "proposed_probe": response_probe(raw),
-            "requested_case": {"pattern": case["pattern"], "skill": case["skill"]},
+            "requested_case": {"pattern": case["pattern"]},
             "generated_response": raw,
             "answer_history": history,
             "human_reviews": [item for item in related[-3:] if item.get("kind") != "answer"],

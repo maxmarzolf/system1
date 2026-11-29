@@ -14,7 +14,7 @@
       "name": "backend",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "DATABASE_URL=postgresql://flashcard_user:flashcard_password@localhost:5432/flashcard_db",
+        "DATABASE_URL=postgresql://flashcard_user:flashcard_password@localhost:5433/flashcard_db",
         ".venv/bin/python",
         "-m",
         "uvicorn",

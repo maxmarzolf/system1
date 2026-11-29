@@ -44,7 +44,7 @@ class EvolveServiceTests(unittest.TestCase):
                 message = config["prompt"]["system_message"]
                 self.assertIn("Move right", message)
                 self.assertIn("Earlier question", message)
-                self.assertIn("reusable decision rule", message)
+                self.assertIn("question-selection ideas", message)
                 self.assertEqual(detail["baseIteration"], 3)
                 self.assertEqual(detail["iterations"], 1)
                 self.assertEqual(detail["completedIterations"], 0)

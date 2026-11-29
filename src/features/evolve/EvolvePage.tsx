@@ -22,6 +22,7 @@ type Candidate = {
   nextProbe?: string
   score: number | null
   formatScore?: number | null
+  diversityScore?: number | null
   jevScore?: number | null
   jevCases?: { pattern: string; scores: Record<string, number>; feedback?: JevFeedback[] }[]
   iteration: number
@@ -61,11 +62,11 @@ const jevMetricLabel = (name: string) => ({
   explanation: 'Explanation',
   probe_choice: 'Next probe',
   probe_alignment: 'Probe alignment',
-  novelty: 'New reasoning task',
+  novelty: 'History fit',
   review_alignment: 'Review alignment',
 } as Record<string, string>)[name] ?? name.replace(/_/g, ' ')
 const previewJevCases = (previews: McqPreview[]) => previews.flatMap((preview) =>
-  preview.jev?.scores ? [{ pattern: preview.pattern, scores: preview.jev.scores,
+  preview.jev?.scores ? [{ pattern: preview.caseLabel || preview.pattern, scores: preview.jev.scores,
     feedback: preview.jev.feedback }] : [])
 const dateLabel = (value: string) => new Date(value).toLocaleString(undefined, {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -303,7 +304,7 @@ export default function EvolvePage() {
         <div className="evolve-facts" aria-label="Experiment configuration">
           <div><span>Target</span><strong>Sliding Window MCQ prompt</strong></div>
           <div><span>Next run model</span><strong>OpenAI · {overview?.model ?? 'gpt-5.4'}</strong></div>
-          <div><span>Next run evaluation</span><strong>{overview?.jevReady ? 'Jev + format · 1 case' : 'Format · 1 case'}</strong></div>
+          <div><span>Next run evaluation</span><strong>{overview?.jevReady ? 'Jev + format + variety · 3 cases' : 'Format + variety · 3 cases'}</strong></div>
           <div><span>Search</span><strong>{overview?.iterations ?? 3} initial · 1 per answer</strong></div>
         </div>
 
@@ -461,9 +462,10 @@ export default function EvolvePage() {
                   <span className="evolve-candidate-score">{scoreLabel(candidate.score)}</span>
                   {candidate.nextProbe && <span className="evolve-candidate-probe">Next probe: {candidate.nextProbe}</span>}
                   <span className="evolve-score-track"><span style={{ width: `${Math.max(0, Math.min((candidate.score ?? 0) * 100, 100))}%` }} /></span>
-                  {candidate.jevScore != null && <span className="evolve-candidate-metrics">
-                    <span>Format {scoreLabel(candidate.formatScore ?? null)}</span>
-                    <span>Jev {scoreLabel(candidate.jevScore)}</span>
+                  {candidate.formatScore != null && <span className="evolve-candidate-metrics">
+                    <span>Format {scoreLabel(candidate.formatScore)}</span>
+                    {candidate.jevScore != null && <span>Jev {scoreLabel(candidate.jevScore)}</span>}
+                    {candidate.diversityScore != null && <span>Variety {scoreLabel(candidate.diversityScore)}</span>}
                   </span>}
                   {selectedCandidate?.id === candidate.id && (candidate.jevCases?.length ?? 0) > 0 &&
                     <span className="evolve-candidate-jev-cases">

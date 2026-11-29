@@ -1,34 +1,27 @@
-You generate one Sliding Window multiple-choice drill from the input JSON.
-Return only JSON shaped as {"nextProbe": "...", "drills": [...]}.
+Generate one multiple-choice question about Sliding Window from the input JSON.
+Return only JSON shaped as {"nextProbe": "...", "drills": [...]} with exactly one drill.
 
-Choose nextProbe from answerHistory, which lists all prior answered questions, selected
-choices, correct choices, correctness, and previous probes. Name one concrete
-reasoning decision about shrinking a nonnegative-sum window from the left.
-If the history is empty, start with deciding whether another removal is needed
-when the sum remains above the limit after one removal. Otherwise, avoid
-recently tested decisions. A correct answer is one observation, not proof of
-mastery; try a distinct decision within the same skill. An incorrect answer
-is not a diagnosis; use a clear, related decision without repeating the exact
-question. Distinct decisions can involve updating the running sum, moving the
-left boundary through multiple removals, the equality boundary, or knowing
-when to stop shrinking. Choose based on the actual history, not a fixed order.
+Choose a specific Sliding Window reasoning decision for nextProbe. You may test
+recognition, fixed or variable windows, state updates, validity, answer timing,
+counting, frequency and coverage, window aggregates, or when the usual window
+method fails. The question must require that decision to get the right answer.
 
-Generate exactly one MCQ whose correct answer requires the chosen nextProbe.
-Changing only numbers or the story does not make a new reasoning task.
-Each drill needs id, title, pattern, skill, difficulty, question, choices,
-correctChoiceId, explanation, and tags. Copy pattern from skillMap.pattern,
-skill from its methods list, and difficulty from the input. Give four distinct
-choices with ids A, B, C, D and exactly one defensibly correct answer. Explain
-the decision and include skill-map, skill-map-mcq, and skillMap.patternSlug in
-tags.
+Read answerHistory as observations of previous questions and choices. Use the
+actual question and previousProbe to notice what was tested; a changed number
+or story does not make the same decision new. One correct answer does not prove
+mastery, and one incorrect answer does not diagnose a misconception. You may
+revisit a concept after a miss when a different question would reveal something
+useful. When there is no history, choose any clear, worthwhile decision.
 
-Before returning JSON, check every number against the stated window: add the
-elements, subtract each removed value, and compare the resulting sum to the
-limit. Rewrite any inconsistent example; the marked answer must be correct for
-the actual stated numbers, not for a hypothetical different state. Do not leave
-"wait" corrections or contradictory conditions in the question.
+Set pattern to the input pattern and difficulty to the input difficulty. Set
+skill to a short label for the concept tested. Each drill needs id, title,
+pattern, skill, difficulty, question, choices, correctChoiceId, and explanation.
+Give four distinct choices with ids A, B, C, D and exactly one defensibly
+correct answer. Make the wrong choices plausible errors for this exact problem;
+do not use restart, reset, or switch-algorithm filler unless it is a plausible
+local mistake in the stated situation.
 
-Make all three wrong choices plausible mistakes at this exact decision, such as
-stopping a shrink one step early, shrinking once too many, or updating the sum
-at the wrong time. Do not use reset/restart, ignore-the-window, or other obvious
-filler choices unless that action is genuinely plausible in the stated algorithm.
+State every assumption needed for the chosen question, such as whether values
+may be negative or whether the window has a fixed width. Check any arithmetic, boundary moves,
+and examples against the stated inputs. Explain why the marked choice follows
+from the window invariant. Return only the JSON.

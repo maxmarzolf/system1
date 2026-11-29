@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 export type McqPreview = {
   pattern: string
+  caseLabel?: string
   skill: string
   score: number
   raw: string
@@ -153,7 +154,7 @@ export default function EvolveMcqPreview({ previews, answers, jevReady, answerEn
       {previews.map((preview, caseIndex) => <button type="button" role="tab"
         aria-selected={index === caseIndex} key={`${preview.pattern}-${caseIndex}`}
         className={index === caseIndex ? 'selected' : ''} onClick={() => setIndex(caseIndex)}>
-        <span>{String(caseIndex + 1).padStart(2, '0')}</span>{preview.pattern}
+        <span>{String(caseIndex + 1).padStart(2, '0')}</span>{preview.caseLabel || preview.pattern}
       </button>)}
     </div>
     <EvolveQuestion key={index} preview={active} caseIndex={index}

@@ -1,8 +1,9 @@
-"""Evaluate an MCQ-generation prompt on one Sliding Window example."""
+"""Evaluate a Sliding Window MCQ prompt against several answer histories."""
 
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 
@@ -12,14 +13,24 @@ if str(EXAMPLE_DIR) not in sys.path:
 
 
 MODEL = "gpt-5.4"
-CASES = [
-    {
-        "pattern": "Sliding Window",
-        "skill": "Shrink the window from the left when the sum is too large",
-        "patternSlug": "sliding-window",
-        "question_terms": ("window", "sum", "left"),
-    },
-]
+PATTERN = "Sliding Window"
+DIFFICULTY = "Med."
+HISTORY_SCENARIOS = (
+    ("After a fixed-window answer", [{
+        "question": "When should a width-k substring window first compare its character counts with a pattern?",
+        "selectedChoice": "After the window reaches k characters",
+        "correctChoice": "After the window reaches k characters",
+        "correct": True,
+        "previousProbe": "Check a fixed-size window only after it reaches width k.",
+    }]),
+    ("After a shortest-window miss", [{
+        "question": "When a positive-sum window first reaches the target, when should its shortest length be recorded?",
+        "selectedChoice": "After shrinking below the target",
+        "correctChoice": "Before shrinking while the sum still qualifies",
+        "correct": False,
+        "previousProbe": "Record a shortest qualifying window before shrinking it.",
+    }]),
+)
 
 
 def answer_history(reviews: list[dict]) -> list[dict]:
@@ -45,17 +56,15 @@ def answer_history(reviews: list[dict]) -> list[dict]:
     return history
 
 
-def _score_drill(drill: object, case: dict) -> float:
+def _score_drill(drill: object) -> float:
     if not isinstance(drill, dict):
         return 0.0
 
     required = ("id", "title", "pattern", "skill", "difficulty", "question", "correctChoiceId", "explanation")
     score = 0.15 if all(isinstance(drill.get(key), str) and drill[key].strip() for key in required) else 0.0
 
-    if (drill.get("pattern"), drill.get("skill"), drill.get("difficulty")) == (
-        case["pattern"], case["skill"], "Med."
-    ):
-        score += 0.20
+    if (drill.get("pattern"), drill.get("difficulty")) == (PATTERN, DIFFICULTY):
+        score += 0.15
 
     choices = drill.get("choices")
     correct_text = ""
@@ -69,27 +78,32 @@ def _score_drill(drill: object, case: dict) -> float:
             and len({text.strip().lower() for text in texts}) == 4
             and drill.get("correctChoiceId") in ids
         ):
-            score += 0.25
+            score += 0.30
             correct_text = choices[ids.index(drill["correctChoiceId"])]["text"].lower()
 
     question = str(drill.get("question") or "").lower()
-    if "?" in question and any(term in question for term in case["question_terms"]):
-        score += 0.10
-    if correct_text:
+    if "?" in question:
         score += 0.15
+    if correct_text:
+        score += 0.10
 
     explanation = str(drill.get("explanation") or "").lower()
     if len(explanation) >= 25:
-        score += 0.10
-
-    tags = drill.get("tags")
-    if (
-        isinstance(tags, list)
-        and all(isinstance(tag, str) for tag in tags)
-        and {"skill-map", "skill-map-mcq", case["patternSlug"]}.issubset(tags)
-    ):
-        score += 0.05
+        score += 0.15
     return round(score, 4)
+
+
+def _distinct_output_score(previews: list[dict]) -> float:
+    """Reward distinct probes and questions across the evaluation histories."""
+    valid = [item for item in previews if isinstance(item["drill"], dict)
+             and isinstance(item["drill"].get("question"), str) and item["drill"]["question"].strip()
+             and item["nextProbe"]]
+    if not valid:
+        return 0.0
+    normalize = lambda value: re.sub(r"\W+", " ", value.casefold()).strip()
+    distinct_probes = {normalize(item["nextProbe"]) for item in valid}
+    distinct_questions = {normalize(item["drill"]["question"]) for item in valid}
+    return round(min(len(distinct_probes), len(distinct_questions)) / len(previews), 4)
 
 
 def evaluate(program_path: str):
@@ -110,7 +124,6 @@ def evaluate_prompt(prompt: str, api_key: str | None = None, reviews: list[dict]
         return EvaluationResult(metrics={"combined_score": 0.0})
 
     client = OpenAI(api_key=key, timeout=30.0, max_retries=0)
-    scores = []
     format_scores = []
     jev_scores = []
     previews = []
@@ -122,19 +135,14 @@ def evaluate_prompt(prompt: str, api_key: str | None = None, reviews: list[dict]
     use_jev = bool(os.getenv("TYPESAFE_API_KEY", "").strip())
     if reviews and not use_jev:
         raise RuntimeError("TYPESAFE_API_KEY is required for an answer-guided run")
-    for case in CASES:
+    actual_history = answer_history([item for item in reviews if item.get("pattern") == PATTERN])
+    scenarios = [("Current learner history", actual_history), *HISTORY_SCENARIOS]
+    for case_label, prior_questions in scenarios:
         request = {
-            "questionType": "skill-map-mcq",
-            "count": 1,
-            "difficulty": "Med.",
-            "sourceMode": "skill-map",
-            "flowMode": "random",
-            "skillMap": [{"pattern": case["pattern"], "methods": [case["skill"]], "patternSlug": case["patternSlug"]}],
+            "pattern": PATTERN,
+            "difficulty": DIFFICULTY,
+            "answerHistory": prior_questions,
         }
-        prior_questions = answer_history([item for item in reviews if item.get("pattern") == case["pattern"]])
-        request["answerHistory"] = prior_questions
-        if prior_questions:
-            request["priorQuestions"] = prior_questions
         response = client.chat.completions.create(
             model=MODEL,
             reasoning_effort="none",
@@ -155,31 +163,42 @@ def evaluate_prompt(prompt: str, api_key: str | None = None, reviews: list[dict]
         next_probe = next_probe.strip() if isinstance(next_probe, str) else ""
         if isinstance(drills, list) and len(drills) == 1 and isinstance(drills[0], dict):
             drill = drills[0]
-        format_score = round(0.9 * _score_drill(drill, case)
+        format_score = round(0.9 * _score_drill(drill)
                              + 0.1 * (1 if 8 <= len(next_probe) <= 300 else 0), 4)
         jev = None
         if use_jev and drill:
             from jev_evaluator import judge_mcq
-            jev = judge_mcq(prompt, case, raw, reviews)
+            jev = judge_mcq(prompt, {"pattern": PATTERN, "caseLabel": case_label}, raw, reviews,
+                            prior_questions=prior_questions)
         jev_score = jev["score"] if jev else 0.0
-        score = round(0.4 * format_score + 0.6 * jev_score, 4) if use_jev else format_score
-        scores.append(score)
         format_scores.append(format_score)
         if use_jev:
             jev_scores.append(jev_score)
         previews.append({
-            "pattern": case["pattern"],
-            "skill": case["skill"],
-            "score": score,
+            "pattern": PATTERN,
+            "caseLabel": case_label,
+            "skill": drill.get("skill", "") if drill else "",
             "raw": raw,
             "drill": drill,
             "nextProbe": next_probe,
             "jev": jev,
         })
 
+    diversity_score = _distinct_output_score(previews)
+    if use_jev:
+        history_fit = [item["jev"]["scores"]["novelty"] for item in previews
+                       if item["jev"] and "novelty" in item["jev"]["scores"]]
+        if history_fit:
+            diversity_score = min(diversity_score, min(history_fit))
+    for index, preview in enumerate(previews):
+        preview["score"] = round(
+            (0.35 * format_scores[index] + 0.55 * jev_scores[index] + 0.1 * diversity_score)
+            if use_jev else (0.9 * format_scores[index] + 0.1 * diversity_score), 4
+        )
     metrics = {
-        "combined_score": round(sum(scores) / len(scores), 4),
+        "combined_score": round(sum(item["score"] for item in previews) / len(previews), 4),
         "format_score": round(sum(format_scores) / len(format_scores), 4),
+        "diversity_score": diversity_score,
     }
     if use_jev:
         metrics["jev_score"] = round(sum(jev_scores) / len(jev_scores), 4)
@@ -190,7 +209,7 @@ def evaluate_prompt(prompt: str, api_key: str | None = None, reviews: list[dict]
                            "previous_prompt": item.get("previous_prompt"),
                            "previous_response": item.get("previous_response"),
                            "review_jev": item.get("review_jev")} for item in reviews[-3:] if item.get("kind") != "answer"],
-        "jev_feedback": [{"pattern": item["pattern"], "scores": item["jev"]["scores"],
+        "jev_feedback": [{"pattern": item["pattern"], "caseLabel": item["caseLabel"], "scores": item["jev"]["scores"],
                           "feedback": item["jev"].get("feedback", [])}
                          for item in previews if item["jev"]],
     }

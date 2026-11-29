@@ -39,13 +39,33 @@ class JevEvaluatorTests(unittest.TestCase):
         self.assertEqual(state["generated_response"], raw)
         self.assertEqual(captured["authorization"], "Bearer test-key")
         self.assertIn("novelty", captured["payload"]["questions"])
-        self.assertIn("policy_use", captured["payload"]["questions"])
+        self.assertNotIn("policy_use", captured["payload"]["questions"])
         self.assertIn("probe_alignment", captured["payload"]["questions"])
         self.assertIn("state_consistency", captured["payload"]["questions"])
         self.assertTrue(all(question["type"] == "noul" for question in captured["payload"]["questions"].values()))
         self.assertNotIn("learner_answer", state)
         self.assertEqual(result["score"], 0.8)
         self.assertEqual(result["feedback"], [])
+
+    def test_explicit_evaluation_history_is_sent_to_jev(self):
+        captured = {}
+
+        def fake_urlopen(request, timeout):
+            captured["payload"] = json.loads(request.data)
+            return io.BytesIO(json.dumps({"answers": {
+                name: {"type": "noul", "noul": 0.8}
+                for name in captured["payload"]["questions"]
+            }}).encode())
+
+        history = [{"question": "When is a width-k window ready?", "correct": True,
+                    "previousProbe": "Check only at width k."}]
+        with patch.object(jev_evaluator, "urlopen", side_effect=fake_urlopen):
+            jev_evaluator.judge_mcq("Generate one MCQ", {"pattern": "Sliding Window"},
+                                    '{"nextProbe":"Count valid starts."}',
+                                    prior_questions=history, api_key="test-key")
+        self.assertEqual(captured["payload"]["state"]["answer_history"], history)
+        self.assertIn("novelty", captured["payload"]["questions"])
+        self.assertNotIn("skill", captured["payload"]["state"]["requested_case"])
 
     def test_numerical_inconsistency_and_weak_distractors_lower_the_score(self):
         def fake_urlopen(request, timeout):
