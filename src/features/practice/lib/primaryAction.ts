@@ -1,7 +1,7 @@
 import type { FlowStage } from '../flow/practiceFlow'
 import type { FlowMicroDrillPrimaryActionState, PracticeMode } from './types'
 
-/** What the card's primary button does; the page maps each kind to its handler and icon. */
+/** What the card's primary action does; the page maps each kind to its handler. */
 export type PrimaryActionKind =
   | 'flow-next'
   | 'microdrill-submit'
@@ -11,11 +11,7 @@ export type PrimaryActionKind =
   | 'ghost-repeat'
   | 'recall-revise'
 
-export type PrimaryAction = { kind: PrimaryActionKind; label: string; disabled: boolean; keyboardOnly?: boolean }
-
-/** Recall, Ghost, MCQ and Microdrill submit by keyboard only (Mod+Shift+Enter): no button is drawn. */
-const KEY_ONLY_ACTIONS = new Set<PrimaryActionKind>(['microdrill-submit', 'mcq-submit', 'recall-start', 'recall-submit', 'ghost-repeat', 'recall-revise'])
-export const isKeyOnlyAction = (kind: PrimaryActionKind) => KEY_ONLY_ACTIONS.has(kind)
+export type PrimaryAction = { kind: PrimaryActionKind; label: string; disabled: boolean }
 
 export type PrimaryActionState = {
   ladderActive: boolean
@@ -37,7 +33,7 @@ export type PrimaryActionState = {
   mainCloseEnough: boolean
 }
 
-/** The primary button for the current card, or null when there is nothing to press. */
+/** The primary action for the current card, or null when there is nothing to do. */
 export function resolvePrimaryAction(state: PrimaryActionState): PrimaryAction | null {
   const inFlow = state.flowStage !== null
   if (state.ladderActive) return null
@@ -48,10 +44,10 @@ export function resolvePrimaryAction(state: PrimaryActionState): PrimaryAction |
   }
   if (!state.hasDeck) return null
   if (inFlow && state.practiceMode === 'recall' && state.mainPhase === 'submitted') {
-    return { kind: 'flow-next', label: 'Next', disabled: state.coachLoading, keyboardOnly: true }
+    return { kind: 'flow-next', label: 'Next', disabled: state.coachLoading }
   }
   if (state.practiceMode === 'multiple-choice') {
-    if (inFlow && state.mcqSubmitted) return { kind: 'flow-next', label: 'Next', disabled: state.sessionFinished }
+    if (inFlow && state.mcqSubmitted) return { kind: 'flow-next', label: 'Next', disabled: false }
     if (state.mcqSubmitted) return null
     return {
       kind: 'mcq-submit',

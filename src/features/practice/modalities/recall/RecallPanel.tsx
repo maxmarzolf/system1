@@ -63,7 +63,7 @@ export default function RecallPanel({
   const editorOptions = {
     language: tuning.language,
     theme,
-    intellisense: tuning.intellisense,
+    intellisense: !ghostReps && tuning.intellisense,
     styleGuide: tuning.styleGuide,
     commonPatterns: tuning.commonPatterns,
     foldControls: tuning.foldControls,

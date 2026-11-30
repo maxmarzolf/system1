@@ -43,15 +43,16 @@ describe('resolvePrimaryAction', () => {
   })
 
   it('moves a flow on after each modality', () => {
-    expect(act({ flowStage: 'recall', mainPhase: 'submitted', coachLoading: true })).toMatchObject({ kind: 'flow-next', disabled: true, keyboardOnly: true })
-    expect(act({ flowStage: 'multiple-choice', practiceMode: 'multiple-choice', mcqSubmitted: true })).toMatchObject({ kind: 'flow-next' })
-    expect(act({ flowStage: 'ghost', mainPhase: 'submitted' })).toMatchObject({ kind: 'flow-next', keyboardOnly: true })
+    expect(act({ flowStage: 'recall', mainPhase: 'submitted', coachLoading: true })).toMatchObject({ kind: 'flow-next', disabled: true })
+    expect(act({ flowStage: 'multiple-choice', practiceMode: 'multiple-choice', mcqSubmitted: true })).toMatchObject({ kind: 'flow-next', disabled: false })
+    expect(act({ flowStage: 'multiple-choice', practiceMode: 'multiple-choice', mcqSubmitted: true, sessionFinished: true })).toMatchObject({ kind: 'flow-next', disabled: false })
+    expect(act({ flowStage: 'ghost', mainPhase: 'submitted' })).toMatchObject({ kind: 'flow-next', disabled: false })
   })
 
   it('follows the microdrill card, even without a deck', () => {
     const drill = { ...EMPTY_FLOW_MICRODRILL_ACTION_STATE, ready: true, complete: true }
     expect(act({ flowStage: 'microdrill', hasDeck: false, microDrill: drill })).toMatchObject({ kind: 'microdrill-submit', disabled: false })
     expect(act({ flowStage: 'microdrill', microDrill: { ...drill, saving: true } })?.disabled).toBe(true)
-    expect(act({ flowStage: 'microdrill', microDrill: { ...drill, submitted: true } })).toMatchObject({ kind: 'flow-next' })
+    expect(act({ flowStage: 'microdrill', microDrill: { ...drill, submitted: true } })).toMatchObject({ kind: 'flow-next', disabled: false })
   })
 })

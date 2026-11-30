@@ -44,6 +44,11 @@ const answer = async (text = 'def f():\n    return 1') => {
   fireEvent.change(editor, { target: { value: text } })
 }
 
+const advance = () => {
+  expect(screen.queryByRole('button', { name: /Next (question|rung)/ })).toBeNull()
+  fireEvent.keyDown(window, { key: 'Enter', metaKey: true })
+}
+
 describe('SlidingWindowLadder', () => {
   it('loads a question, submits a rep and moves to the next one', async () => {
     const fetch = mockFetch([{ method: 'POST', match: '/api/coach/sliding-window-ladder', respond: () => question() }])
@@ -63,7 +68,7 @@ describe('SlidingWindowLadder', () => {
     expect(screen.getByText('Sound')).toBeInTheDocument()
     expect(screen.getByText('This rep counts.')).toBeInTheDocument()
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ question: 'Write rung 0' }), 'def f():\n    return 1', expect.any(Number), expect.any(String), 0, 1)
-    await userEvent.click(screen.getByRole('button', { name: 'Next question' }))
+    advance()
     await waitFor(() => expect(fetch.calls).toHaveLength(2))
     expect(JSON.parse(String(fetch.calls[1].init?.body))).toMatchObject({ rungIndex: 0, rep: 2 })
     expect(JSON.parse(localStorage.getItem(storageKey) ?? '{}')).toMatchObject({ rungIndex: 0, rep: 2 })
@@ -77,7 +82,7 @@ describe('SlidingWindowLadder', () => {
     expect(await screen.findByText('The next question stays on this rung.')).toBeInTheDocument()
     expect(screen.getByText('Needs work')).toBeInTheDocument()
     expect(screen.getByText('Shrink first')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Next question' }))
+    advance()
     await waitFor(() => expect(fetch.calls).toHaveLength(2))
     expect(JSON.parse(String(fetch.calls[1].init?.body)).recentAttempts[0]).toMatchObject({ successful: false, weakness: 'Shrink first' })
   })
@@ -89,7 +94,7 @@ describe('SlidingWindowLadder', () => {
     await answer()
     await userEvent.click(screen.getByRole('button', { name: 'Submit rep' }))
     expect(await screen.findByText('This rep counts.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Next rung' }))
+    advance()
     expect(screen.getByText(/Ladder complete/)).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem(storageKey) ?? '{}').complete).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Return to card' }))
@@ -104,7 +109,8 @@ describe('SlidingWindowLadder', () => {
     renderLadder(vi.fn(async () => ({ saved: true, successful: true, evaluation: { feedback: { strengths: ['a', 'b'] } } })))
     await answer()
     await userEvent.click(screen.getByRole('button', { name: 'Submit rep' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Next rung' }))
+    await screen.findByText('This rep counts.')
+    advance()
     await waitFor(() => expect(fetch.calls).toHaveLength(2))
     expect(JSON.parse(String(fetch.calls[1].init?.body))).toMatchObject({ rungIndex: 2, rep: 1 })
   })

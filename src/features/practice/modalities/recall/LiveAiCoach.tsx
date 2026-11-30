@@ -35,7 +35,7 @@ export default function LiveAiCoach({
   const onFeedbackShownRef = useRef(onFeedbackShown)
   const phaseRef = useRef(phase)
   const [message, setMessage] = useState('')
-  const [status, setStatus] = useState('Connecting to live coach…')
+  const [, setStatus] = useState('Connecting to live coach…')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
@@ -141,8 +141,7 @@ export default function LiveAiCoach({
   }, [cardId, retry])
 
   return <div className="live-ai-coach" role="status" aria-live="polite">
-    <span className="live-ai-coach-label">AI coach</span>
     {message && <p>{message}</p>}
-    {status && <span className="live-ai-coach-status">{status}</span>}
+    {/* {status && <span className="live-ai-coach-status">{status}</span>} */}
   </div>
 }

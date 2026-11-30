@@ -156,15 +156,12 @@ describe('JourneyPage', () => {
     expect(() => act(() => frame?.(0))).not.toThrow()
   })
 
-  it('starts practice on Enter, but not when Enter presses a focused control', async () => {
+  it('does not open Practice when Enter is pressed on the Journey background', async () => {
     routes()
     renderJourney()
     await screen.findByText('No submissions recorded on this day.')
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Heap' }), { key: 'Enter' })
-    fireEvent.keyDown(window, { key: 'Enter', metaKey: true })
-    expect(screen.queryByTestId('practice')).toBeNull()
     fireEvent.keyDown(document.body, { key: 'Enter' })
-    expect(screen.getByTestId('practice')).toBeInTheDocument()
+    expect(screen.queryByTestId('practice')).toBeNull()
   })
 
   it('reports an unavailable history', async () => {

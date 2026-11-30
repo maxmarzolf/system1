@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch, type FetchMock } from '@/test/fetch'
-import { button, drill, evaluation, flush, lastEditor, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
+import { drill, evaluation, flush, lastEditor, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
 
 type Options = {
   attempt?: (body: Record<string, unknown>) => unknown
@@ -42,7 +42,7 @@ function setup(options: Options = {}) {
   ])
 }
 
-const renderApp = (path = '/', arrivalState?: { startTotalRecall: boolean }) =>
+const renderApp = (path = '/', arrivalState?: { startTotalRecall?: boolean; startFlow?: boolean }) =>
   render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[arrivalState ? { pathname: path, state: arrivalState } : path]}>
@@ -130,7 +130,7 @@ describe('practice: recall', () => {
     expect(await screen.findByText('Submission evaluation unavailable for this attempt.')).toBeInTheDocument()
   })
 
-  it('has no Previous, Next, Start or Submit buttons', async () => {
+  it('keeps the practice card free of controls', async () => {
     renderApp()
     await screen.findByText('TOPIC: Window a')
     expect(screen.queryByRole('button', { name: /Previous card|Next card|Start|Submit/ })).toBeNull()
@@ -180,11 +180,11 @@ describe('practice: question type', () => {
     await waitFor(() => expect(questionType()).toHaveTextContent('Microdrill'))
   })
 
-  it('opens and closes the flow menu from the URL', async () => {
-    renderApp('/?panel=flow')
-    await waitFor(() => expect(button('Start flow')).toBeEnabled())
-    expect(screen.getByLabelText('Flow configuration')).toBeInTheDocument()
-    expect(screen.getByText('Build your flow')).toBeInTheDocument()
+  it('starts a Flow on arrival from Tune without adding controls to the card', async () => {
+    renderApp('/practice', { startFlow: true })
+    await screen.findByText('Type the full algorithm from memory')
+    expect(screen.queryByLabelText('Flow configuration')).toBeNull()
+    expect(document.querySelector('.card-control-bar')).toBeNull()
   })
 
   it('runs the Ghost Rep support layer on the typing editor', async () => {
@@ -227,6 +227,51 @@ describe('practice: multiple choice', () => {
     expect(within(choices).getByRole('radio', { name: /A min-heap of size k/ })).toHaveAttribute('aria-checked', 'true')
     submitKey()
     await waitFor(() => expect(attempts[0]).toMatchObject({ selectedChoiceId: 'A' }))
+  })
+
+  it('continues after a graded MCQ and starts a fresh set after the last question', async () => {
+    renderApp()
+    await screen.findByText('TOPIC: Window a')
+    modeKey('ArrowDown')
+    await screen.findByText('Which structure keeps the top k? (1)')
+    pressKey('a')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(1))
+    expect(screen.queryByText('Press Cmd/Ctrl+Enter to continue.')).toBeNull()
+    pressKey('Enter', { metaKey: true })
+    expect(await screen.findByText('Which structure keeps the top k? (2)')).toBeInTheDocument()
+
+    pressKey('a')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(2))
+    pressKey('Enter', { metaKey: true })
+    await waitFor(() => expect(fetch.calls.filter((call) => call.url.includes('/api/coach/multiple-choice-drills'))).toHaveLength(2))
+    expect(await screen.findByText('Which structure keeps the top k? (1)')).toBeInTheDocument()
+  })
+
+  it('reveals incorrect MCQ feedback only with Mod+I and resets it for the next question', async () => {
+    renderApp()
+    await screen.findByText('TOPIC: Window a')
+    modeKey('ArrowDown')
+    await screen.findByText('Which structure keeps the top k? (1)')
+    pressKey('b')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(1))
+    await waitFor(() => expect(document.querySelector('.multiple-choice-option.incorrect')).not.toBeNull())
+    expect(document.querySelector('.mcq-feedback-incorrect')).toBeNull()
+    expect(screen.queryByText('Press Cmd/Ctrl+Enter to continue.')).toBeNull()
+
+    pressKey('i', { ctrlKey: true })
+    expect(document.querySelector('.mcq-feedback-incorrect')).not.toBeNull()
+    expect(screen.getByText('The heap evicts the smallest.')).toBeInTheDocument()
+
+    pressKey('Enter', { metaKey: true })
+    await screen.findByText('Which structure keeps the top k? (2)')
+    pressKey('b')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(2))
+    await waitFor(() => expect(document.querySelector('.multiple-choice-option.incorrect')).not.toBeNull())
+    expect(document.querySelector('.mcq-feedback-incorrect')).toBeNull()
   })
 
   it('shows why the server would not grade an answer', async () => {

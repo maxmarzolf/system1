@@ -11,6 +11,32 @@
   box-shadow: 0 0.8rem 2rem color-mix(in srgb, var(--hc-bg) 34%, transparent);
 }
 
+.daily-work-scale-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  margin-bottom: 0.7rem;
+  color: var(--hc-fg-dim);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-work-scale-control input {
+  width: min(10rem, 35vw);
+  accent-color: var(--hc-accent);
+}
+
+.daily-work-scale-control output {
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.daily-work-history-content {
+  width: 100%;
+  zoom: var(--daily-work-scale, 90%);
+}
+
 .daily-work-history-header {
   display: flex;
   align-items: flex-start;

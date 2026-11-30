@@ -357,8 +357,7 @@ const buildRecallDecorations = (
   const ranges: Range<Decoration>[] = []
   const builder = { add: (from: number, to: number, decoration: Decoration) => ranges.push(decoration.range(from, to)) }
   const doc = view.state.doc
-  const documentText = doc.toString()
-  const inputLines = documentText.split('\n')
+  const inputLines = doc.toString().split('\n')
   const ghostLines = ghostTarget ? ghostTarget.split('\n') : []
 
   for (let index = 0; index < doc.lines; index += 1) {

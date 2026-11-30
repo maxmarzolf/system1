@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useStoredSetting } from '@/shared/lib/storedSetting'
 import {
   defaultCodeEditorTuning,
@@ -8,13 +9,21 @@ import type { CodeEditorTuning } from '@/shared/settings/codeEditorTuning'
 import TopNav from '@/app/TopNav'
 import { getHotkeyReferenceGroups } from '@/shared/lib/hotkeys'
 import { SelectControl, ToggleControl, TuneSection } from '@/shared/components/settingControls'
+import FlowBuilder from '@/shared/flow/FlowBuilder'
+import { loadFlowConfig, saveFlowConfig, type FlowConfig } from '@/shared/flow/flowConfig'
 
 export default function TunePage() {
   const hotkeyGroups = getHotkeyReferenceGroups(navigator.platform.includes('Mac'))
   const [codeEditorTuning, setCodeEditorTuning] = useStoredSetting(codeEditorTuningSetting)
+  const [flowConfig, setFlowConfig] = useState(loadFlowConfig)
+  const navigate = useNavigate()
 
   const updateCodeEditorTuning = <K extends keyof CodeEditorTuning>(key: K, value: CodeEditorTuning[K]) => {
     setCodeEditorTuning((prev) => ({ ...prev, [key]: value }))
+  }
+  const updateFlowConfig = (config: FlowConfig) => {
+    setFlowConfig(config)
+    saveFlowConfig(config)
   }
 
   return (
@@ -26,7 +35,7 @@ export default function TunePage() {
           <div>
             <h2>Tune</h2>
             <p>
-              Your own preferences, saved in this browser: the editor, AI completion and hotkeys. How answers are graded and
+              Your own preferences, saved in this browser: Flow, the editor, AI completion and hotkeys. How answers are graded and
               questions are written is set on <Link to="/admin?view=settings">Admin → Settings</Link>.
             </p>
           </div>
@@ -38,6 +47,7 @@ export default function TunePage() {
 
         <div className="tune-layout">
           <aside className="tune-rail" aria-label="Tune sections">
+            <a href="#flow">Flow</a>
             <a href="#code-editor">Code editor</a>
             <a href="#ai-completion">AI completion</a>
             <a href="#hotkeys">Hotkeys</a>
@@ -46,6 +56,17 @@ export default function TunePage() {
           <div className="tune-content">
             <TuneSection
               eyebrow="01"
+              title="Flow"
+              copy="Choose how the next modality is selected. Your setup saves as you change it."
+              action={<button className="secondary tune-reset" type="button" onClick={() => navigate('/practice', { state: { startFlow: true } })}>Start Flow</button>}
+            >
+              <div id="flow">
+                <FlowBuilder config={flowConfig} onChange={updateFlowConfig} disabled={false} />
+              </div>
+            </TuneSection>
+
+            <TuneSection
+              eyebrow="02"
               title="Code Editor"
               copy="Tune the recall editor itself: syntax mode, completion help, and lightweight style guides."
               action={(
@@ -109,7 +130,7 @@ export default function TunePage() {
             </TuneSection>
 
             <TuneSection
-              eyebrow="02"
+              eyebrow="03"
               title="AI Completion"
               copy="Get live coaching as you work, plus short inline code suggestions. Press Tab to accept a suggestion."
             >
@@ -123,7 +144,7 @@ export default function TunePage() {
             </TuneSection>
 
             <TuneSection
-              eyebrow="03"
+              eyebrow="04"
               title="Hotkeys"
               copy="Every keyboard control: Navigation works on any page; the rest apply while a practice card is showing."
             >

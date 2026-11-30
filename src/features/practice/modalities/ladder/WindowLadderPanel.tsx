@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api, unwrap } from '@/api/client'
 import RecallCodeEditor from '@/features/practice/editor/RecallCodeEditor'
 import { LADDER_REPS_PER_RUNG, LADDER_RUNGS, type SlidingWindowTechnique } from './windowLadderPlan'
@@ -7,6 +7,7 @@ import EvaluationResult from '@/shared/evaluation/EvaluationResult'
 import { feedbackText, type SubmitResponse } from '@/shared/evaluation/evaluation'
 import { createInteractionId } from '@/features/practice/submission/submission'
 import { useSubmission } from '@/features/practice/submission/useSubmission'
+import { matchesHotkey } from '@/shared/lib/hotkeys'
 
 type LadderAttempt = {
   rungIndex: number
@@ -152,7 +153,7 @@ export default function SlidingWindowLadder({
   }
 
   const next = () => {
-    if (!result || !question) return
+    if (!result || !question || complete) return
     const previous = [...request.recentAttempts, completedAttempt(result, question, request.rungIndex)].slice(-8)
     const finishedRung = result.successful && request.rep === LADDER_REPS_PER_RUNG
     if (finishedRung && request.rungIndex === LADDER_RUNGS[technique].length - 1) {
@@ -171,6 +172,22 @@ export default function SlidingWindowLadder({
       version: request.version + 1,
     })
   }
+
+  const onNextKey = useEffectEvent(() => {
+    if (!result || complete) return false
+    next()
+    return true
+  })
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.repeat || event.isComposing || event.altKey || event.shiftKey || !matchesHotkey(event, 'primary-card-action')) return
+      if (!onNextKey()) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', handler, true)
+    return () => window.removeEventListener('keydown', handler, true)
+  }, [])
 
   const retryGeneration = () => {
     setError('')
@@ -225,11 +242,9 @@ export default function SlidingWindowLadder({
           commonPatterns={false}
           onChange={setAnswer}
         />
-        <div className="ladder-actions">
-          {result
-            ? <button type="button" onClick={next}>{result.successful && request.rep === LADDER_REPS_PER_RUNG ? 'Next rung' : 'Next question'}</button>
-            : <button type="button" onClick={() => void submit()} disabled={saving || !answer.trim() || answer.trim() === question.starterCode.trim()}>{saving ? 'Checking…' : 'Submit rep'}</button>}
-        </div>
+        {!result && <div className="ladder-actions">
+          <button type="button" onClick={() => void submit()} disabled={saving || !answer.trim() || answer.trim() === question.starterCode.trim()}>{saving ? 'Checking…' : 'Submit rep'}</button>
+        </div>}
       </div>}
       {complete && <div className="panel ladder-complete">
         <button type="button" onClick={onClose}>Return to card</button>

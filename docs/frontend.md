@@ -24,7 +24,6 @@ The practice screen reads its starting deck from the URL:
 | `focusPattern=<slug>` | That algorithm's core cards (from Journey's Practise buttons) |
 | `focusTag=<tag>` | Cards with that tag |
 | `playlist=<slug>` | A playlist: static decks load from the catalog; other playlists stream generated cards, with a single non-streaming request as the fallback |
-| `panel=flow` | Opens the Flow configuration (the only way in now the card has no toolbar) |
 
 ## Source layout
 
@@ -60,7 +59,7 @@ Inside a feature:
 | `hooks/` | One hook per concern (practice: `useDecks`, `usePracticeSession`, `usePracticeHotkeys`, `usePracticePanels`, `usePracticeFocus`) |
 | `lib/` (or `lib.ts`) | Pure logic, unit-tested without rendering (practice: `focus`, `targets`, `cardMeta`, `primaryAction`, `inlineNotes`, `lineReview`, `types`) |
 | `api.ts` | The feature's requests (practice: decks and MCQ generation; admin: the signal and settings client) |
-| Sub-areas | Practice also has `modalities/` (below), `submission/` (below), `flow/` (FlowBuilder, the flow engine `practiceFlow.ts`, `flowReducer`, `usePracticeFlow`) and `editor/` (`RecallCodeEditor`, the CodeMirror editor). Journey has `terrain/` (the three.js competency terrain; `terrainLayout.ts` only places the server's cells, it computes nothing) and `competency/` (the ranked list and each row's expanded detail; `competencyDisplay.ts` only orders, selects and colours server values) |
+| Sub-areas | Practice also has `modalities/` (below), `submission/` (below), `flow/` (the flow engine `practiceFlow.ts`, `flowReducer`, `usePracticeFlow`) and `editor/` (`RecallCodeEditor`, the CodeMirror editor). Shared `flow/` holds the Flow builder and saved configuration used by Tune and Practice. Journey has `terrain/` (the three.js competency terrain; `terrainLayout.ts` only places the server's cells, it computes nothing) and `competency/` (the ranked list and each row's expanded detail; `competencyDisplay.ts` only orders, selects and colours server values) |
 
 ### Practice modalities
 
@@ -106,6 +105,8 @@ The Admin page keeps its view in the URL (`?modality=&scope=`, or `?view=setting
 
 A flow keeps one card as its **anchor** and moves between the four modalities around it. Attempts are tagged with `signals.flow.anchorCardId`, so a flow resumes from stored history (`/api/coach/history`).
 
+Configure Flow on Tune. Its Start Flow action opens Practice and begins the saved configuration when the deck is ready. Practice shows only the current question; Mod+Enter advances after submission.
+
 - **Custom** repeats the configured blocks in order. **Random** draws each step from the enabled stages, repeats allowed.
 - **Adaptive** (`features/practice/flow/practiceFlow.ts::adaptiveNextFlowStep`):
   - **On a miss** (failed, scored under 65, or missed lines), it remediates: Recall goes to Ghost; Ghost and MCQ go to Microdrill; Microdrill goes back to Recall, so a fresh line-level weakness can be measured.
@@ -124,10 +125,9 @@ Defined once in `shared/lib/hotkeys.ts` and listed on Tune. Mod is ⌘ on macOS 
 | Mod+↑ ↑ / Mod+← ← / Mod+→ → / Mod+↓ ↓ | On Practice, select Total Recall / Microdrill / Ghost / MCQ directly |
 | Mod+Shift+Enter | Start or submit Recall, Ghost, MCQ or Microdrill from the keyboard |
 | A–D / 1–4 | Choose the first to fourth MCQ answer (MCQ only) |
-| Mod+Enter | On Practice, advance a Flow after Recall or Ghost, or activate its visible Next button after MCQ or Microdrill |
-| Mod+G | Toggle Ghost Reps |
+| Mod+I | Reveal feedback after an incorrect MCQ; toggle inline feedback during standalone Recall |
+| Mod+Enter | On Practice, advance after any completed Flow stage, Ladder rep, or standalone MCQ (a new MCQ set starts after the last question) |
 | Mod+L | Toggle AI completion |
-| Enter | On Journey, open the practice page |
 | Enter | Next targeted line, during a Ghost Rep |
 | Tab / Shift+Tab | Indent or outdent |
 

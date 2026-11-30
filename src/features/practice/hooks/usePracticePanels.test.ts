@@ -3,23 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { usePracticePanels } from './usePracticePanels'
 
 describe('usePracticePanels', () => {
-  it('keeps one side panel open at a time and closes on Escape', () => {
-    const { result } = renderHook(() => usePracticePanels({ flowOpenOnArrival: true, relatedKey: 'a' }))
-    expect(result.current.flowOpen).toBe(true)
+  it('keeps the related drawer and Ladder separate, and leaves Zen on Escape', () => {
+    const { result } = renderHook(() => usePracticePanels({ relatedKey: 'a' }))
     act(() => result.current.toggleRelated())
-    expect(result.current).toMatchObject({ flowOpen: false, relatedOpen: true })
+    expect(result.current.relatedOpen).toBe(true)
     act(() => result.current.toggleLadder('card'))
     expect(result.current).toMatchObject({ relatedOpen: false, ladderCardId: 'card' })
-    act(() => result.current.toggleFlow())
-    expect(result.current).toMatchObject({ flowOpen: true, ladderCardId: null })
     act(() => result.current.toggleZen())
-    expect(result.current).toMatchObject({ zen: true, flowOpen: false })
+    expect(result.current.zen).toBe(true)
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(result.current.zen).toBe(false)
   })
 
   it('closes the related drawer when the card changes', () => {
-    const { result, rerender } = renderHook(({ relatedKey }) => usePracticePanels({ flowOpenOnArrival: false, relatedKey }), {
+    const { result, rerender } = renderHook(({ relatedKey }) => usePracticePanels({ relatedKey }), {
       initialProps: { relatedKey: 'a' },
     })
     act(() => result.current.toggleRelated())

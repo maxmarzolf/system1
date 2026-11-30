@@ -8,7 +8,7 @@ describe('hotkeys', () => {
     expect(getHotkeyModifierLabel(true)).toBe('⌘')
     expect(getHotkeyDisplayKeys('flow-full-recall', false)).toEqual(['Ctrl + ↑ ↑'])
     expect(getEditorHotkeyKey('indent-outdent')).toBe('Tab')
-    expect(() => getEditorHotkeyKey('toggle-ghost-reps' as never)).toThrow('does not define an editor key')
+    expect(() => getEditorHotkeyKey('flow-targeted-ghost' as never)).toThrow('does not define an editor key')
     expect(() => getHotkeyDisplayKeys('nope' as never, true)).toThrow('Unknown hotkey')
   })
 
@@ -23,16 +23,20 @@ describe('hotkeys', () => {
     expect(matchesHotkey(key({ key: 'Enter', metaKey: true, shiftKey: true }), 'submit-card')).toBe(true)
     expect(matchesHotkey(key({ key: 'Enter', metaKey: true }), 'submit-card')).toBe(false)
     expect(matchesHotkey(key({ key: 'ArrowLeft', metaKey: true }), 'move-pages')).toBe(false)
+    expect(matchesHotkey(key({ key: 'i', metaKey: true }), 'reveal-mcq-feedback')).toBe(true)
+    expect(matchesHotkey(key({ key: 'i', ctrlKey: true }), 'reveal-mcq-feedback')).toBe(true)
   })
 
   it('groups the reference sheet', () => {
     const groups = getHotkeyReferenceGroups(true)
     expect(groups.map((group) => group.title)).toEqual(['Navigation', 'Card modalities', 'Recall and Ghost Reps', 'Editor and coaching'])
     expect(groups[0].hotkeys[0]).toMatchObject({ id: 'move-pages', keys: ['⌘ + A / ⌘ + D'] })
-    expect(groups[0].hotkeys.map((hotkey) => hotkey.id)).toEqual(['move-pages', 'start-total-recall', 'journey-start-practice'])
-    expect(groups[1].hotkeys.slice(0, 3)).toMatchObject([
+    expect(groups[0].hotkeys.map((hotkey) => hotkey.id)).toEqual(['move-pages', 'start-total-recall'])
+    expect(groups.flatMap((group) => group.hotkeys.map((hotkey) => hotkey.id))).not.toContain('toggle-ghost-reps')
+    expect(groups[1].hotkeys.slice(0, 4)).toMatchObject([
       { id: 'submit-card', keys: ['⌘', 'Shift', 'Enter'] },
       { id: 'mcq-choice', keys: ['A–D / 1–4'] },
+      { id: 'reveal-mcq-feedback', keys: ['⌘', 'I'] },
       { keys: ['⌘ + ↑ ↑'], flowStage: 'recall' },
     ])
   })

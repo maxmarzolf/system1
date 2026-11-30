@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest'
 import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch } from '@/test/fetch'
-import { button, drill, evaluation, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
+import { drill, evaluation, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
+import { DEFAULT_FLOW, saveFlowConfig, type FlowConfig } from './flow/practiceFlow'
 
 const SLOW = { timeout: 6000 }
 
-function setup(attempt: (body: Record<string, unknown>) => boolean) {
+function setup(attempt: (body: Record<string, unknown>) => boolean, config: FlowConfig = DEFAULT_FLOW) {
+  saveFlowConfig(config)
   const attempts: Record<string, unknown>[] = []
   const fetch = mockFetch([
     { match: '/api/coach/provider-default', body: { provider: 'openai' } },
@@ -36,7 +38,7 @@ function setup(attempt: (body: Record<string, unknown>) => boolean) {
   ])
   render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={['/?panel=flow']}>
+      <MemoryRouter initialEntries={[{ pathname: '/practice', state: { startFlow: true } }]}>
         <PracticePage />
       </MemoryRouter>
     </ThemeProvider>,
@@ -44,19 +46,20 @@ function setup(attempt: (body: Record<string, unknown>) => boolean) {
   return { attempts, fetch }
 }
 
-const continueFlow = async () => userEvent.click(await screen.findByRole('button', { name: 'Continue to the next modality' }, SLOW))
+const continueFlow = () => {
+  expect(screen.queryByRole('button', { name: /^(Next|Continue to the next modality)$/ })).toBeNull()
+  expect(document.querySelector('.card-control-button-flow-next')).toBeNull()
+  pressKey('Enter', { metaKey: true })
+}
 const continueRecallOrGhostFlow = async () => {
   await waitFor(() => expect(document.querySelector('.recall-submit-summary:not(.recall-submit-summary-loading)')).not.toBeNull(), SLOW)
-  expect(screen.queryByRole('button', { name: 'Continue to the next modality' })).toBeNull()
-  pressKey('Enter', { metaKey: true })
+  continueFlow()
 }
 
 describe('practice flow', () => {
   it('adapts from a recall miss to ghost reps, a microdrill and an MCQ', async () => {
     const { attempts, fetch } = setup(() => false)
-    await waitFor(() => expect(button('Start flow')).toBeEnabled())
-    await userEvent.click(button('Start flow'))
-    expect(screen.getByLabelText('Question type')).toHaveTextContent('Total Recall')
+    await waitFor(() => expect(screen.getByLabelText('Question type')).toHaveTextContent('Total Recall'))
 
     // Recall, missed.
     await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
@@ -67,6 +70,7 @@ describe('practice flow', () => {
 
     // Ghost reps on the missed lines.
     expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.cm-recall-ghost-text')).toHaveTextContent('total = sum(nums[:k])'))
     typeCode('def f(nums, k):\n    total = sum(nums[:k])\n    return total')
     submitKey()
     await waitFor(() => expect(attempts).toHaveLength(2))
@@ -77,11 +81,12 @@ describe('practice flow', () => {
     expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Blank 1, line 1'), { target: { value: 'sum(nums[:k])' } })
+    expect(screen.queryByLabelText('Flow configuration')).toBeNull()
     submitKey()
     await waitFor(() => expect(attempts).toHaveLength(3), SLOW)
     expect(attempts[2]).toMatchObject({ modality: 'microdrill' })
     expect(fetch.calls.some((call) => call.url.includes('/api/coach/micro-drill'))).toBe(true)
-    await continueFlow()
+    continueFlow()
 
     // The direct modality keys also work inside a running flow.
     pressKey('ArrowUp', { metaKey: true })
@@ -94,19 +99,16 @@ describe('practice flow', () => {
   }, 30000)
 
   it('runs a custom MCQ-only flow', async () => {
-    const { attempts } = setup(() => true)
-    await waitFor(() => expect(button('Start flow')).toBeEnabled())
-    const panel = screen.getByLabelText('Flow configuration')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Custom sequence' }))
-    for (const select of within(panel).getAllByLabelText(/Modality for block/)) {
-      await userEvent.selectOptions(select, 'multiple-choice')
-    }
-    await userEvent.click(button('Start flow'))
+    const { attempts } = setup(() => true, { ...DEFAULT_FLOW, mode: 'custom', blocks: [{ stage: 'multiple-choice', count: 1 }] })
     const choices = await screen.findByRole('radiogroup', { name: 'Answer choices' }, SLOW)
     await userEvent.click(within(choices).getByText('A min-heap of size k'))
     submitKey()
     await waitFor(() => expect(attempts[0]).toMatchObject({ modality: 'mcq', selectedChoiceId: 'A' }), SLOW)
-    await continueFlow()
+    await waitFor(() => expect(document.querySelector('.mcq-feedback-correct')).not.toBeNull())
+    expect(screen.queryByText('Press Cmd/Ctrl+Enter to continue.')).toBeNull()
+    submitKey()
+    expect(document.querySelector('.mcq-feedback-correct')).not.toBeNull()
+    continueFlow()
     expect(await screen.findByRole('radiogroup', { name: 'Answer choices' }, SLOW)).toBeInTheDocument()
   }, 30000)
 })

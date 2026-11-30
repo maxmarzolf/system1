@@ -7,12 +7,11 @@ export type HotkeyId =
   | 'flow-targeted-microdrill'
   | 'primary-card-action'
   | 'next-targeted-line'
-  | 'toggle-ghost-reps'
   | 'move-pages'
-  | 'journey-start-practice'
   | 'start-total-recall'
   | 'submit-card'
   | 'mcq-choice'
+  | 'reveal-mcq-feedback'
   | 'indent-outdent'
   | 'toggle-ai-completion'
   | 'toggle-inline-feedback'
@@ -60,14 +59,6 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     bindings: [{ key: 'Enter', modifier: 'mod' }],
   },
   {
-    id: 'journey-start-practice',
-    group: 'Navigation',
-    displayKeys: ['Enter'],
-    label: 'Start practicing',
-    description: 'On Journey, open the practice page (unless a button or field has focus).',
-    bindings: [],
-  },
-  {
     id: 'submit-card',
     group: 'Card modalities',
     displayKeys: ['Mod', 'Shift', 'Enter'],
@@ -82,6 +73,14 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     label: 'Choose an MCQ answer',
     description: 'Pick the first to fourth answer. MCQ only.',
     bindings: [],
+  },
+  {
+    id: 'reveal-mcq-feedback',
+    group: 'Card modalities',
+    displayKeys: ['Mod', 'I'],
+    label: 'Reveal incorrect MCQ feedback',
+    description: 'After submitting an incorrect MCQ, show its explanation and evaluation.',
+    bindings: [{ key: 'i', modifier: 'mod' }],
   },
   {
     id: 'flow-full-recall',
@@ -123,8 +122,8 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     id: 'primary-card-action',
     group: 'Card modalities',
     displayKeys: ['Mod', 'Enter'],
-    label: 'Advance Flow / card button',
-    description: 'Advance a Flow after Recall or Ghost, or press the button under the card when one is visible.',
+    label: 'Continue practice',
+    description: 'Advance after a completed Flow stage, Ladder rep, or standalone MCQ.',
     bindings: [{ key: 'Enter', modifier: 'mod' }],
   },
   {
@@ -135,14 +134,6 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     description: 'During a targeted Ghost Rep, jump to the next incomplete line.',
     bindings: [{ key: 'Enter' }],
     editorKey: 'Enter',
-  },
-  {
-    id: 'toggle-ghost-reps',
-    group: 'Recall and Ghost Reps',
-    displayKeys: ['Mod', 'G'],
-    label: 'Toggle Ghost Reps',
-    description: 'Available outside a Flow.',
-    bindings: [{ key: 'g', modifier: 'mod' }],
   },
   {
     id: 'indent-outdent',
@@ -166,7 +157,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Editor and coaching',
     displayKeys: ['Mod', 'I'],
     label: 'Toggle inline feedback',
-    description: 'Currently disabled in this build.',
+    description: 'Toggle inline code feedback during standalone Recall.',
     bindings: [{ key: 'i', modifier: 'mod' }],
   },
 ]

@@ -70,7 +70,7 @@ export default function MultipleChoicePanel({ hasDeck, loading, error, card, att
             })}
           </div>
           {attempt.submitError && !view.submitted ? <p className="hint" role="alert">{attempt.submitError}</p> : null}
-          {view.submitted && (
+          {view.submitted && (view.correct || view.incorrectFeedbackRevealed) && (
             <div className={view.correct ? 'mcq-feedback mcq-feedback-correct' : 'mcq-feedback mcq-feedback-incorrect'} role="status">
               <div className="mcq-feedback-heading">
                 <span className="mcq-feedback-mark" aria-hidden="true">{view.correct ? '✓' : '↗'}</span>

@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatCalendarDate, formatCalendarWeekday } from '@/shared/lib/dailyWork'
+import { storedSetting, useStoredSetting } from '@/shared/lib/storedSetting'
 import SubmissionDetail from './SubmissionDetail'
 import { activityWeeks, dayWork, monthLabels } from './activityGrid'
+
+const historyScaleSetting = storedSetting('system1-daily-work-history-scale-v1', { percent: 90 }, (stored) => ({
+  percent: typeof stored.percent === 'number' && Number.isFinite(stored.percent)
+    ? Math.max(70, Math.min(100, Math.round(stored.percent)))
+    : 90,
+}))
 
 export type DailyWorkSegment = {
   slug: string
@@ -54,6 +61,7 @@ export default function DailyWorkHistory({
   loading?: boolean
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useStoredSetting(historyScaleSetting)
   // The hovered (or focused) day reads out in the header; a tooltip would widen the scrolling grid.
   const [hovered, setHovered] = useState<string | null>(null)
   const weeks = useMemo(() => activityWeeks(activity?.days ?? []), [activity])
@@ -81,7 +89,7 @@ export default function DailyWorkHistory({
   useEffect(() => {
     const scroller = scrollRef.current
     if (scroller) scroller.scrollLeft = scroller.scrollWidth
-  }, [weeks])
+  }, [weeks, scale.percent])
 
   const describe = (date: string) => {
     const day = work.get(date)
@@ -93,80 +101,88 @@ export default function DailyWorkHistory({
 
   return (
     <section className="daily-work-history work-history" aria-label="Daily work history" aria-busy={loading}>
-      <div className="daily-work-history-header">
-        <p className="section-eyebrow">Daily Work History</p>
-        {activity ? (
-          <p className="work-history-note" aria-live="polite">
-            {hovered ? describe(hovered) : `${[...work.values()].filter((day) => day.total).length} days practised in the last year`}
-          </p>
-        ) : null}
+      <div className="daily-work-scale-control">
+        <label htmlFor="daily-work-scale">Scale</label>
+        <input id="daily-work-scale" type="range" min="70" max="100" step="1" value={scale.percent}
+          aria-label="Daily work history scale" onChange={(event) => setScale({ percent: Number(event.target.value) })} />
+        <output htmlFor="daily-work-scale">{scale.percent}%</output>
       </div>
+      <div className="daily-work-history-content" style={{ ['--daily-work-scale' as string]: `${scale.percent}%` }}>
+        <div className="daily-work-history-header">
+          <p className="section-eyebrow">Daily Work History</p>
+          {activity ? (
+            <p className="work-history-note" aria-live="polite">
+              {hovered ? describe(hovered) : `${[...work.values()].filter((day) => day.total).length} days practised in the last year`}
+            </p>
+          ) : null}
+        </div>
 
-      {!activity ? <p className="section-meta">Loading daily work history...</p> : (
-        <>
-          <div ref={scrollRef} className="activity-grid-scroll">
-            <div className="activity-grid" style={{ ['--activity-weeks' as string]: weeks.length }}>
-              <div className="activity-grid-months" aria-hidden="true">
-                {months.map((month) => (
-                  <span key={month.week} style={{ gridColumn: month.week + 1 }}>{month.label}</span>
-                ))}
-              </div>
-              <div className="activity-grid-weeks" role="group" aria-label="Days of the last year: select a practised day to see its submissions">
-                {weeks.map((week, column) => (
-                  <div key={column} className="activity-grid-week">
-                    {week.map((day, row) => {
-                      if (!day) return <span key={row} className="activity-cell activity-cell-empty" aria-hidden="true" />
-                      const total = work.get(day.date)?.total ?? 0
-                      const selected = day.date === selectedDate
-                      const highlighted = highlighting && total > 0
-                        && (work.get(day.date)?.slugs ?? []).some((slug) => selectedAlgorithms.includes(slug))
-                      const className = [
-                        'activity-cell',
-                        total ? 'activity-cell-active' : '',
-                        highlighting && total ? (highlighted ? 'activity-cell-highlighted' : 'activity-cell-dimmed') : '',
-                        selected ? 'activity-cell-selected' : '',
-                        day.date === today ? 'activity-cell-today' : '',
-                      ].filter(Boolean).join(' ')
-                      const label = describe(day.date)
-                      const hover = {
-                        onMouseEnter: () => setHovered(day.date),
-                        onMouseLeave: () => setHovered((current) => (current === day.date ? null : current)),
-                      }
-                      if (!total) return <span key={day.date} className={className} role="img" aria-label={label} {...hover} />
-                      return (
-                        <button key={day.date} type="button" className={className} aria-label={label} aria-pressed={selected}
-                          onClick={() => onSelectDate(day.date)} {...hover}
-                          onFocus={() => setHovered(day.date)} onBlur={hover.onMouseLeave} />
-                      )
-                    })}
-                  </div>
-                ))}
+        {!activity ? <p className="section-meta">Loading daily work history...</p> : (
+          <>
+            <div ref={scrollRef} className="activity-grid-scroll">
+              <div className="activity-grid" style={{ ['--activity-weeks' as string]: weeks.length }}>
+                <div className="activity-grid-months" aria-hidden="true">
+                  {months.map((month) => (
+                    <span key={month.week} style={{ gridColumn: month.week + 1 }}>{month.label}</span>
+                  ))}
+                </div>
+                <div className="activity-grid-weeks" role="group" aria-label="Days of the last year: select a practised day to see its submissions">
+                  {weeks.map((week, column) => (
+                    <div key={column} className="activity-grid-week">
+                      {week.map((day, row) => {
+                        if (!day) return <span key={row} className="activity-cell activity-cell-empty" aria-hidden="true" />
+                        const total = work.get(day.date)?.total ?? 0
+                        const selected = day.date === selectedDate
+                        const highlighted = highlighting && total > 0
+                          && (work.get(day.date)?.slugs ?? []).some((slug) => selectedAlgorithms.includes(slug))
+                        const className = [
+                          'activity-cell',
+                          total ? 'activity-cell-active' : '',
+                          highlighting && total ? (highlighted ? 'activity-cell-highlighted' : 'activity-cell-dimmed') : '',
+                          selected ? 'activity-cell-selected' : '',
+                          day.date === today ? 'activity-cell-today' : '',
+                        ].filter(Boolean).join(' ')
+                        const label = describe(day.date)
+                        const hover = {
+                          onMouseEnter: () => setHovered(day.date),
+                          onMouseLeave: () => setHovered((current) => (current === day.date ? null : current)),
+                        }
+                        if (!total) return <span key={day.date} className={className} role="img" aria-label={label} {...hover} />
+                        return (
+                          <button key={day.date} type="button" className={className} aria-label={label} aria-pressed={selected}
+                            onClick={() => onSelectDate(day.date)} {...hover}
+                            onFocus={() => setHovered(day.date)} onBlur={hover.onMouseLeave} />
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="algorithm-filter" role="group"
-            aria-label={selectedDate ? `Algorithms practised on ${formatCalendarDate(selectedDate)}` : 'Algorithms: select to highlight their days'}>
-            {selectedAlgorithms.length ? (
-              <button type="button" className="algorithm-filter-clear" onClick={onClearAlgorithms}>Clear</button>
-            ) : null}
-            {offered.map((algorithm) => {
-              const selected = selectedAlgorithms.includes(algorithm.slug)
-              return (
-                <button key={algorithm.slug} type="button" aria-pressed={selected}
-                  className={`algorithm-filter-chip${selected ? ' algorithm-filter-chip-selected' : ''}`}
-                  onClick={() => onToggleAlgorithm(algorithm.slug)}>
-                  {algorithm.algorithm}
-                </button>
-              )
-            })}
-            {!offered.length ? <span className="section-meta">No algorithms practised yet.</span> : null}
-          </div>
+            <div className="algorithm-filter" role="group"
+              aria-label={selectedDate ? `Algorithms practised on ${formatCalendarDate(selectedDate)}` : 'Algorithms: select to highlight their days'}>
+              {selectedAlgorithms.length ? (
+                <button type="button" className="algorithm-filter-clear" onClick={onClearAlgorithms}>Clear</button>
+              ) : null}
+              {offered.map((algorithm) => {
+                const selected = selectedAlgorithms.includes(algorithm.slug)
+                return (
+                  <button key={algorithm.slug} type="button" aria-pressed={selected}
+                    className={`algorithm-filter-chip${selected ? ' algorithm-filter-chip-selected' : ''}`}
+                    onClick={() => onToggleAlgorithm(algorithm.slug)}>
+                    {algorithm.algorithm}
+                  </button>
+                )
+              })}
+              {!offered.length ? <span className="section-meta">No algorithms practised yet.</span> : null}
+            </div>
 
-          <SubmissionDetail date={selectedDate} algorithms={selectedAlgorithms}
-            algorithmNames={Object.fromEntries(names)} />
-        </>
-      )}
+            <SubmissionDetail date={selectedDate} algorithms={selectedAlgorithms}
+              algorithmNames={Object.fromEntries(names)} />
+          </>
+        )}
+      </div>
     </section>
   )
 }

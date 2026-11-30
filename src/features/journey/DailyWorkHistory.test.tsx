@@ -41,6 +41,20 @@ const grid = () => screen.getByRole('group', { name: /Days of the last year/ })
 const filter = () => screen.getByRole('group', { name: /Algorithms/ })
 
 describe('DailyWorkHistory', () => {
+  it('scales its contents without changing the outer card', () => {
+    renderGrid()
+    const card = screen.getByRole('region', { name: 'Daily work history' })
+    const content = card.querySelector('.daily-work-history-content')
+    const slider = screen.getByRole('slider', { name: 'Daily work history scale' })
+    expect(card).not.toHaveAttribute('style')
+    expect(content).toHaveStyle({ '--daily-work-scale': '90%' })
+
+    fireEvent.change(slider, { target: { value: '82' } })
+    expect(content).toHaveStyle({ '--daily-work-scale': '82%' })
+    expect(screen.getByText('82%')).toBeInTheDocument()
+    expect(JSON.parse(window.localStorage.getItem('system1-daily-work-history-scale-v1') ?? '{}')).toEqual({ percent: 82 })
+  })
+
   it('shows a loading state before activity arrives', () => {
     renderGrid({ activity: undefined, loading: true })
     expect(screen.getByText('Loading daily work history...')).toBeInTheDocument()

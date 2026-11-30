@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { vs, vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { loadFlowConfig, saveFlowConfig, type FlowStage } from './flow/practiceFlow'
+import { loadFlowConfig, type FlowStage } from './flow/practiceFlow'
 import RelatedLeetCodeDrawer from './components/RelatedLeetCodeDrawer'
 import { resolveRelatedLeetCodeSet } from '@/shared/data/related-leetcode'
 import { loadStoredCodeEditorTuning, saveStoredCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
@@ -21,9 +21,7 @@ import { usePracticeHotkeys } from './hooks/usePracticeHotkeys'
 import { useMultipleChoiceHotkeys } from './modalities/mcq/useMultipleChoiceHotkeys'
 import { usePracticePanels } from './hooks/usePracticePanels'
 import { usePracticeFocus } from './hooks/usePracticeFocus'
-import FlowPanel from './flow/FlowPanel'
 import MultipleChoicePanel from './modalities/mcq/MultipleChoicePanel'
-import PracticeControlBar from './components/PracticeControlBar'
 import PromptPanel from './components/PromptPanel'
 import RecallPanel from './modalities/recall/RecallPanel'
 import SessionSummary from './components/SessionSummary'
@@ -46,19 +44,20 @@ import { INLINE_FEEDBACK_ENABLED, emptySkillMapCard, EMPTY_FLOW_MICRODRILL_ACTIO
 function PracticePage() {
   const { state: arrivalState } = useLocation()
   const startTotalRecallOnArrival = (arrivalState as { startTotalRecall?: boolean } | null)?.startTotalRecall === true
+  const startFlowOnArrival = (arrivalState as { startFlow?: boolean } | null)?.startFlow === true
   const autoStartedRecallRef = useRef(false)
+  const autoStartedFlowRef = useRef(false)
   const { theme } = useTheme()
-  const { focus: practiceFocus, flowPanelRequested } = usePracticeFocus()
+  const { focus: practiceFocus } = usePracticeFocus()
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('recall')
   const [mcqSourceSpecimen, setMcqSourceSpecimen] = useState<MultipleChoiceSpecimenContext | null>(null)
   const [mcqRequestId, setMcqRequestId] = useState(0)
   const [supportLayer, setSupportLayer] = useState<SupportLayer>('none')
   const [inlineEnabled, setInlineEnabled] = useState(false)
-  const [flowConfig, setFlowConfig] = useState(loadFlowConfig)
+  const [flowConfig] = useState(loadFlowConfig)
   const flowState = usePracticeFlowState()
   const practiceFlow = flowState.flow
   const flowMicroDrillPrimaryActionRef = useRef<() => void>(() => undefined)
-  const primaryCardButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const configuredProviderLabel = useConfiguredProviderLabel()
   // Always "Auto": an empty provider lets the server use its configured one.
@@ -168,7 +167,7 @@ function PracticePage() {
     llmProvider: requestLlmProvider,
   })
   const recall = useRecallAttempt({
-    blocked: !hasDeck || hasAnsweredCurrent || session.finished,
+    blocked: !hasDeck || hasAnsweredCurrent || (!isFlowActive && session.finished),
     active: currentPracticeMode === 'recall',
     flowFocus: practiceFlow?.focus ?? null,
     ghostStage: practiceFlow?.stage === 'ghost',
@@ -195,9 +194,15 @@ function PracticePage() {
     config: flowConfig,
     card,
     deck: filteredDeck,
-    canStart: hasRecallDeck && !session.finished,
+    canStart: hasRecallDeck,
     onChange: (change) => handleFlowChange(change),
   })
+  useEffect(() => {
+    if (!startFlowOnArrival || autoStartedFlowRef.current || skillMapLoading || !hasRecallDeck || focusedCardPending || focusedCardNotFound) return
+    autoStartedFlowRef.current = true
+    void flowControls.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startFlowOnArrival, skillMapLoading, hasRecallDeck, focusedCardPending, focusedCardNotFound])
   const targetedGhostLineCount = practiceFlow?.focus.missedLines.filter((line) => line.expected.trim().length > 0).length ?? 0
   const relatedLeetCodeSet = useMemo(
     () => currentPracticeMode === 'recall'
@@ -210,7 +215,6 @@ function PracticePage() {
   )
 
   const panels = usePracticePanels({
-    flowOpenOnArrival: flowPanelRequested,
     relatedKey: `${card.id}:${relatedLeetCodeSet?.heading ?? ''}`,
   })
   const ladderActive = panels.ladderCardId === card.id && ladderTechnique !== null
@@ -250,7 +254,6 @@ function PracticePage() {
 
   /** Reset the card on screen whenever the flow starts, moves or stops. */
   const handleFlowChange = (change: FlowChange) => {
-    if (change !== 'stop') panels.closeFlow()
     if (change === 'start') panels.closeLadder()
     if (change !== 'move') setPracticeMode('recall')
     setSupportLayer('none')
@@ -289,13 +292,13 @@ function PracticePage() {
   }, [activeCardId, currentPracticeMode, practiceFlow?.cycle, practiceFlow?.stage, practiceFlow?.step, session.position])
 
   useEffect(() => {
-    if (!startTotalRecallOnArrival || autoStartedRecallRef.current || skillMapLoading || !hasRecallDeck || focusedCardPending || focusedCardNotFound) return
+    if (!startTotalRecallOnArrival || startFlowOnArrival || autoStartedRecallRef.current || skillMapLoading || !hasRecallDeck || focusedCardPending || focusedCardNotFound) return
     autoStartedRecallRef.current = true
     recall.start()
     focusStageEditor('recall')
     // The earlier card and session effects have reset the new deck before this arrival action runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startTotalRecallOnArrival, skillMapLoading, hasRecallDeck, focusedCardPending, focusedCardNotFound, activeCardId])
+  }, [startTotalRecallOnArrival, startFlowOnArrival, skillMapLoading, hasRecallDeck, focusedCardPending, focusedCardNotFound, activeCardId])
 
   const toggleAiCompletion = () => {
     setCodeEditorTuning((prev) => ({ ...prev, aiCompletion: !prev.aiCompletion }))
@@ -314,7 +317,7 @@ function PracticePage() {
 
   const submitMultipleChoice = async () => {
     const mcqCard = activeMultipleChoiceCard
-    if (currentPracticeMode !== 'multiple-choice' || !mcqCard || !hasDeck || hasAnsweredCurrent || session.finished) return
+    if (currentPracticeMode !== 'multiple-choice' || !mcqCard || !hasDeck || hasAnsweredCurrent || (!isFlowActive && session.finished)) return
     const interactionId = recall.ensureInteractionId()
     await mcq.submit(
       mcqCard,
@@ -348,7 +351,7 @@ function PracticePage() {
     mcqSelected: Boolean(mcqView.selectedChoice),
     mcqGrading: mcq.grading,
     hasAnsweredCurrent,
-    sessionFinished: session.finished,
+    sessionFinished: !isFlowActive && session.finished,
     latestSubmittedWasGhostRep,
     recallEvaluationPending: totalRecallEvaluationPending,
     recallInputEmpty: recall.submissionInput.trim().length === 0,
@@ -365,34 +368,45 @@ function PracticePage() {
   }
 
   usePracticeHotkeys({
-    primaryButtonRef: primaryCardButtonRef,
-    // The card action is unavailable while the Flow panel is open.
     onSubmitKey: () => {
-      if (panels.flowOpen || !primaryCardAction || primaryCardAction.disabled) return
+      if (!primaryCardAction || primaryCardAction.disabled || primaryCardAction.kind === 'flow-next') return
       primaryActionHandlers[primaryCardAction.kind]()
     },
-    onHiddenPrimaryKey: () => {
-      if (panels.flowOpen || !primaryCardAction?.keyboardOnly || primaryCardAction.disabled) return false
-      primaryActionHandlers[primaryCardAction.kind]()
-      return true
+    onContinueKey: () => {
+      if (primaryCardAction?.kind === 'flow-next' && !primaryCardAction.disabled) {
+        primaryActionHandlers[primaryCardAction.kind]()
+        return true
+      }
+      if (isFlowActive || currentPracticeMode !== 'multiple-choice' || !mcqView.submitted) return false
+      if (session.canGoNext && !session.finished) {
+        session.next()
+        return true
+      }
+      if (session.finished) {
+        setMcqRequestId((id) => id + 1)
+        return true
+      }
+      return false
     },
     recallActive: currentPracticeMode === 'recall',
     flowActive: isFlowActive,
     onToggleAiCompletion: toggleAiCompletion,
-    onToggleGhostReps: () => setSupportLayer((current) => (current === 'ghost-reps' ? 'none' : 'ghost-reps')),
     onToggleInline: toggleInlineHelper,
+    onRevealMcqFeedback: () => {
+      if (currentPracticeMode !== 'multiple-choice' || !mcqView.submitted || mcqView.correct) return false
+      mcq.revealIncorrectFeedback(activeMultipleChoiceCard)
+      return true
+    },
   })
 
   useMultipleChoiceHotkeys({
     enabled: currentPracticeMode === 'multiple-choice'
-      && !mcqView.submitted && !hasAnsweredCurrent && !session.finished
-      && !panels.flowOpen,
+      && !mcqView.submitted && !hasAnsweredCurrent && (!session.finished || isFlowActive),
     choiceIds: activeMultipleChoiceCard?.choices.map((choice) => choice.id) ?? [],
     onChoose: mcq.select,
   })
 
-  const microDrillEditorReady = !panels.flowOpen
-    && practiceFlow?.stage === 'microdrill'
+  const microDrillEditorReady = practiceFlow?.stage === 'microdrill'
     && flowState.microDrillAction.interactionKey === flowMicroDrillActionKey
     && flowState.microDrillAction.ready
     && !flowState.microDrillAction.submitted
@@ -464,15 +478,6 @@ function PracticePage() {
       onPrimaryActionStateChange={flowState.setMicroDrillAction}
       onSave={(drill, answer, elapsedMs, interactionId) => submit(microdrillDraft(drill, answer, { elapsedMs, interactionId }, cardNaming))}
     />
-  ) : panels.flowOpen ? (
-    <FlowPanel
-      config={flowConfig}
-      locked={isFlowActive}
-      onConfigChange={(config) => { setFlowConfig(config); saveFlowConfig(config) }}
-      status={flowControls.statusText}
-      historyError={flowState.historyError}
-      focus={practiceFlow?.focus ?? null}
-    />
   ) : (
     <div className="card-grid">
       <PromptPanel
@@ -495,7 +500,7 @@ function PracticePage() {
           error={activeError}
           card={activeMultipleChoiceCard}
           attempt={mcq}
-          locked={hasAnsweredCurrent || session.finished}
+          locked={hasAnsweredCurrent || (!isFlowActive && session.finished)}
           syntaxTheme={syntaxTheme}
         />
       ) : (
@@ -512,7 +517,7 @@ function PracticePage() {
           inlineEnabled={inlineEnabled}
           inlineTask={currentInlineTask}
           inFlow={isFlowActive}
-          locked={hasAnsweredCurrent || session.finished}
+          locked={hasAnsweredCurrent || (!isFlowActive && session.finished)}
           evaluating={totalRecallEvaluationPending}
           aiCompletion={{ cardId: card.id, cardTitle: card.title, prompt: practicePrompt, provider: requestLlmProvider, historyKey: cardMeta.recallHistoryKey }}
         />
@@ -540,7 +545,7 @@ function PracticePage() {
       ) : (
         <div className={['card-shell', currentPracticeMode === 'multiple-choice' ? 'card-shell-mcq' : '', relatedLeetCodeSet ? 'card-shell-has-drawer' : ''].filter(Boolean).join(' ')}>
           <section className="card">
-            {session.finished && (
+            {session.finished && !isFlowActive && (
               <SessionSummary mode={currentPracticeMode} correctCount={session.correctCount} attempts={session.attempts} plan={sessionPlan} />
             )}
 
@@ -550,17 +555,6 @@ function PracticePage() {
                 {stage}
               </div>
             </div>
-
-            <PracticeControlBar
-              primaryButtonRef={primaryCardButtonRef}
-              flowPanelOpen={panels.flowOpen}
-              flowRunning={isFlowActive}
-              canStartFlow={hasRecallDeck && !session.finished && !flowState.historyLoading}
-              onStartFlow={() => void flowControls.start()}
-              onStopFlow={flowControls.stop}
-              action={primaryCardAction}
-              onAction={primaryCardAction ? primaryActionHandlers[primaryCardAction.kind] : () => {}}
-            />
           </section>
           {relatedLeetCodeSet && (
             <RelatedLeetCodeDrawer relatedSet={relatedLeetCodeSet} open={panels.relatedOpen} onClose={panels.closeRelated} />

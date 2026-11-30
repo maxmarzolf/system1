@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import FlowBuilder from './FlowBuilder'
-import { DEFAULT_FLOW, type FlowConfig } from './practiceFlow'
+import { DEFAULT_FLOW, type FlowConfig } from './flowConfig'
 
 function Harness({ initial, disabled = false, onChange }: { initial: FlowConfig; disabled?: boolean; onChange?: (config: FlowConfig) => void }) {
   const [config, setConfig] = useState(initial)

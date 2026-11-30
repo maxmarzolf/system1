@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { FLOW_LABELS, FLOW_STAGES, expandFlow, type FlowConfig } from './practiceFlow'
+import { FLOW_LABELS, FLOW_STAGES, expandFlow, type FlowConfig } from './flowConfig'
 import Icon from '@/shared/components/Icon'
 
 const FLOW_TILE_COLUMNS = 160

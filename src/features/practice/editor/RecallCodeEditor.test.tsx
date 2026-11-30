@@ -78,6 +78,21 @@ describe('RecallCodeEditor', () => {
     expect(container.querySelector('.cm-recall-inline-task')).toHaveTextContent('write the return')
   })
 
+  it('hides the Ghost suffix after a mismatch and restores it when the prefix matches', () => {
+    const props = baseProps({ value: '    retarn', ghostTarget: '    return 1' })
+    const { container, rerender } = render(<RecallCodeEditor {...props} />)
+    expect(container.querySelector('.cm-recall-ghost-text')).toBeNull()
+
+    rerender(<RecallCodeEditor {...props} value="    return" />)
+    expect(container.querySelector('.cm-recall-ghost-text')?.textContent).toBe(' 1')
+
+    rerender(<RecallCodeEditor {...props} value="    retarn 1" />)
+    expect(container.querySelector('.cm-recall-ghost-text')).toBeNull()
+
+    rerender(<RecallCodeEditor {...props} value="    return 1" />)
+    expect(container.querySelector('.cm-recall-ghost-text')).toBeNull()
+  })
+
   it('reconfigures language, theme, editing and assistance', () => {
     const { container, rerender } = render(<RecallCodeEditor {...baseProps()} />)
     for (const language of ['js', 'ts', 'jsx', 'tsx', 'java', 'cpp', 'go', 'sql', 'html', 'css', 'json', 'md', 'rust', 'brainfuck']) {

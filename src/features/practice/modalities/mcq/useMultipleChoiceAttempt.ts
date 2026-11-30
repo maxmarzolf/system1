@@ -13,18 +13,21 @@ export function useMultipleChoiceAttempt() {
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [submittedByCard, setSubmittedByCard] = useState<Record<string, string>>({})
   const [resultByCard, setResultByCard] = useState<Record<string, SubmitResponse>>({})
+  const [revealedIncorrectFeedbackCardId, setRevealedIncorrectFeedbackCardId] = useState('')
   const [grading, setGrading] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
   /** A new card is showing: nothing selected, and its clock starts now. */
   const resetCard = () => {
     setSelectedChoiceId('')
+    setRevealedIncorrectFeedbackCardId('')
     setStartedAt(Date.now())
   }
 
   /** A new set of cards: forget what was submitted. */
   const resetAll = (clockStarted: boolean) => {
     setSelectedChoiceId('')
+    setRevealedIncorrectFeedbackCardId('')
     setStartedAt(clockStarted ? Date.now() : null)
     setSubmittedByCard({})
     setSubmitError('')
@@ -68,11 +71,18 @@ export function useMultipleChoiceAttempt() {
       submittedChoiceId,
       submitted: Boolean(submittedChoiceId),
       correct: Boolean(submittedChoiceId && card && resultByCard[card.id]?.successful),
+      incorrectFeedbackRevealed: Boolean(card && revealedIncorrectFeedbackCardId === card.id),
       evaluation: (submittedChoiceId && card ? resultByCard[card.id]?.evaluation : null) ?? null as Evaluation | null,
     }
   }
 
-  return { selectedChoiceId, select: setSelectedChoiceId, grading, submitError, resetCard, resetAll, submit, viewOf }
+  const revealIncorrectFeedback = (card: MultipleChoiceCard | null) => {
+    if (card && submittedByCard[card.id] && !resultByCard[card.id]?.successful) {
+      setRevealedIncorrectFeedbackCardId(card.id)
+    }
+  }
+
+  return { selectedChoiceId, select: setSelectedChoiceId, grading, submitError, resetCard, resetAll, submit, viewOf, revealIncorrectFeedback }
 }
 
 export type MultipleChoiceAttempt = ReturnType<typeof useMultipleChoiceAttempt>

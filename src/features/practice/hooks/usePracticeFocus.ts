@@ -23,8 +23,6 @@ export function usePracticeFocus() {
   )
   return {
     focus,
-    /** `?panel=flow` (Journey's /build link) opens the Flow panel on arrival. */
-    flowPanelRequested: searchParams.get('panel') === 'flow',
     /** Focus the deck on ``tag``, or clear the focus when it is already the focused tag. */
     toggleTag: (tag: string) => setSearchParams(tag === focus.focusedTagSlug ? {} : { focusTag: tag }),
   }

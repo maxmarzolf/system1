@@ -6,7 +6,7 @@ import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch } from '@/test/fetch'
 import { queryClient } from '@/api/client'
-import { button, drill, evaluation, flush, mcqCard, pressKey, submitKey, typeCode, type Drill } from '@/test/app'
+import { drill, evaluation, flush, mcqCard, pressKey, submitKey, typeCode, type Drill } from '@/test/app'
 
 const SLOW = { timeout: 6000 }
 
@@ -56,10 +56,10 @@ function setup(options: { drills?: Drill[]; attempt?: () => unknown; extra?: Par
   return { attempts, fetch }
 }
 
-const renderApp = (path = '/') =>
+const renderApp = (path = '/', state?: { startFlow: boolean }) =>
   render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[state ? { pathname: path, state } : path]}>
         <PracticePage />
       </MemoryRouter>
     </ThemeProvider>,
@@ -123,7 +123,10 @@ describe('practice: multiple choice details', () => {
       question: 'What does this print?\n```python\nprint(sum([1, 2]))\n```',
       explanation: 'It adds:\n```python\nsum([1, 2]) == 3\n```',
     }
-    setup({ extra: [{ method: 'POST', match: '/api/coach/multiple-choice-drills', body: { drills: [card], llmUsed: true } }] })
+    setup({
+      attempt: () => ({ saved: true, attemptId: 1, successful: false, evaluation: evaluation(false) }),
+      extra: [{ method: 'POST', match: '/api/coach/multiple-choice-drills', body: { drills: [card], llmUsed: true } }],
+    })
     renderApp()
     await screen.findByText('TOPIC: Window a')
     pressKey('ArrowDown', { metaKey: true })
@@ -132,6 +135,8 @@ describe('practice: multiple choice details', () => {
     expect(document.body.textContent).toContain('print(sum([1, 2]))')
     await userEvent.click(within(choices).getByText('A stack'))
     submitKey()
+    await waitFor(() => expect(document.querySelector('.multiple-choice-option.incorrect')).not.toBeNull())
+    pressKey('i', { metaKey: true })
     expect(await screen.findByText(/It adds/, undefined, SLOW)).toBeInTheDocument()
   })
 
@@ -170,9 +175,7 @@ describe('practice: flow history', () => {
         },
       }],
     })
-    renderApp('/?panel=flow')
-    await waitFor(() => expect(button('Start flow')).toBeEnabled())
-    await userEvent.click(button('Start flow'))
+    renderApp('/practice', { startFlow: true })
     expect((await screen.findAllByText(/from memory/, undefined, SLOW)).length).toBeGreaterThan(0)
   })
 })
