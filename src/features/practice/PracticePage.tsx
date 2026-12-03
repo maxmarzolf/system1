@@ -223,22 +223,11 @@ function PracticePage() {
 
   /**
    * Every modality submits the same way: it describes its answer as a draft, the page adds the
-   * flow context and provider, and flow modalities record the graded result in the flow.
+   * flow context and provider. Flow control reads the saved result when choosing the next step.
    */
   const submit = async (draft: ModalityDraft, { inFlow = true } = {}) => {
     const flowSignals = inFlow ? flowState.signals() ?? null : null
     const saved = await submitAnswer({ ...draft, flowSignals, llmProvider: requestLlmProvider })
-    if (flowSignals && draft.modality !== 'ladder') {
-      flowState.recordSubmission({
-        response: saved,
-        flowSignals,
-        modality: draft.modality,
-        modalitySignals: draft.modalitySignals ?? {},
-        elapsedMs: draft.elapsedMs,
-        interactionId: draft.interactionId,
-        question: draft.question,
-      })
-    }
     return saved
   }
   const cardNaming = { card, categoryTags: cardMeta.skillTags }
@@ -551,6 +540,7 @@ function PracticePage() {
 
             <div className="flow-stage-stack">
               <div ref={flowStageContentRef} className="flow-stage-content">
+                {flowState.recommendationError && <p className="flow-submit-error" role="alert">{flowState.recommendationError}</p>}
                 {isFlowActive && recall.error && mainPhase === 'typing' && <p className="flow-submit-error" role="alert">{recall.error}</p>}
                 {stage}
               </div>

@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
-import { buildFlowGenerationContext, mergeFlowAttempts, saveFlowConfig, summarizeFlowMastery, type FlowAttempt, type FlowConfig, type FlowStage, type SubmissionModality } from './practiceFlow'
+import { useCallback, useReducer, useRef } from 'react'
+import { api, unwrap } from '@/api/client'
+import { saveFlowConfig, type FlowConfig, type FlowGenerationContext, type FlowRecommendation, type FlowStage } from './practiceFlow'
 import {
-  anchorAttempts,
   flowReducer,
   flowStatusText,
   initialFlowState,
@@ -11,43 +11,35 @@ import {
   planStageJump,
   type FlowMove,
 } from './flowReducer'
-import { compactFeedbackItems, flowEvaluationScore, flowEvaluationWeaknesses, flowModalityWeakness, requestFlowAttemptHistory } from './flowHistory'
 import { createInteractionId } from '../submission/submission'
-import { type Flashcard, type FlowMicroDrillPrimaryActionState, type MultipleChoiceSpecimenFocus, type SubmissionSaveResponse } from '../lib/types'
+import { type Flashcard, type FlowMicroDrillPrimaryActionState, type MultipleChoiceSpecimenFocus } from '../lib/types'
 
-/**
- * The flow's state and evidence. Kept apart from the controls below because the page needs the
- * flow (to pick its card) before it has what the controls need (that card, the deck, the session).
- */
+const EMPTY_GENERATION_CONTEXT: FlowGenerationContext = {
+  phase: 'establish', proficiency: 0, weaknessSummary: '', recentAttempts: [],
+}
+
+/** The browser stores the current flow; backend flow_control owns its inference. */
 export function usePracticeFlowState() {
   const [state, dispatch] = useReducer(flowReducer, initialFlowState)
-  // Bumped by every flow change; an async step that sees a newer version abandons itself.
   const versionRef = useRef(0)
-  // The committed state, for async steps that resume after an await.
-  const latestRef = useRef(state)
-  useLayoutEffect(() => {
-    latestRef.current = state
-  })
 
-  const { flow } = state
-  const currentAttempts = useMemo(() => (flow ? anchorAttempts(state.attempts, flow.anchorCardId) : []), [flow, state.attempts])
-  const mastery = useMemo(() => summarizeFlowMastery(currentAttempts), [currentAttempts])
-  const generationContext = useMemo(() => buildFlowGenerationContext(currentAttempts), [currentAttempts])
+  const { flow, recommendation } = state
+  const mastery = recommendation?.mastery ?? null
+  const generationContext = recommendation?.generationContext ?? EMPTY_GENERATION_CONTEXT
 
-  /** Load ``card``'s earlier attempts into the evidence and return them; falls back to what is known. */
-  const loadHistory = async (card: Flashcard) => {
-    dispatch({ type: 'historyRequested' })
+  const loadRecommendation = async (anchorCardId: string, step: number, cycle: number, deck: Flashcard[], completedAnchorIds: string[]) => {
+    dispatch({ type: 'recommendationRequested' })
     try {
-      const loaded = await requestFlowAttemptHistory(card)
-      dispatch({ type: 'historyLoaded', attempts: loaded })
-      return anchorAttempts(mergeFlowAttempts(latestRef.current.attempts, loaded), card.id)
+      const result = await api.POST('/api/coach/flow-control', {
+        body: { anchorCardId, step, cycle, deckCardIds: deck.map((card) => card.id), completedAnchorIds },
+      })
+      return unwrap(result, 'Unable to load flow recommendation') as FlowRecommendation
     } catch {
-      dispatch({ type: 'historyFailed' })
-      return anchorAttempts(latestRef.current.attempts, card.id)
+      return null
     }
   }
 
-  /** The flow context sent with each attempt; undefined outside a flow. */
+  /** The flow context saved with each submission. */
   const signals = (): Record<string, unknown> | undefined => flow
     ? {
         runId: flow.runId,
@@ -56,46 +48,13 @@ export function usePracticeFlowState() {
         stage: flow.stage,
         step: flow.step,
         cycle: flow.cycle,
-        phase: mastery.phase,
-        proficiency: mastery.proficiency,
-        successfulModalities: mastery.successfulModalities,
-        weaknessSummary: mastery.weaknesses.join('; '),
+        phase: mastery?.phase ?? 'establish',
+        proficiency: mastery?.proficiency ?? 0,
+        successfulModalities: mastery?.successfulModalities ?? 0,
+        weaknessSummary: mastery?.weaknesses.join('; ') ?? '',
         completedAnchorCount: flow.completedAnchorIds.length,
       }
     : undefined
-
-  /** Add a saved attempt to the evidence that steers an adaptive flow. */
-  const recordSubmission = ({ response, flowSignals, modality, modalitySignals, elapsedMs, interactionId, question }: {
-    response: SubmissionSaveResponse
-    flowSignals: Record<string, unknown>
-    modality: SubmissionModality
-    modalitySignals: Record<string, unknown>
-    elapsedMs: number
-    interactionId: string
-    question: string
-  }) => {
-    const anchorCardId = String(flowSignals.anchorCardId ?? '')
-    if (!anchorCardId || !response.saved) return
-    const missedLineCount = Number(modalitySignals.missedLineCount ?? 0)
-    const evaluation = response.evaluation as unknown as Record<string, unknown>
-    const attempt: FlowAttempt = {
-      attemptId: response.attemptId,
-      interactionId,
-      anchorCardId,
-      modality,
-      successful: response.successful,
-      score: flowEvaluationScore(evaluation),
-      elapsedMs,
-      missedLineCount: Number.isFinite(missedLineCount) ? Math.max(0, missedLineCount) : 0,
-      weaknesses: compactFeedbackItems([
-        ...flowEvaluationWeaknesses(evaluation, missedLineCount),
-        flowModalityWeakness(modality, response.successful),
-      ]),
-      question,
-      createdAt: new Date().toISOString(),
-    }
-    dispatch({ type: 'attemptsRecorded', attempts: [attempt] })
-  }
 
   const setMicroDrillAction = useCallback(
     (microDrill: FlowMicroDrillPrimaryActionState) => dispatch({ type: 'microDrillActionChanged', state: microDrill }),
@@ -103,12 +62,10 @@ export function usePracticeFlowState() {
   )
   const setFocus = (focus: MultipleChoiceSpecimenFocus) => dispatch({ type: 'focusChanged', focus })
 
-  return { ...state, state, dispatch, versionRef, latestRef, currentAttempts, mastery, generationContext, loadHistory, signals, recordSubmission, setMicroDrillAction, setFocus }
+  return { ...state, state, dispatch, versionRef, mastery, generationContext, loadRecommendation, signals, setMicroDrillAction, setFocus }
 }
 
 export type PracticeFlowStateApi = ReturnType<typeof usePracticeFlowState>
-
-/** `start`: a flow began; `move`: it changed stage or card; `stop`: it ended. */
 export type FlowChange = 'start' | 'move' | 'stop'
 
 /** Starting, advancing, switching and stopping a flow without an intermediate card. */
@@ -118,26 +75,30 @@ export function usePracticeFlowControls(
     config: FlowConfig
     card: Flashcard
     deck: Flashcard[]
-    /** A recall deck is loaded and the session is not finished. */
     canStart: boolean
     onChange: (change: FlowChange) => void
   },
 ) {
-  const { flow, dispatch, versionRef, latestRef, loadHistory } = flowState
+  const { flow, dispatch, versionRef, loadRecommendation } = flowState
   const { config, card, deck, canStart, onChange } = options
 
   const apply = (move: FlowMove, change: FlowChange) => {
     dispatch({ type: 'flowChanged', flow: move.flow })
     onChange(change)
   }
+  const loaded = (recommendation: FlowRecommendation | null) => dispatch(recommendation
+    ? { type: 'recommendationLoaded', recommendation }
+    : { type: 'recommendationFailed' })
 
   const start = async () => {
     const started = ++versionRef.current
     if (!canStart) return
     saveFlowConfig(config)
-    const history = await loadHistory(card)
+    const recommendation = await loadRecommendation(card.id, 0, 0, deck, [])
     if (versionRef.current !== started) return
-    apply(planFlowStart(config, card, history, createInteractionId()), 'start')
+    loaded(recommendation)
+    if (config.mode === 'adaptive' && !recommendation) return
+    apply(planFlowStart(config, card, recommendation, createInteractionId()), 'start')
   }
 
   const stop = () => {
@@ -149,12 +110,11 @@ export function usePracticeFlowControls(
   const advance = async () => {
     if (!flow) return
     const advanced = ++versionRef.current
-    const move = planFlowAdvance(flow, deck, latestRef.current.attempts)
-    if (move.newAnchor) {
-      await loadHistory(move.newAnchor)
-      if (versionRef.current !== advanced) return
-    }
-    apply(move, 'move')
+    const recommendation = await loadRecommendation(flow.anchorCardId, flow.step + 1, flow.cycle, deck, flow.completedAnchorIds)
+    if (versionRef.current !== advanced) return
+    loaded(recommendation)
+    if (flow.config.mode === 'adaptive' && !recommendation) return
+    apply(planFlowAdvance(flow, deck, recommendation), 'move')
   }
 
   const activateStage = async (stage: FlowStage) => {
@@ -162,12 +122,16 @@ export function usePracticeFlowControls(
     const activated = ++versionRef.current
     if (flow) {
       apply(planStageJump(flow, stage), 'move')
+      // A direct jump keeps the selected card and stage, but refreshes its evidence.
+      const recommendation = await loadRecommendation(flow.anchorCardId, 0, flow.cycle, deck, flow.completedAnchorIds)
+      if (versionRef.current === activated) loaded(recommendation)
       return
     }
-    await loadHistory(card)
+    const recommendation = await loadRecommendation(card.id, 0, 0, deck, [])
     if (versionRef.current !== activated) return
+    loaded(recommendation)
     apply(planFlowAtStage(config, card, stage, createInteractionId()), 'start')
   }
 
-  return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.historyLoading) }
+  return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.recommendationLoading, flowState.recommendationError) }
 }

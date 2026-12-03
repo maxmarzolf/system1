@@ -1,19 +1,14 @@
-/**
- * The practice flow as data: its anchor card, stage, step, and the attempts that steer adaptation.
- * Effects such as history requests live in usePracticeFlow.ts.
- */
+/** Browser state for displaying and navigating a flow; adaptive policy comes from the backend. */
 import {
   FLOW_LABELS,
   expandFlow,
-  mergeFlowAttempts,
   nextFlowStep,
-  summarizeFlowMastery,
-  type FlowAttempt,
   type FlowConfig,
   type FlowMasterySummary,
+  type FlowRecommendation,
   type FlowStage,
 } from './practiceFlow'
-import { initialFlowFocus, nextFlowAnchor } from '../lib/lineReview'
+import { initialFlowFocus } from '../lib/lineReview'
 import {
   EMPTY_FLOW_MICRODRILL_ACTION_STATE,
   type Flashcard,
@@ -24,27 +19,26 @@ import {
 
 export type FlowState = {
   flow: PracticeFlowState | null
-  attempts: FlowAttempt[]
-  historyLoading: boolean
-  historyError: string
+  recommendation: FlowRecommendation | null
+  recommendationLoading: boolean
+  recommendationError: string
   microDrillAction: FlowMicroDrillPrimaryActionState
 }
 
 export const initialFlowState: FlowState = {
   flow: null,
-  attempts: [],
-  historyLoading: false,
-  historyError: '',
+  recommendation: null,
+  recommendationLoading: false,
+  recommendationError: '',
   microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE,
 }
 
-export const FLOW_HISTORY_UNAVAILABLE = 'Previous attempts are unavailable; this flow will adapt from the current run.'
+export const FLOW_RECOMMENDATION_UNAVAILABLE = 'Flow recommendation unavailable; try again.'
 
 export type FlowAction =
-  | { type: 'historyRequested' }
-  | { type: 'historyLoaded'; attempts: FlowAttempt[] }
-  | { type: 'historyFailed' }
-  | { type: 'attemptsRecorded'; attempts: FlowAttempt[] }
+  | { type: 'recommendationRequested' }
+  | { type: 'recommendationLoaded'; recommendation: FlowRecommendation }
+  | { type: 'recommendationFailed' }
   | { type: 'flowChanged'; flow: PracticeFlowState }
   | { type: 'focusChanged'; focus: MultipleChoiceSpecimenFocus }
   | { type: 'stopped' }
@@ -52,20 +46,19 @@ export type FlowAction =
 
 export function flowReducer(state: FlowState, action: FlowAction): FlowState {
   switch (action.type) {
-    case 'historyRequested':
-      return { ...state, historyLoading: true, historyError: '' }
-    case 'historyLoaded':
-      return { ...state, historyLoading: false, attempts: mergeFlowAttempts(state.attempts, action.attempts) }
-    case 'historyFailed':
-      return { ...state, historyLoading: false, historyError: FLOW_HISTORY_UNAVAILABLE }
-    case 'attemptsRecorded':
-      return { ...state, attempts: mergeFlowAttempts(state.attempts, action.attempts) }
+    case 'recommendationRequested':
+      return { ...state, recommendationLoading: true, recommendationError: '' }
+    case 'recommendationLoaded':
+      return { ...state, recommendationLoading: false, recommendation: action.recommendation }
+    case 'recommendationFailed':
+      return { ...state, recommendationLoading: false, recommendationError: FLOW_RECOMMENDATION_UNAVAILABLE }
     case 'flowChanged':
       return { ...state, flow: action.flow, microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE }
     case 'focusChanged':
       return state.flow ? { ...state, flow: { ...state.flow, focus: action.focus } } : state
     case 'stopped':
-      return { ...state, flow: null, microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE }
+      return { ...state, flow: null, recommendation: null, recommendationLoading: false,
+        recommendationError: '', microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE }
     case 'microDrillActionChanged':
       return { ...state, microDrillAction: action.state }
   }
@@ -73,17 +66,16 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
 
 export type FlowMove = { flow: PracticeFlowState }
 
-export const anchorAttempts = (attempts: FlowAttempt[], anchorCardId: string) =>
-  attempts.filter((attempt) => attempt.anchorCardId === anchorCardId)
-
-/** A new flow on `card` from the configured sequence (or adaptively, from its history). */
-export function planFlowStart(config: FlowConfig, card: Flashcard, history: FlowAttempt[], runId: string, random = Math.random): FlowMove {
-  const first = nextFlowStep(config, 0, random, history)
+/** Begin a flow with its first local step or the backend's adaptive recommendation. */
+export function planFlowStart(config: FlowConfig, card: Flashcard, recommendation: FlowRecommendation | null, runId: string, random = Math.random): FlowMove {
+  if (config.mode === 'adaptive' && !recommendation) throw new Error('Adaptive recommendation is required')
+  const first = config.mode === 'adaptive' ? recommendation! : nextFlowStep(config, 0, random)
   return {
     flow: {
       anchorCardId: card.id,
       anchorTitle: card.title,
-      ...first,
+      stage: first.stage,
+      cycle: first.cycle,
       config: structuredClone(config),
       step: 0,
       runId,
@@ -93,35 +85,33 @@ export function planFlowStart(config: FlowConfig, card: Flashcard, history: Flow
   }
 }
 
-/** Advance the flow, moving an adaptive run to the next card once its anchor is mastered. */
+/** Advance using backend adaptive inference, or the local custom/random sequence. */
 export function planFlowAdvance(
   flow: PracticeFlowState,
   deck: Flashcard[],
-  attempts: FlowAttempt[],
+  recommendation: FlowRecommendation | null,
   random = Math.random,
 ): FlowMove & { newAnchor: Flashcard | null } {
   const step = flow.step + 1
-  const history = anchorAttempts(attempts, flow.anchorCardId)
-  if (flow.config.mode === 'adaptive' && summarizeFlowMastery(history).mastered) {
-    const anchor = nextFlowAnchor(deck, flow.anchorCardId, flow.completedAnchorIds)
-    if (anchor) {
-      return {
-        newAnchor: anchor,
-        flow: {
-          ...flow,
-          anchorCardId: anchor.id,
-          anchorTitle: anchor.title,
-          stage: 'recall',
-          cycle: flow.cycle + 1,
-          step,
-          focus: initialFlowFocus(anchor),
-          completedAnchorIds: [...flow.completedAnchorIds, flow.anchorCardId],
-        },
-      }
+  if (flow.config.mode === 'adaptive' && !recommendation) throw new Error('Adaptive recommendation is required')
+  const anchor = recommendation?.nextCardId ? deck.find((card) => card.id === recommendation.nextCardId) ?? null : null
+  if (anchor) {
+    return {
+      newAnchor: anchor,
+      flow: {
+        ...flow,
+        anchorCardId: anchor.id,
+        anchorTitle: anchor.title,
+        stage: recommendation!.stage,
+        cycle: recommendation!.cycle,
+        step,
+        focus: initialFlowFocus(anchor),
+        completedAnchorIds: [...flow.completedAnchorIds, flow.anchorCardId],
+      },
     }
   }
-  const next = nextFlowStep(flow.config, step, random, history)
-  return { newAnchor: null, flow: { ...flow, ...next, step } }
+  const next = flow.config.mode === 'adaptive' ? recommendation! : nextFlowStep(flow.config, step, random)
+  return { newAnchor: null, flow: { ...flow, stage: next.stage, cycle: next.cycle, step } }
 }
 
 /** Jump the running flow directly to a modality. */
@@ -129,7 +119,7 @@ export function planStageJump(flow: PracticeFlowState, stage: FlowStage): FlowMo
   return { flow: { ...flow, stage, step: flow.step + 1 } }
 }
 
-/** Start an adaptive flow on `card` directly at a chosen modality. */
+/** Start an adaptive flow on a card directly at a chosen modality. */
 export function planFlowAtStage(config: FlowConfig, card: Flashcard, stage: FlowStage, runId: string): FlowMove {
   const adaptive: FlowConfig = { ...structuredClone(config), mode: 'adaptive' }
   return {
@@ -148,10 +138,11 @@ export function planFlowAtStage(config: FlowConfig, card: Flashcard, stage: Flow
 }
 
 /** The Flow panel's one-line status. */
-export function flowStatusText(flow: PracticeFlowState | null, mastery: FlowMasterySummary, historyLoading: boolean): string {
-  if (!flow) return historyLoading ? 'Loading prior attempts…' : 'Choose Adaptive to sequence from prior results and cross-modality weaknesses.'
+export function flowStatusText(flow: PracticeFlowState | null, mastery: FlowMasterySummary | null, loading: boolean, error = ''): string {
+  if (!flow) return loading ? 'Loading prior attempts…' : error || 'Choose Adaptive to sequence from prior results and cross-modality weaknesses.'
   const stage = FLOW_LABELS[flow.stage]
   if (flow.config.mode === 'adaptive') {
+    if (!mastery) return `Loading recommendation · ${stage}`
     const phase = mastery.phase === 'mastered' ? 'Mastered' : mastery.phase[0].toUpperCase() + mastery.phase.slice(1)
     return `${phase} · ${mastery.proficiency}% proficiency · evidence across ${mastery.successfulModalities} modalities · ${stage}`
   }

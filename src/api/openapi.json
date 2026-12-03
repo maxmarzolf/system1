@@ -1306,6 +1306,248 @@
         "title": "FlowAttemptContext",
         "type": "object"
       },
+      "FlowControlRequest": {
+        "properties": {
+          "anchorCardId": {
+            "minLength": 1,
+            "title": "Anchorcardid",
+            "type": "string"
+          },
+          "completedAnchorIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Completedanchorids",
+            "type": "array"
+          },
+          "cycle": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "deckCardIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deckcardids",
+            "type": "array"
+          },
+          "step": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anchorCardId"
+        ],
+        "title": "FlowControlRequest",
+        "type": "object"
+      },
+      "FlowControlResponse": {
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "evidenceCount": {
+            "title": "Evidencecount",
+            "type": "integer"
+          },
+          "focusSignal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focussignal"
+          },
+          "generationContext": {
+            "$ref": "#/components/schemas/FlowGenerationContext"
+          },
+          "mastery": {
+            "$ref": "#/components/schemas/FlowMasterySummary"
+          },
+          "nextCardId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcardid"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "recall",
+              "ghost",
+              "multiple-choice",
+              "microdrill"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "cycle",
+          "reason",
+          "evidenceCount",
+          "mastery",
+          "generationContext"
+        ],
+        "title": "FlowControlResponse",
+        "type": "object"
+      },
+      "FlowGenerationAttempt": {
+        "properties": {
+          "modality": {
+            "enum": [
+              "total-recall",
+              "ghost-rep",
+              "mcq",
+              "microdrill"
+            ],
+            "title": "Modality",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "successful": {
+            "title": "Successful",
+            "type": "boolean"
+          },
+          "weakness": {
+            "title": "Weakness",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modality",
+          "successful",
+          "score",
+          "weakness",
+          "question"
+        ],
+        "title": "FlowGenerationAttempt",
+        "type": "object"
+      },
+      "FlowGenerationContext": {
+        "properties": {
+          "phase": {
+            "enum": [
+              "establish",
+              "remediate",
+              "consolidate",
+              "challenge",
+              "mastered"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "proficiency": {
+            "title": "Proficiency",
+            "type": "integer"
+          },
+          "recentAttempts": {
+            "items": {
+              "$ref": "#/components/schemas/FlowGenerationAttempt"
+            },
+            "title": "Recentattempts",
+            "type": "array"
+          },
+          "weaknessSummary": {
+            "title": "Weaknesssummary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "proficiency",
+          "weaknessSummary",
+          "recentAttempts"
+        ],
+        "title": "FlowGenerationContext",
+        "type": "object"
+      },
+      "FlowMasterySummary": {
+        "properties": {
+          "consecutiveSuccesses": {
+            "title": "Consecutivesuccesses",
+            "type": "integer"
+          },
+          "mastered": {
+            "title": "Mastered",
+            "type": "boolean"
+          },
+          "modality": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FlowModalitySummary"
+            },
+            "title": "Modality",
+            "type": "object"
+          },
+          "phase": {
+            "enum": [
+              "establish",
+              "remediate",
+              "consolidate",
+              "challenge",
+              "mastered"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "proficiency": {
+            "title": "Proficiency",
+            "type": "integer"
+          },
+          "recentAverage": {
+            "title": "Recentaverage",
+            "type": "number"
+          },
+          "successfulModalities": {
+            "title": "Successfulmodalities",
+            "type": "integer"
+          },
+          "weaknesses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Weaknesses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "phase",
+          "proficiency",
+          "mastered",
+          "recentAverage",
+          "consecutiveSuccesses",
+          "successfulModalities",
+          "weaknesses",
+          "modality"
+        ],
+        "title": "FlowMasterySummary",
+        "type": "object"
+      },
       "FlowMicroDrillRequest": {
         "properties": {
           "cardTitle": {
@@ -1416,6 +1658,34 @@
           "solution"
         ],
         "title": "FlowMicroDrillResponse",
+        "type": "object"
+      },
+      "FlowModalitySummary": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "bestScore": {
+            "title": "Bestscore",
+            "type": "number"
+          },
+          "latestScore": {
+            "title": "Latestscore",
+            "type": "number"
+          },
+          "successes": {
+            "title": "Successes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "successes",
+          "latestScore",
+          "bestScore"
+        ],
+        "title": "FlowModalitySummary",
         "type": "object"
       },
       "GameMode": {
@@ -4395,6 +4665,47 @@
         "summary": "Get Practice Settings",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/coach/flow-control": {
+      "post": {
+        "operationId": "coach_flow_control_api_coach_flow_control_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowControlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowControlResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach Flow Control",
+        "tags": [
+          "coach"
         ]
       }
     },

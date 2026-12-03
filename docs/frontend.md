@@ -59,7 +59,7 @@ Inside a feature:
 | `hooks/` | One hook per concern (practice: `useDecks`, `usePracticeSession`, `usePracticeHotkeys`, `usePracticePanels`, `usePracticeFocus`) |
 | `lib/` (or `lib.ts`) | Pure logic, unit-tested without rendering (practice: `focus`, `targets`, `cardMeta`, `primaryAction`, `inlineNotes`, `lineReview`, `types`) |
 | `api.ts` | The feature's requests (practice: decks and MCQ generation; admin: the signal and settings client) |
-| Sub-areas | Practice also has `modalities/` (below), `submission/` (below), `flow/` (the flow engine `practiceFlow.ts`, `flowReducer`, `usePracticeFlow`) and `editor/` (`RecallCodeEditor`, the CodeMirror editor). Shared `flow/` holds the Flow builder and saved configuration used by Tune and Practice. Journey has `terrain/` (the three.js competency terrain; `terrainLayout.ts` only places the server's cells, it computes nothing) and `competency/` (the ranked list and each row's expanded detail; `competencyDisplay.ts` only orders, selects and colours server values) |
+| Sub-areas | Practice also has `modalities/` (below), `submission/` (below), `flow/` (browser navigation and the `flow_control` API client) and `editor/` (`RecallCodeEditor`, the CodeMirror editor). Shared `flow/` holds the Flow builder and saved configuration used by Tune and Practice. Journey has `terrain/` (the three.js competency terrain; `terrainLayout.ts` only places the server's cells, it computes nothing) and `competency/` (the ranked list and each row's expanded detail; `competencyDisplay.ts` only orders, selects and colours server values) |
 
 ### Practice modalities
 
@@ -103,12 +103,12 @@ The Admin page keeps its view in the URL (`?modality=&scope=`, or `?view=setting
 
 ## The practice flow
 
-A flow keeps one card as its **anchor** and moves between the four modalities around it. Attempts are tagged with `signals.flow.anchorCardId`, so a flow resumes from stored history (`/api/coach/history`).
+A flow keeps one card as its **anchor** and moves between the four modalities around it. Attempts are tagged with `signals.flow.anchorCardId`. On start and advance, Practice requests `POST /api/coach/flow-control`; the backend reads the anchor's saved submissions and returns the next stage, phase, mastery, and generation context. The browser owns only the current screen and custom/random sequences.
 
 Configure Flow on Tune. Its Start Flow action opens Practice and begins the saved configuration when the deck is ready. Practice shows only the current question; Mod+Enter advances after submission.
 
 - **Custom** repeats the configured blocks in order. **Random** draws each step from the enabled stages, repeats allowed.
-- **Adaptive** (`features/practice/flow/practiceFlow.ts::adaptiveNextFlowStep`):
+- **Adaptive** (`backend/app/services/flow_control.py`):
   - **On a miss** (failed, scored under 65, or missed lines), it remediates: Recall goes to Ghost; Ghost and MCQ go to Microdrill; Microdrill goes back to Recall, so a fresh line-level weakness can be measured.
   - **On a success**, it first proves any modality not yet passed (MCQ, then Microdrill, then Recall), then progresses.
 - **Phase:** each step computes a phase from recent scores, streak, missed lines and modality coverage (`establish`, `remediate`, `consolidate`, `challenge` or `mastered`). The phase and a short weakness summary go to MCQ and microdrill generation. Challenge questions may change constraints or edge cases but stay within the anchor card's algorithm.

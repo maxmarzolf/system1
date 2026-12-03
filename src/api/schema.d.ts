@@ -263,6 +263,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/coach/flow-control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Coach Flow Control */
+        post: operations["coach_flow_control_api_coach_flow_control_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/coach/history": {
         parameters: {
             query?: never;
@@ -1153,6 +1170,99 @@ export interface components {
              */
             weakness?: string;
         };
+        /** FlowControlRequest */
+        FlowControlRequest: {
+            /** Anchorcardid */
+            anchorCardId: string;
+            /** Completedanchorids */
+            completedAnchorIds?: string[];
+            /**
+             * Cycle
+             * @default 0
+             */
+            cycle?: number;
+            /** Deckcardids */
+            deckCardIds?: string[];
+            /**
+             * Step
+             * @default 0
+             */
+            step?: number;
+        };
+        /** FlowControlResponse */
+        FlowControlResponse: {
+            /** Cycle */
+            cycle: number;
+            /** Evidencecount */
+            evidenceCount: number;
+            /** Focussignal */
+            focusSignal?: string | null;
+            generationContext: components["schemas"]["FlowGenerationContext"];
+            mastery: components["schemas"]["FlowMasterySummary"];
+            /** Nextcardid */
+            nextCardId?: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "recall" | "ghost" | "multiple-choice" | "microdrill";
+        };
+        /** FlowGenerationAttempt */
+        FlowGenerationAttempt: {
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+            /** Question */
+            question: string;
+            /** Score */
+            score: number;
+            /** Successful */
+            successful: boolean;
+            /** Weakness */
+            weakness: string;
+        };
+        /** FlowGenerationContext */
+        FlowGenerationContext: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "establish" | "remediate" | "consolidate" | "challenge" | "mastered";
+            /** Proficiency */
+            proficiency: number;
+            /** Recentattempts */
+            recentAttempts: components["schemas"]["FlowGenerationAttempt"][];
+            /** Weaknesssummary */
+            weaknessSummary: string;
+        };
+        /** FlowMasterySummary */
+        FlowMasterySummary: {
+            /** Consecutivesuccesses */
+            consecutiveSuccesses: number;
+            /** Mastered */
+            mastered: boolean;
+            /** Modality */
+            modality: {
+                [key: string]: components["schemas"]["FlowModalitySummary"];
+            };
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "establish" | "remediate" | "consolidate" | "challenge" | "mastered";
+            /** Proficiency */
+            proficiency: number;
+            /** Recentaverage */
+            recentAverage: number;
+            /** Successfulmodalities */
+            successfulModalities: number;
+            /** Weaknesses */
+            weaknesses: string[];
+        };
         /** FlowMicroDrillRequest */
         FlowMicroDrillRequest: {
             /** Cardtitle */
@@ -1212,6 +1322,17 @@ export interface components {
             solution: string;
             /** Template */
             template: string;
+        };
+        /** FlowModalitySummary */
+        FlowModalitySummary: {
+            /** Attempts */
+            attempts: number;
+            /** Bestscore */
+            bestScore: number;
+            /** Latestscore */
+            latestScore: number;
+            /** Successes */
+            successes: number;
         };
         /**
          * GameMode
@@ -2967,6 +3088,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PracticeSettings"];
+                };
+            };
+        };
+    };
+    coach_flow_control_api_coach_flow_control_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowControlRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowControlResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

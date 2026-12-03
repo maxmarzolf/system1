@@ -74,6 +74,7 @@ Top-level modules:
 | Stored exercises | `repositories/exercise_repository.py` (`generated_exercise`: microdrills and Ladder rungs, written when generated) |
 | Drills | `services/drill_generation_service.py` and `core/generator/` (generated cards and MCQs, split into `mcq`, `mcq_prompt`, `skill_map`, `prompts`, `inline_notes`, `code_style`, `text`, `types`), `services/problem_practice_service.py` (catalog drills), `services/micro_drill_service.py`, `services/sliding_window_ladder_service.py`, `services/inline_completion_service.py` |
 | Coach orchestration | `services/coach_orchestration_service.py` wires persistence callbacks into the drill and feedback services |
+| Adaptive flow | `services/flow_control.py` reads saved submissions through `repositories/coach_repository.py` and owns mastery, next modality, next anchor, and generation context |
 | Catalog content | `core/core_algorithm_catalog.py`, `core/core_algorithms.py` and `core/core_meta.py` (answer bank), `core/static_playlists.py`, `core/taxonomy_catalog.py`, `core/taxonomy.py` (slugs and aliases), `services/unified_catalog_service.py`, `services/catalog_service.py` |
 | LLM providers | `core/llm.py`: provider selection, the OpenAI, Claude and Gemma adapters, the error taxonomy, streaming |
 | Boot and schema | `database.py`, `db.py`, `migrations/` (Alembic env, runner, revisions) |
@@ -90,6 +91,10 @@ Top-level modules:
 The client never supplies its own verdict or scores; the pipeline is the only place that decides `successful`. Every step, rule and setting is described in [grading.md](grading.md).
 
 Generated MCQs, microdrills and Ladder rungs are stored when they are generated, and the client submits the stored id, so an answer is graded against exactly what was shown.
+
+### Adaptive flow: `POST /api/coach/flow-control`
+
+`flow_control.recommend` reads up to 20 recent saved submissions for the anchor card, including MCQ and microdrill answers tagged with that flow anchor. It derives mastery from the latest eight attempts and generation context from the latest six. A miss selects a remediation modality; a sound result proves untested modalities before progressing. Once mastered, it selects the next uncompleted card from the supplied deck order. The response includes the stage, next card id, reason, and weakest scored non-correctness signal below 80 from the latest attempt, when present. Custom and random stage order remain browser preferences.
 
 ### MCQ generation: `POST /api/coach/multiple-choice-drills`
 

@@ -4,6 +4,8 @@ from fastapi.responses import StreamingResponse
 from app.models import (
     FlowMicroDrillRequest,
     FlowMicroDrillResponse,
+    FlowControlRequest,
+    FlowControlResponse,
     SlidingWindowLadderRequest,
     SlidingWindowLadderResponse,
     InlineCompletionRequest,
@@ -19,7 +21,7 @@ from app.models import (
     SkillMapDrillsResponse,
 )
 from app.services import inline_completion_service, live_coach_service, micro_drill_service, sliding_window_ladder_service
-from app.services import coach_orchestration_service, history_service
+from app.services import coach_orchestration_service, flow_control, history_service
 from app.services import problem_practice_service
 
 router = APIRouter(prefix="/api/coach", tags=["coach"])
@@ -53,6 +55,11 @@ async def coach_session_plan(body: CoachSessionPlanRequest):
 @router.post("/history", response_model=CoachPracticeHistoryResponse)
 async def coach_practice_history(body: CoachPracticeHistoryRequest):
     return await history_service.coach_practice_history(body)
+
+
+@router.post("/flow-control", response_model=FlowControlResponse)
+async def coach_flow_control(body: FlowControlRequest):
+    return await flow_control.recommend(body)
 
 
 @router.post("/skill-map-drills", response_model=SkillMapDrillsResponse)

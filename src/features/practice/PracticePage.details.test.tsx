@@ -38,7 +38,12 @@ function setup(options: { drills?: Drill[]; attempt?: () => unknown; extra?: Par
     { match: '/api/catalog/playlists', body: { playlists: [] } },
     { match: '/api/skill-map', body: [] },
     { match: '/api/coach/problem-drills', body: { drills: options.drills ?? [drill('a')], llmUsed: false } },
-    { method: 'POST', match: '/api/coach/history', body: { summary: {}, entries: [] } },
+    { method: 'POST', match: '/api/coach/flow-control', body: {
+      stage: 'recall', cycle: 1, nextCardId: null, reason: 'Start with full recall.', focusSignal: null, evidenceCount: 0,
+      mastery: { phase: 'establish', proficiency: 0, mastered: false, recentAverage: 0,
+        consecutiveSuccesses: 0, successfulModalities: 0, weaknesses: [], modality: {} },
+      generationContext: { phase: 'establish', proficiency: 0, weaknessSummary: '', recentAttempts: [] },
+    } },
     {
       method: 'POST',
       match: '/api/coach/session-plan',
@@ -150,32 +155,21 @@ describe('practice: multiple choice details', () => {
   })
 })
 
-describe('practice: flow history', () => {
-  it('resumes a flow from stored attempts on this card', async () => {
+describe('practice: flow control', () => {
+  it('starts from the backend recommendation based on stored attempts', async () => {
     setup({
       extra: [{
         method: 'POST',
-        match: '/api/coach/history',
+        match: '/api/coach/flow-control',
         body: {
-          summary: {},
-          entries: [
-            {
-              attemptId: 9,
-              interactionId: 'i9',
-              cardId: 'a',
-              modality: 'total-recall',
-              successful: false,
-              question: 'q',
-              createdAt: '2026-01-01T00:00:00Z',
-              signals: { elapsedMs: 900, flow: { anchorCardId: 'a' }, modality: { missedLineCount: 2 }, evaluation: evaluation(false) },
-            },
-            { attemptId: 10, cardId: 'other', modality: 'mcq', successful: true, question: 'q', signals: {} },
-            { attemptId: 11, cardId: 'a', modality: 'unknown', successful: true, question: 'q', signals: {} },
-          ],
+          stage: 'ghost', cycle: 1, nextCardId: null, reason: 'Repair the latest weak attempt.', focusSignal: null, evidenceCount: 1,
+          mastery: { phase: 'remediate', proficiency: 0, mastered: false, recentAverage: 0,
+            consecutiveSuccesses: 0, successfulModalities: 0, weaknesses: ['2 missed code lines'], modality: {} },
+          generationContext: { phase: 'remediate', proficiency: 0, weaknessSummary: '2 missed code lines', recentAttempts: [] },
         },
       }],
     })
     renderApp('/practice', { startFlow: true })
-    expect((await screen.findAllByText(/from memory/, undefined, SLOW)).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
   })
 })

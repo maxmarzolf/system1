@@ -24,7 +24,22 @@ function setup(attempt: (body: Record<string, unknown>) => boolean, config: Flow
       match: '/api/coach/micro-drill',
       body: { prompt: 'Fill the window', language: 'python', template: 'total = ___\nreturn total', answers: ['sum(nums[:k])'] },
     },
-    { method: 'POST', match: '/api/coach/history', body: { summary: {}, entries: [] } },
+    {
+      method: 'POST', match: '/api/coach/flow-control',
+      respond: (_url, init) => {
+        const request = JSON.parse(String(init?.body)) as { step: number }
+        const latest = attempts.at(-1)
+        const lastModality = String(latest?.modality ?? '')
+        const stage = !latest ? 'recall' : ({ 'total-recall': 'ghost', 'ghost-rep': 'microdrill', mcq: 'microdrill', microdrill: 'recall' } as Record<string, string>)[lastModality] ?? 'recall'
+        return {
+          stage, cycle: Math.floor(request.step / 4) + 1, nextCardId: null,
+          reason: 'Test recommendation', focusSignal: null, evidenceCount: attempts.length,
+          mastery: { phase: latest ? 'remediate' : 'establish', proficiency: 0, mastered: false,
+            recentAverage: 0, consecutiveSuccesses: 0, successfulModalities: 0, weaknesses: [], modality: {} },
+          generationContext: { phase: latest ? 'remediate' : 'establish', proficiency: 0, weaknessSummary: '', recentAttempts: [] },
+        }
+      },
+    },
     {
       method: 'POST',
       match: '/api/attempts',
@@ -63,6 +78,7 @@ describe('practice flow', () => {
 
     // Recall, missed.
     await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+    await waitFor(() => expect(document.querySelector('.cm-editor')).not.toBeNull(), SLOW)
     typeCode('def f(nums, k):\n    return 0')
     submitKey()
     await waitFor(() => expect(attempts).toHaveLength(1))

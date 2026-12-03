@@ -154,14 +154,3 @@ export const initialFlowFocus = (card: Flashcard): MultipleChoiceSpecimenFocus =
       : []),
   }
 }
-
-export const nextFlowAnchor = (deck: Flashcard[], currentCardId: string, completedAnchorIds: string[]) => {
-  if (deck.length < 2) return null
-  const currentIndex = Math.max(0, deck.findIndex((item) => item.id === currentCardId))
-  const completed = new Set([...completedAnchorIds, currentCardId])
-  for (let offset = 1; offset < deck.length; offset += 1) {
-    const candidate = deck[(currentIndex + offset) % deck.length]
-    if (!completed.has(candidate.id)) return candidate
-  }
-  return deck[(currentIndex + 1) % deck.length]
-}

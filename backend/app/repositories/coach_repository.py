@@ -52,7 +52,7 @@ async def fetch_practice_history_rows(
             WHERE COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1
                OR a.flow_context->>'anchorCardId' = $1
                OR a.category_tags && $2::text[]
-            ORDER BY a.created_at DESC
+            ORDER BY a.created_at DESC, a.id DESC
             LIMIT $3
             """,
             card_id,

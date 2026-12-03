@@ -114,7 +114,7 @@ Docs ([index](docs/README.md)):
 | GET | `/api/coach/problem-drills[/{algorithm}]`, `/api/coach/playlist-drills/{slug}` | Catalog drills |
 | POST | `/api/coach/skill-map-drills[-stream]`, `/api/coach/multiple-choice-drills`, `/api/coach/micro-drill` | Generated drills |
 | POST | `/api/coach/sliding-window-ladder` | Follow-up drills |
-| POST | `/api/coach/inline-completion`, `/api/coach/session-plan`, `/api/coach/history` | Editor suggestions, session plan, practice history |
+| POST | `/api/coach/inline-completion`, `/api/coach/session-plan`, `/api/coach/history`, `/api/coach/flow-control` | Editor suggestions, session plan, practice history, adaptive flow recommendation |
 | GET | `/api/coach/provider-default` | Configured coach provider |
 | GET, POST | `/api/admin/signals/{modality}` | List or create a modality's signals |
 | PUT | `/api/admin/signals/{modality}/{key}`, `/api/admin/signals/{modality}/directive` | Edit a signal; edit the correctness question |

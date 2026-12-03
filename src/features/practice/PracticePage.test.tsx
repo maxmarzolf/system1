@@ -28,7 +28,12 @@ function setup(options: Options = {}) {
     { match: '/api/coach/playlist-drills/', body: { drills: [drill('p1', { title: 'Playlist card' })], llmUsed: false } },
     { method: 'POST', match: '/api/coach/skill-map-drills', body: { drills: [drill('g1', { title: 'Generated card' })], llmUsed: true } },
     { method: 'POST', match: '/api/coach/multiple-choice-drills', body: { drills: [mcqCard('1'), mcqCard('2')], llmUsed: true } },
-    { method: 'POST', match: '/api/coach/history', body: { summary: { attemptCount: 0 }, entries: [] } },
+    { method: 'POST', match: '/api/coach/flow-control', body: {
+      stage: 'recall', cycle: 1, nextCardId: null, reason: 'Start with full recall.', focusSignal: null, evidenceCount: 0,
+      mastery: { phase: 'establish', proficiency: 0, mastered: false, recentAverage: 0,
+        consecutiveSuccesses: 0, successfulModalities: 0, weaknesses: [], modality: {} },
+      generationContext: { phase: 'establish', proficiency: 0, weaknessSummary: '', recentAttempts: [] },
+    } },
     {
       method: 'POST',
       match: '/api/attempts',
@@ -185,6 +190,12 @@ describe('practice: question type', () => {
     await screen.findByText('Type the full algorithm from memory')
     expect(screen.queryByLabelText('Flow configuration')).toBeNull()
     expect(document.querySelector('.card-control-bar')).toBeNull()
+  })
+
+  it('explains when an adaptive recommendation cannot be loaded', async () => {
+    setup({ extra: [{ method: 'POST', match: '/api/coach/flow-control', status: 503, body: { detail: 'Unavailable' } }] })
+    renderApp('/practice', { startFlow: true })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Flow recommendation unavailable; try again.')
   })
 
   it('runs the Ghost Rep support layer on the typing editor', async () => {

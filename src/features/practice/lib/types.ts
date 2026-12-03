@@ -124,25 +124,6 @@ export type AttemptPayload = {
 /** The graded result of any submission (the generated API type). */
 export type SubmissionSaveResponse = SubmitResponse
 
-export type FlowHistoryEntry = {
-  attemptId: number
-  sessionId: string
-  interactionId: string
-  cardId: string
-  question: string
-  successful: boolean
-  modality: string
-  signals: {
-    elapsedMs: number
-    evaluation: Record<string, unknown>
-    flow: Record<string, unknown>
-    modality: Record<string, unknown>
-  }
-  createdAt: string
-}
-
-export type FlowHistoryResponse = { entries: FlowHistoryEntry[] }
-
 export type SubmissionFailureModalState = {
   providerLabel: string
   message: string

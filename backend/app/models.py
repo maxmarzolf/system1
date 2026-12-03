@@ -195,6 +195,62 @@ class CoachPracticeHistoryResponse(BaseModel):
     entries: list[CoachPracticeHistoryEntry] = []
 
 
+FlowStage = Literal["recall", "ghost", "multiple-choice", "microdrill"]
+FlowPhase = Literal["establish", "remediate", "consolidate", "challenge", "mastered"]
+
+
+class FlowControlRequest(BaseModel):
+    anchorCardId: str = Field(min_length=1)
+    step: int = Field(default=0, ge=0)
+    cycle: int = Field(default=0, ge=0)
+    deckCardIds: list[str] = Field(default_factory=list)
+    completedAnchorIds: list[str] = Field(default_factory=list)
+
+
+class FlowModalitySummary(BaseModel):
+    attempts: int
+    successes: int
+    latestScore: float
+    bestScore: float
+
+
+class FlowMasterySummary(BaseModel):
+    phase: FlowPhase
+    proficiency: int
+    mastered: bool
+    recentAverage: float
+    consecutiveSuccesses: int
+    successfulModalities: int
+    weaknesses: list[str]
+    modality: dict[str, FlowModalitySummary]
+
+
+class FlowGenerationAttempt(BaseModel):
+    modality: Literal["total-recall", "ghost-rep", "mcq", "microdrill"]
+    successful: bool
+    score: float
+    weakness: str
+    question: str
+
+
+class FlowGenerationContext(BaseModel):
+    phase: FlowPhase
+    proficiency: int
+    weaknessSummary: str
+    recentAttempts: list[FlowGenerationAttempt]
+
+
+class FlowControlResponse(BaseModel):
+    stage: FlowStage
+    cycle: int
+    nextCardId: str | None = None
+    reason: str
+    focusSignal: str | None = None
+    evidenceCount: int
+    mastery: FlowMasterySummary
+    generationContext: FlowGenerationContext
+
+
 class SkillMapGhostRepSegment(BaseModel):
     algorithm: str = ""
     slug: str = ""
