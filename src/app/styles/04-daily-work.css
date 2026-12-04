@@ -11,30 +11,9 @@
   box-shadow: 0 0.8rem 2rem color-mix(in srgb, var(--hc-bg) 34%, transparent);
 }
 
-.daily-work-scale-control {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.55rem;
-  margin-bottom: 0.7rem;
-  color: var(--hc-fg-dim);
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.daily-work-scale-control input {
-  width: min(10rem, 35vw);
-  accent-color: var(--hc-accent);
-}
-
-.daily-work-scale-control output {
-  min-width: 2.5rem;
-  text-align: right;
-}
-
 .daily-work-history-content {
   width: 100%;
-  zoom: var(--daily-work-scale, 90%);
+  zoom: 80%;
 }
 
 .daily-work-history-header {
@@ -69,7 +48,7 @@
     "months"
     "weeks";
   gap: 0.3rem;
-  /* The year fills the card; below a readable cell size it scrolls sideways instead. */
+  /* Decorative empty weeks fill the remaining width at the fixed 80% cell scale. */
   width: 100%;
   min-width: calc(var(--activity-weeks) * (0.62rem + var(--activity-gap)));
 }
@@ -107,10 +86,6 @@
   border: 1px solid color-mix(in srgb, var(--hc-fg) 7%, transparent);
   border-radius: 2px;
   background: color-mix(in srgb, var(--hc-fg) 5%, transparent);
-}
-
-.activity-cell-empty {
-  visibility: hidden;
 }
 
 button.activity-cell {

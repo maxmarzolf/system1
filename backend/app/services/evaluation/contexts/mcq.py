@@ -12,7 +12,7 @@ from typing import Any
 from app.contracts.submission import SubmissionRecord
 from app.models import AttemptCreate
 from app.repositories.multiple_choice_repository import StoredChoice, fetch_multiple_choice_problem
-from app.services import signal_registry_service
+from app.core.signals.defaults import DEFAULT_ALGORITHM
 from app.services.evaluation.context import SubmissionContext, SubmissionContextError
 
 MCQ_MODALITY = "mcq"
@@ -85,8 +85,7 @@ class McqContextBuilder:
         )
         return SubmissionContext(
             modality=MCQ_MODALITY,
-            # The stored problem's algorithm decides which scoped signals apply; older rows fall back to the tags.
-            algorithm_slug=context.algorithm_slug or signal_registry_service.algorithm_for_tags(body.categoryTags),
+            algorithm_slug=context.algorithm_slug or DEFAULT_ALGORITHM,
             state=context.jev_state(),
             elapsed_ms=body.elapsedMs,
             record=SubmissionRecord(

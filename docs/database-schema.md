@@ -84,7 +84,6 @@ erDiagram
         int elapsed_ms
         jsonb flow_context "flow bookkeeping (anchorCardId…), nullable"
         jsonb modality_context "modality facts (kind, line counts…)"
-        text_arr category_tags
         timestamptz created_at
     }
     signal_definition {
@@ -184,7 +183,7 @@ erDiagram
 | `algorithm` | One row per algorithm family (sliding window, heap, …). Signals scoped to an algorithm refer to its slug. | Seed (overwrites) |
 | `problem` | A practice card: its code, description (served as the prompt), hint and tags. Every problem belongs to one algorithm. | Seed |
 | `playlist`, `playlist_problem_order` | Ordered decks of problems. A playlist can have several named orders (`order_slug`). | Seed |
-| `multiple_choice_problem` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. MCQ grading scopes signals by `algorithm_slug`, falling back to the submission's tags. | Generated during practice |
+| `multiple_choice_problem` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. MCQ grading scopes signals by `algorithm_slug`, using the default scope when unavailable. | Generated during practice |
 | `generated_exercise` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template and blank answers; a rung's starter code, technique and index) and `generation_trace`. | Generated during practice |
 
 ### Content rules
@@ -276,7 +275,7 @@ The unified grading pipeline:
 - **`0012`** adds `generated_exercise` and `submission.exercise_id`.
 - **`0013`** adds `app_setting`, and drops `algorithm.signal_spec` (recall signals are `signal_definition` rows now).
 - **`0014`** removes the seeded `problem_skill`, `problem_technique`, `skill`, and `technique` tables. Core problems keep their algorithm family and general tags; no submission referenced those tables.
-- **`0015`** backfills legacy MCQ, exercise, and ghost rep modalities, then removes `submission.question_type`, `template_mode`, and `support_layer` with their indexes. Daily-work reads use the `skill-map` tag; practice history uses card IDs, flow anchors, and tags.
+- **`0015`** backfills legacy MCQ, exercise, and ghost rep modalities, then removes `submission.question_type`, `template_mode`, and `support_layer` with their indexes. At that point, daily-work reads used the `skill-map` tag and practice history used card IDs, flow anchors, and tags.
 
 Relational signals:
 
@@ -287,3 +286,4 @@ Static skill statements:
 
 - **`0018`** creates `signal_static` and inserts the 102 sliding-window skill statements from the supplied checklist.
 - **`0019`** replaces those statements with 159 standalone atomic concepts and removes `signal_static.section_intro`.
+- **`0020`** removes `submission.category_tags` and its GIN index. Submission readers use the stored problem or MCQ algorithm when available.

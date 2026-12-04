@@ -32,10 +32,11 @@ _PRACTICE_HISTORY_SELECT = """
         a.modality_context,
         a.modality,
         a.live_coach_used AS "liveCoachUsed",
-        a.category_tags AS "categoryTags",
+        COALESCE(p.algorithm_slug, q.algorithm_slug) AS "algorithmSlug",
         a.generated_card AS "generatedCard",
         a.created_at
     FROM submission a
+    LEFT JOIN problem p ON p.slug = a.problem_slug
     LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
 """
 
@@ -51,7 +52,7 @@ async def fetch_practice_history_rows(
             {_PRACTICE_HISTORY_SELECT}
             WHERE COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1
                OR a.flow_context->>'anchorCardId' = $1
-               OR a.category_tags && $2::text[]
+               OR COALESCE(p.algorithm_slug, q.algorithm_slug) = ANY($2::text[])
             ORDER BY a.created_at DESC, a.id DESC
             LIMIT $3
             """,
@@ -142,7 +143,7 @@ async def fetch_practice_history_entries(
             },
             "modality": str(row["modality"] or "total-recall"),
             "liveCoachUsed": bool(row["liveCoachUsed"]),
-            "categoryTags": list(row["categoryTags"] or []),
+            "algorithmSlug": str(row["algorithmSlug"] or ""),
             "generatedCard": _parse_json_field(row["generatedCard"], {}),
             "createdAt": row["created_at"].isoformat() if row["created_at"] else "",
         })

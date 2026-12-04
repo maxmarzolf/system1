@@ -179,7 +179,7 @@ async def _migrate_and_read(url: str) -> dict:
             "subjects": [row["subject"] for row in await conn.fetch("SELECT subject FROM signal_definition_revision ORDER BY id")],
             "dropped": await conn.fetchval(
                 "SELECT to_regclass('signal_evaluation_directive') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns "
-                "WHERE table_name = 'submission' AND column_name = 'signals')"
+                "WHERE table_name = 'submission' AND column_name IN ('signals', 'category_tags'))"
             ),
         }
     finally:
@@ -190,7 +190,7 @@ async def _migrate_and_read(url: str) -> dict:
 def test_every_stored_evaluation_moves_to_rows_and_reads_back_identically() -> None:
     result = _run(_migrate_and_read)
     ids = result["ids"]
-    assert result["version"] == "0017" and result["dropped"] is True
+    assert result["version"] == "0020" and result["dropped"] is True
 
     # Read back from the rows, every evaluation is exactly the JSON that was stored.
     for name, original in (("legacy", LEGACY), ("jev", JEV), ("answer_key", ANSWER_KEY)):

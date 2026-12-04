@@ -14,6 +14,9 @@ class FakeRenderer {
   domElement = document.createElement('canvas')
   rendered = 0
   disposed = false
+  scene: THREE.Scene | null = null
+  cameraPosition: THREE.Vector3 | null = null
+  cameraUp: THREE.Vector3 | null = null
   constructor() {
     renderers.push(this)
   }
@@ -21,8 +24,11 @@ class FakeRenderer {
   setClearColor() {}
   compile() {}
   setSize() {}
-  render() {
+  render(scene: THREE.Scene, camera: THREE.Camera) {
     this.rendered += 1
+    this.scene = scene
+    this.cameraPosition = camera.position.clone()
+    this.cameraUp = camera.up.clone()
   }
   dispose() {
     this.disposed = true
@@ -45,16 +51,18 @@ const context2d = {
 // What the pointer hits: dots (Points) and the surface (Mesh) separately.
 let intersections: { index?: number }[] = []
 let surfaceHits: { point: { x: number; z: number } }[] = []
+let tileHits: { instanceId?: number }[] = []
 let visibilityCallback: ((entries: { isIntersecting: boolean }[]) => void) | null = null
 
 beforeEach(() => {
   renderers.length = 0
   intersections = []
   surfaceHits = []
+  tileHits = []
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((type: string) =>
     type === '2d' ? context2d : {}) as never)
   vi.spyOn(THREE.Raycaster.prototype, 'intersectObject').mockImplementation(((object: THREE.Object3D) =>
-    (object.type === 'Points' ? intersections : surfaceHits)) as never)
+    (object.type === 'Points' ? intersections : object instanceof THREE.InstancedMesh ? tileHits : surfaceHits)) as never)
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: typeof visibilityCallback) {
       visibilityCallback = callback
@@ -75,10 +83,10 @@ afterEach(() => {
 
 const terrain = competencyTerrain()
 
-const runFrames = () => {
+const runFrames = (time = 0) => {
   const frames = (requestAnimationFrame as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([callback]) => callback)
   ;(requestAnimationFrame as unknown as ReturnType<typeof vi.fn>).mockClear()
-  act(() => frames.forEach((callback: FrameRequestCallback) => callback(0)))
+  act(() => frames.forEach((callback: FrameRequestCallback) => callback(time)))
 }
 
 function ThemeFlip() {
@@ -86,17 +94,69 @@ function ThemeFlip() {
   return <button type="button" onClick={() => setTheme('light-high-contrast')}>light</button>
 }
 
-const renderTerrain = () =>
+const renderTerrain = (props: Parameters<typeof CompetencyTerrain>[0] = {}) =>
   render(
     <ThemeProvider>
       <MemoryRouter>
-        <CompetencyTerrain />
+        <CompetencyTerrain {...props} />
         <ThemeFlip />
       </MemoryRouter>
     </ThemeProvider>,
   )
 
 describe('CompetencyTerrain', () => {
+  it('morphs the hologram into a square day grid and back without a DOM overlay', async () => {
+    mockFetch([{ match: '/api/history/competency', body: terrain }])
+    const onSelectDate = vi.fn()
+    const activity = {
+      windowEnd: '2026-03-06',
+      days: Array.from({ length: 6 }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
+        segments: index === 2 ? [{ slug: 'heap', count: 2 }] : index === 0 ? [{ slug: 'heap', count: 1 }] : [],
+      })),
+    }
+    renderTerrain({ activity, onSelectDate })
+    await screen.findByRole('img', { name: /3D terrain of competency/ })
+    runFrames()
+    const original = renderers[0].cameraPosition!.clone()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Daily work' }))
+    expect(screen.queryByRole('group', { name: 'Daily work history over terrain' })).toBeNull()
+    runFrames(performance.now() + 2000)
+    const tileMeshes: THREE.InstancedMesh[] = []
+    renderers[0].scene?.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) tileMeshes.push(object)
+    })
+    expect(tileMeshes).toHaveLength(2)
+    expect(tileMeshes[0].count).toBe(9)
+    expect(tileMeshes[0].visible).toBe(true)
+    const lastTile = new THREE.Matrix4()
+    tileMeshes[0].getMatrixAt(8, lastTile)
+    expect(new THREE.Vector3().setFromMatrixPosition(lastTile).y).toBeCloseTo(0.04)
+    expect(renderers[0].cameraPosition?.x).toBeCloseTo(0)
+    expect(renderers[0].cameraPosition!.y).toBeGreaterThan(original.y)
+    expect(renderers[0].cameraUp?.z).toBeCloseTo(-1)
+    const canvas = renderers[0].domElement
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    tileHits = [{ instanceId: 5 }] // three leading slots, then Mar 1, Mar 2, Mar 3
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(await screen.findByRole('status')).toHaveTextContent('Mar 3')
+    fireEvent.click(canvas, { clientX: 400, clientY: 300 })
+    expect(onSelectDate).toHaveBeenCalledWith('2026-03-03')
+    const stage = screen.getByRole('button', { name: /Square daily work hologram/ })
+    fireEvent.focus(stage)
+    fireEvent.keyDown(stage, { key: 'ArrowLeft' })
+    expect(stage).toHaveAccessibleName(expect.stringContaining('Focused Mar 1'))
+    fireEvent.keyDown(stage, { key: 'Enter' })
+    expect(onSelectDate).toHaveBeenLastCalledWith('2026-03-01')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Terrain' }))
+    runFrames(performance.now() + 2000)
+    expect(tileMeshes[0].visible).toBe(false)
+    expect(renderers).toHaveLength(1)
+    expect(renderers[0].cameraPosition?.x).toBeCloseTo(original.x)
+  })
+
   it('summarizes the history and builds the scene', async () => {
     mockFetch([{ match: '/api/history/competency', body: terrain }])
     const { unmount } = renderTerrain()

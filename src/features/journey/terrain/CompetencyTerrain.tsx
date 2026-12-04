@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -7,8 +7,17 @@ import { useCompetencyTerrain } from '@/api/queries'
 import { formatCalendarDate } from '@/shared/lib/dailyWork'
 import { dayTicks, nearestCell, terrainGrid, type CompetencyCell, type CompetencyTerrainData } from './terrainLayout'
 import { useTheme } from '@/app/theme'
+import type { DailyWorkActivity } from '../DailyWorkHistory'
 
-type Tooltip = { x: number; y: number; cell: CompetencyCell; algorithm: string }
+type Tooltip =
+  | { kind: 'terrain'; x: number; y: number; cell: CompetencyCell; algorithm: string }
+  | { kind: 'activity'; x: number; y: number; date: string; count: number }
+type ViewMode = 'terrain' | 'activity'
+type HologramController = {
+  setMode: (mode: ViewMode, immediate?: boolean) => void
+  setSelectedDate: (date: string | null) => void
+  dispose: () => void
+}
 
 // World units: X spreads algorithms, the floor's depth is days, height is competency.
 const ALGORITHM_SPACING = 1.6
@@ -23,6 +32,7 @@ const WIRE_ROWS = 48 // at most this many day rows get a wire, however long the 
 const REVEAL_MS = 1600
 const REVEAL_MS_REDUCED = 400 // reduced motion: a plain fade
 const REVEAL_DOLLY = 0.35 // the camera starts this much farther out
+const MORPH_MS = 1050
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 const phase = (t: number, start: number, end: number) => Math.min(Math.max((t - start) / (end - start), 0), 1)
 
@@ -85,6 +95,7 @@ const compact = (label: string) => (label.length > 18 ? `${label.slice(0, 17)}�
 
 function disposeScene(scene: THREE.Scene) {
   scene.traverse((object) => {
+    if (object instanceof THREE.InstancedMesh) object.dispose()
     const mesh = object as THREE.Mesh
     mesh.geometry?.dispose()
     const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : []
@@ -102,14 +113,17 @@ function disposeScene(scene: THREE.Scene) {
 function mountHologram(
   container: HTMLDivElement,
   terrain: CompetencyTerrainData,
+  activity: DailyWorkActivity | undefined,
+  selectedDate: string | null,
+  onSelectDate: (date: string) => void,
   light: boolean,
   setTooltip: (tooltip: Tooltip | null) => void,
-): () => void {
+): HologramController {
   let renderer: THREE.WebGLRenderer
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   } catch {
-    return () => {}
+    return { setMode: () => {}, setSelectedDate: () => {}, dispose: () => {} }
   }
   const blending = THREE.NormalBlending
   const accent = cssColor('--hc-accent', '#6fc3df')
@@ -142,6 +156,8 @@ function mountHologram(
 
   const hologram = new THREE.Group()
   scene.add(hologram)
+  const terrainShape = new THREE.Group()
+  hologram.add(terrainShape)
 
   // The landscape: one vertex row per day, and a column per algorithm with mesh samples between.
   // Heights are the server's competency values; between two algorithms the mesh only eases from
@@ -196,7 +212,7 @@ function mountHologram(
     depthWrite: false,
   })
   const surface = new THREE.Mesh(surfaceGeometry, surfaceMaterial)
-  hologram.add(surface)
+  terrainShape.add(surface)
 
   // Wireframe over the surface: up to WIRE_ROWS day rows, and each algorithm plus the half-steps between.
   const wirePositions: number[] = []
@@ -218,7 +234,7 @@ function mountHologram(
   wireGeometry.setAttribute('color', new THREE.Float32BufferAttribute(wireColors, 3))
   const wireOpacity = light ? 0.8 : 0.7
   const wireMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending, depthWrite: false })
-  hologram.add(new THREE.LineSegments(wireGeometry, wireMaterial))
+  terrainShape.add(new THREE.LineSegments(wireGeometry, wireMaterial))
 
   // A dot on each day an algorithm was practised, at that day's competency.
   const positions: number[] = []
@@ -243,7 +259,79 @@ function mountHologram(
     sizeAttenuation: true,
   })
   const pointCloud = new THREE.Points(pointGeometry, pointMaterial)
-  hologram.add(pointCloud)
+  terrainShape.add(pointCloud)
+
+  // The same hologram becomes a square calendar. Every tile starts inside the terrain at its
+  // day (and, when possible, its practised algorithm), then travels to a flat day matrix.
+  const activityDays = activity?.days ?? []
+  const activitySide = Math.max(Math.ceil(Math.sqrt(activityDays.length)), 1)
+  const leadingSlots = activitySide * activitySide - activityDays.length
+  const tilePitch = 0.78
+  const terrainDates = new Map(terrain.days.map((date, index) => [date, index]))
+  const algorithmIndices = new Map(algorithms.map((algorithm, index) => [algorithm.slug, index]))
+  const tiles = Array.from({ length: activitySide * activitySide }, (_, slot) => {
+    const day = activityDays[slot - leadingSlots]
+    const count = day?.segments.reduce((total, segment) => total + segment.count, 0) ?? 0
+    const column = slot % activitySide
+    const row = Math.floor(slot / activitySide)
+    const destination = new THREE.Vector3(
+      (column - (activitySide - 1) / 2) * tilePitch,
+      0.04,
+      (row - (activitySide - 1) / 2) * tilePitch,
+    )
+    const dayIndex = day ? terrainDates.get(day.date) : undefined
+    const algorithmIndex = day?.segments.map((segment) => algorithmIndices.get(segment.slug)).find((index) => index !== undefined)
+      ?? slot % Math.max(algorithms.length, 1)
+    const origin = new THREE.Vector3(
+      xOf(algorithmIndex),
+      dayIndex === undefined ? 0.04 : yOf(heightAt(algorithmIndex, dayIndex)) + 0.04,
+      dayIndex === undefined ? -TIME_DEPTH / 2 : zOf(dayIndex),
+    )
+    return { day, count, origin, destination }
+  })
+  const tileGeometry = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+  const tileFrameMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  const tileFillMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  const tileFrames = new THREE.InstancedMesh(tileGeometry(), tileFrameMaterial, tiles.length)
+  const tileFills = new THREE.InstancedMesh(tileGeometry(), tileFillMaterial, tiles.length)
+  tileFrames.renderOrder = 1
+  tileFills.renderOrder = 2
+  tileFrames.frustumCulled = false
+  tileFills.frustumCulled = false
+  tileFrames.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  tileFills.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  const frameColor = cssColor('--hc-fg-dim', '#7c8791').multiplyScalar(0.5)
+  const selectedColor = cssColor('--hc-fg', '#ffffff')
+  const emptyColor = cssColor('--hc-bg', '#080b11').lerp(frameColor, 0.04)
+  for (const [index, tile] of tiles.entries()) tileFills.setColorAt(index, tile.count ? accent : emptyColor)
+  const setSelectedDate = (date: string | null) => {
+    for (const [index, tile] of tiles.entries()) {
+      const color = tile.day?.date === date ? selectedColor : tile.day ? frameColor : frameColor.clone().multiplyScalar(0.5)
+      tileFrames.setColorAt(index, color)
+    }
+    if (tileFrames.instanceColor) tileFrames.instanceColor.needsUpdate = true
+  }
+  setSelectedDate(selectedDate)
+  const tileTransform = new THREE.Object3D()
+  const placeTiles = (spread: number, height: number) => {
+    for (const [index, tile] of tiles.entries()) {
+      tileTransform.position.copy(tile.origin)
+      tileTransform.position.y *= height
+      tileTransform.position.lerp(tile.destination, spread)
+      const size = 0.01 + (tilePitch * 0.91 - 0.01) * spread
+      tileTransform.scale.set(size, 1, size)
+      tileTransform.updateMatrix()
+      tileFrames.setMatrixAt(index, tileTransform.matrix)
+      tileTransform.position.y += 0.002
+      tileTransform.scale.set(size * 0.83, 1, size * 0.83)
+      tileTransform.updateMatrix()
+      tileFills.setMatrixAt(index, tileTransform.matrix)
+    }
+    tileFrames.instanceMatrix.needsUpdate = true
+    tileFills.instanceMatrix.needsUpdate = true
+  }
+  placeTiles(0, 1)
+  hologram.add(tileFrames, tileFills)
 
   // Labels: algorithms (with today's competency) along the front, days down the side. They sit
   // outside the rising group so they never squash during the reveal.
@@ -262,13 +350,53 @@ function mountHologram(
     ;(label.material as THREE.SpriteMaterial).opacity = 0
     scene.add(label)
   }
-  hologram.scale.y = 0.001
+  terrainShape.scale.y = 0.001
+  let morph = 0
+  let revealFade = 0
+  let revealPoints = 0
+  let revealLabels = 0
+  let revealHeight = 0.001
+  let tileSpread = -1
+  let tileHeight = -1
+  const applyMorph = (progress: number) => {
+    morph = progress
+    const height = 1 - phase(progress, 0, 0.65)
+    const terrainStrength = 1 - phase(progress, 0.3, 0.78)
+    const tileStrength = phase(progress, 0.28, 0.78)
+    const spread = easeOutCubic(phase(progress, 0.5, 1))
+    terrainShape.visible = terrainStrength > 0.001
+    terrainShape.scale.y = Math.max(revealHeight * height, 0.001)
+    surfaceMaterial.opacity = surfaceOpacity * revealFade * terrainStrength
+    wireMaterial.opacity = wireOpacity * revealFade * terrainStrength
+    pointMaterial.opacity = revealPoints * terrainStrength
+    for (const label of labels) (label.material as THREE.SpriteMaterial).opacity = revealLabels * terrainStrength
+    tileFrames.visible = tileFills.visible = tileStrength > 0.001
+    tileFrameMaterial.opacity = 0.55 * tileStrength
+    tileFillMaterial.opacity = 0.95 * tileStrength
+    if (tileSpread !== spread || tileHeight !== height) {
+      placeTiles(spread, height)
+      tileSpread = spread
+      tileHeight = height
+    }
+  }
+  applyMorph(0)
 
   const target = new THREE.Vector3(0, SCORE_HEIGHT * 0.22, 0.6)
   // Default view direction; the distance is fitted to the window in resize().
   const viewDirection = new THREE.Vector3(width * 0.5 + 4, SCORE_HEIGHT * 1.5, TIME_DEPTH * 0.78 + 3.5).sub(target).normalize()
   const sceneRadius = Math.hypot(width / 2 + 1.5, SCORE_HEIGHT / 2, TIME_DEPTH / 2 + 1)
   let userMoved = false
+  let viewMode: ViewMode = 'terrain'
+  let savedCamera: { position: THREE.Vector3; up: THREE.Vector3 } | null = null
+  let cameraTransition: {
+    position: THREE.Vector3
+    up: THREE.Vector3
+    destination: THREE.Vector3
+    destinationUp: THREE.Vector3
+    fromMorph: number
+    toMorph: number
+    start: number
+  } | null = null
   const controls = new OrbitControls(camera, renderer.domElement)
   const stopRotating = () => {
     controls.autoRotate = false
@@ -280,7 +408,7 @@ function mountHologram(
   controls.maxDistance = 40
   controls.maxPolarAngle = Math.PI * 0.49
   let revealed = false
-  const resumeRotation = () => !reduceMotion && !userMoved && revealed
+  const resumeRotation = () => viewMode === 'terrain' && !reduceMotion && !userMoved && revealed
   controls.autoRotate = false // starts once the reveal settles
   controls.autoRotateSpeed = 0.5
   // The canvas fills the window, so plain wheel/trackpad scrolling must keep scrolling the page:
@@ -289,7 +417,7 @@ function mountHologram(
   renderer.domElement.style.touchAction = 'pan-y'
   const offset = new THREE.Vector3()
   const onWheel = (event: WheelEvent) => {
-    if (!event.ctrlKey && !event.metaKey) return
+    if (viewMode === 'activity' || (!event.ctrlKey && !event.metaKey)) return
     event.preventDefault()
     stopRotating()
     offset.subVectors(camera.position, controls.target)
@@ -302,39 +430,88 @@ function mountHologram(
   let fittedDistance = 20
   let dolly = reduceMotion ? 0 : REVEAL_DOLLY
   const placeCamera = () => camera.position.copy(target).addScaledVector(viewDirection, fittedDistance * (1 + dolly))
+  const overheadPosition = () => target.clone().add(new THREE.Vector3(0, fittedDistance * 1.25, 0.001))
   const resize = () => {
     const { clientWidth, clientHeight } = container
     if (!clientWidth || !clientHeight) return
     renderer.setSize(clientWidth, clientHeight, false)
     camera.aspect = clientWidth / clientHeight
     camera.updateProjectionMatrix()
-    if (!userMoved) {
-      // Frame the whole landscape in whichever of the window's dimensions is tighter.
-      const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2)
-      const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect)
-      fittedDistance = (sceneRadius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov))) * 0.8
-      placeCamera()
-    }
+    // Frame the whole landscape in whichever of the window's dimensions is tighter.
+    const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2)
+    const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect)
+    fittedDistance = (sceneRadius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov))) * 0.8
+    if (viewMode === 'activity') {
+      if (cameraTransition) cameraTransition.destination.copy(overheadPosition())
+      else {
+        camera.position.copy(overheadPosition())
+        camera.lookAt(target)
+      }
+    } else if (!userMoved && !cameraTransition) placeCamera()
   }
   resize()
   const resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(container)
+
+  const setMode = (mode: ViewMode, immediate = false) => {
+    if (mode === viewMode && !immediate) return
+    if (mode === 'activity' && viewMode === 'terrain' && !cameraTransition) {
+      savedCamera = { position: camera.position.clone(), up: camera.up.clone() }
+    }
+    viewMode = mode
+    controls.autoRotate = false
+    controls.enabled = false
+    setTooltip(null)
+    const destination = mode === 'activity'
+      ? overheadPosition()
+      : savedCamera?.position.clone() ?? target.clone().addScaledVector(viewDirection, fittedDistance)
+    const destinationUp = mode === 'activity' ? new THREE.Vector3(0, 0, -1) : savedCamera?.up.clone() ?? new THREE.Vector3(0, 1, 0)
+    if (immediate) {
+      cameraTransition = null
+      applyMorph(mode === 'activity' ? 1 : 0)
+      camera.position.copy(destination)
+      camera.up.copy(destinationUp)
+      camera.lookAt(target)
+      controls.enabled = mode === 'terrain'
+      controls.autoRotate = resumeRotation()
+      return
+    }
+    cameraTransition = {
+      position: camera.position.clone(),
+      up: camera.up.clone(),
+      destination,
+      destinationUp,
+      fromMorph: morph,
+      toMorph: mode === 'activity' ? 1 : 0,
+      start: performance.now(),
+    }
+  }
 
   // Hover: a dot shows its practised day; anywhere else on the surface shows the nearest day's cell.
   const algorithmName = (index: number) => algorithms[index]?.name ?? ''
   const show = (event: PointerEvent, cell: CompetencyCell | null | undefined) => {
     if (!cell) return false
     controls.autoRotate = false // hold still while details are showing
-    setTooltip({ x: event.clientX, y: event.clientY, cell, algorithm: algorithmName(algorithms.findIndex((item) => item.slug === cell.algorithm)) })
+    setTooltip({ kind: 'terrain', x: event.clientX, y: event.clientY, cell, algorithm: algorithmName(algorithms.findIndex((item) => item.slug === cell.algorithm)) })
     return true
   }
   const raycaster = new THREE.Raycaster()
   raycaster.params.Points = { threshold: 0.18 }
   const pointer = new THREE.Vector2()
-  const onPointerMove = (event: PointerEvent) => {
+  const pointAt = (event: PointerEvent | MouseEvent) => {
     const rect = renderer.domElement.getBoundingClientRect()
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
     raycaster.setFromCamera(pointer, camera)
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    pointAt(event)
+    if (viewMode === 'activity') {
+      const hit = raycaster.intersectObject(tileFills)[0]
+      const tile = hit?.instanceId === undefined ? undefined : tiles[hit.instanceId]
+      renderer.domElement.style.cursor = tile?.count ? 'pointer' : 'default'
+      setTooltip(tile?.day ? { kind: 'activity', x: event.clientX, y: event.clientY, date: tile.day.date, count: tile.count } : null)
+      return
+    }
     const hit = raycaster.intersectObject(pointCloud)[0]
     if (hit?.index !== undefined && show(event, grid.observed[hit.index]?.cell)) return
     const ground = raycaster.intersectObject(surface)[0]
@@ -349,10 +526,19 @@ function mountHologram(
   }
   const onPointerLeave = () => {
     setTooltip(null)
+    renderer.domElement.style.cursor = ''
     controls.autoRotate = resumeRotation()
+  }
+  const onCanvasClick = (event: MouseEvent) => {
+    if (viewMode !== 'activity' || morph < 0.95) return
+    pointAt(event)
+    const hit = raycaster.intersectObject(tileFills)[0]
+    const tile = hit?.instanceId === undefined ? undefined : tiles[hit.instanceId]
+    if (tile?.count && tile.day) onSelectDate(tile.day.date)
   }
   renderer.domElement.addEventListener('pointermove', onPointerMove)
   renderer.domElement.addEventListener('pointerleave', onPointerLeave)
+  renderer.domElement.addEventListener('click', onCanvasClick)
 
   // Only animate while the card is on screen.
   let visible = true
@@ -370,13 +556,12 @@ function mountHologram(
   const reveal = (now: number) => {
     if (revealStart < 0) revealStart = now
     const t = Math.min((now - revealStart) / revealMs, 1)
-    const fade = reduceMotion ? t : easeOutCubic(phase(t, 0, 0.45))
-    surfaceMaterial.opacity = surfaceOpacity * fade
-    wireMaterial.opacity = wireOpacity * fade
-    pointMaterial.opacity = reduceMotion ? t : easeOutCubic(phase(t, 0.55, 1))
-    for (const label of labels) (label.material as THREE.SpriteMaterial).opacity = reduceMotion ? t : easeOutCubic(phase(t, 0.35, 0.9))
-    hologram.scale.y = reduceMotion ? 1 : Math.max(easeOutCubic(phase(t, 0.1, 0.85)), 0.001)
-    if (!userMoved) {
+    revealFade = reduceMotion ? t : easeOutCubic(phase(t, 0, 0.45))
+    revealPoints = reduceMotion ? t : easeOutCubic(phase(t, 0.55, 1))
+    revealLabels = reduceMotion ? t : easeOutCubic(phase(t, 0.35, 0.9))
+    revealHeight = reduceMotion ? 1 : Math.max(easeOutCubic(phase(t, 0.1, 0.85)), 0.001)
+    applyMorph(morph)
+    if (!userMoved && viewMode === 'terrain') {
       dolly = reduceMotion ? 0 : REVEAL_DOLLY * (1 - easeOutCubic(t))
       placeCamera()
     }
@@ -391,17 +576,30 @@ function mountHologram(
     if (!revealed) reveal(now)
     const elapsed = clock.getElapsedTime()
     if (!reduceMotion && revealed) pointMaterial.size = POINT_SIZE * (1 + 0.08 * Math.sin(elapsed * 2.2))
-    controls.update()
+    if (cameraTransition) {
+      const t = Math.min(Math.max((now - cameraTransition.start) / (reduceMotion ? 250 : MORPH_MS), 0), 1)
+      const eased = easeOutCubic(t)
+      applyMorph(THREE.MathUtils.lerp(cameraTransition.fromMorph, cameraTransition.toMorph, eased))
+      camera.position.copy(cameraTransition.position).lerp(cameraTransition.destination, eased)
+      camera.up.copy(cameraTransition.up).lerp(cameraTransition.destinationUp, eased).normalize()
+      camera.lookAt(target)
+      if (t === 1) {
+        cameraTransition = null
+        controls.enabled = viewMode === 'terrain'
+        controls.autoRotate = resumeRotation()
+      }
+    } else if (viewMode === 'terrain') controls.update()
     renderer.render(scene, camera)
   }
   animate()
 
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(frame)
     resizeObserver.disconnect()
     visibilityObserver.disconnect()
     renderer.domElement.removeEventListener('pointermove', onPointerMove)
     renderer.domElement.removeEventListener('pointerleave', onPointerLeave)
+    renderer.domElement.removeEventListener('click', onCanvasClick)
     controls.removeEventListener('start', stopRotating)
     renderer.domElement.removeEventListener('wheel', onWheel)
     controls.dispose()
@@ -410,6 +608,7 @@ function mountHologram(
     renderer.domElement.remove()
     setTooltip(null)
   }
+  return { setMode, setSelectedDate, dispose }
 }
 
 /** Hover card for a day: placed beside the pointer, flipped and clamped to stay inside the window. */
@@ -433,41 +632,79 @@ function DotTooltip({ tooltip }: { tooltip: Tooltip }) {
   }, [tooltip])
   return (
     <div ref={ref} className="signal-hologram-tooltip" role="status">
-      <strong>{tooltip.algorithm}</strong>
-      <span>competency {tooltip.cell.competency.toFixed(1)} / 100</span>
-      <span>{formatCalendarDate(tooltip.cell.date)}</span>
-      {tooltip.cell.observed ? (
-        <span>{tooltip.cell.answers} answer{tooltip.cell.answers === 1 ? '' : 's'} · {tooltip.cell.signals} signals averaged</span>
+      {tooltip.kind === 'activity' ? (
+        <>
+          <strong>{formatCalendarDate(tooltip.date)}</strong>
+          <span>{tooltip.count} submission{tooltip.count === 1 ? '' : 's'}</span>
+        </>
       ) : (
-        <span className="signal-hologram-tooltip-title">Not practised: decayed from {formatCalendarDate(tooltip.cell.lastPractised)}</span>
+        <>
+          <strong>{tooltip.algorithm}</strong>
+          <span>competency {tooltip.cell.competency.toFixed(1)} / 100</span>
+          <span>{formatCalendarDate(tooltip.cell.date)}</span>
+          {tooltip.cell.observed ? (
+            <span>{tooltip.cell.answers} answer{tooltip.cell.answers === 1 ? '' : 's'} · {tooltip.cell.signals} signals averaged</span>
+          ) : (
+            <span className="signal-hologram-tooltip-title">Not practised: decayed from {formatCalendarDate(tooltip.cell.lastPractised)}</span>
+          )}
+        </>
       )}
     </div>
   )
 }
 
-export default function CompetencyTerrain() {
+export default function CompetencyTerrain({
+  activity,
+  selectedDate = null,
+  onSelectDate,
+}: {
+  activity?: DailyWorkActivity
+  selectedDate?: string | null
+  onSelectDate?: (date: string) => void
+}) {
   const { theme } = useTheme()
   const containerRef = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
+  const controllerRef = useRef<HologramController | null>(null)
+  const modeRef = useRef<ViewMode>('terrain')
+  const selectDateRef = useRef(onSelectDate)
+  const selectedDateRef = useRef(selectedDate)
+  const [viewMode, setViewMode] = useState<ViewMode>('terrain')
+  const [keyboardDate, setKeyboardDate] = useState<string | null>(null)
   const query = useCompetencyTerrain()
   const terrain = query.error ? null : query.data ?? null
   const error = query.error ? errorMessage(query.error, 'Competency terrain unavailable') : ''
   const [tooltip, setTooltip] = useState<Tooltip | null>(null)
   const [webgl] = useState(webglAvailable)
 
+  useEffect(() => { selectDateRef.current = onSelectDate }, [onSelectDate])
+
   useEffect(() => {
     const container = containerRef.current
     if (!container || !terrain?.cells.length || !webgl) return
     // Wait a frame: the theme's CSS variables update in an effect that runs after this one.
-    let unmount: (() => void) | undefined
     const frame = requestAnimationFrame(() => {
-      unmount = mountHologram(container, terrain, theme === 'light-high-contrast', setTooltip)
+      const controller = mountHologram(container, terrain, activity, selectedDateRef.current,
+        (date) => selectDateRef.current?.(date), theme === 'light-high-contrast', setTooltip)
+      controllerRef.current = controller
+      if (modeRef.current === 'activity') controller.setMode('activity', true)
     })
     return () => {
       cancelAnimationFrame(frame)
-      unmount?.()
+      controllerRef.current?.dispose()
+      controllerRef.current = null
     }
-  }, [terrain, theme, webgl])
+  }, [terrain, activity, theme, webgl])
+
+  useEffect(() => {
+    modeRef.current = viewMode
+    controllerRef.current?.setMode(viewMode)
+  }, [viewMode])
+
+  useEffect(() => {
+    selectedDateRef.current = selectedDate
+    controllerRef.current?.setSelectedDate(selectedDate)
+  }, [selectedDate])
 
   // Stretch the stage to the whole browser window: from the window's top and left edges,
   // as wide and as tall as the window.
@@ -513,6 +750,29 @@ export default function CompetencyTerrain() {
   const summary = terrain
     ? `${terrain.algorithms.map((algorithm) => `${algorithm.name} ${Math.round(algorithm.competency)}`).join(', ')}${first && last ? `; ${formatCalendarDate(first)} – ${formatCalendarDate(last)}` : ''}`
     : ''
+  const activeDates = activity?.days.filter((day) => day.segments.some((segment) => segment.count > 0)).map((day) => day.date) ?? []
+  const currentKeyboardDate = () => keyboardDate ?? (selectedDate && activeDates.includes(selectedDate) ? selectedDate : activeDates.at(-1)) ?? null
+  const focusActivityDay = (date: string | null) => {
+    setKeyboardDate(date)
+    controllerRef.current?.setSelectedDate(date)
+  }
+  const onActivityKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (viewMode !== 'activity' || !activeDates.length) return
+    const current = currentKeyboardDate()
+    const index = Math.max(activeDates.indexOf(current ?? ''), 0)
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (current) onSelectDate?.(current)
+      return
+    }
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? activeDates.length - 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? Math.max(index - 1, 0)
+      : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? Math.min(index + 1, activeDates.length - 1)
+      : null
+    if (next === null) return
+    event.preventDefault()
+    focusActivityDay(activeDates[next])
+  }
 
   return (
     <section ref={sectionRef} className="signal-hologram" aria-label="Competency terrain">
@@ -523,16 +783,37 @@ export default function CompetencyTerrain() {
         <p className="section-meta">The 3D view needs WebGL, which this browser has turned off.</p>
       ) : null}
       {cellCount && webgl ? (
-        <div
-          ref={containerRef}
-          className="signal-hologram-stage"
-          role="img"
-          aria-label={`3D terrain of competency per algorithm per day; peaks are strong, and days without practice decay ${decayPercent} per day. Today: ${summary}. Drag to rotate; pinch or hold Ctrl or Command and scroll to zoom.`}
-        >
-          {/* Portaled to <body> so it draws above the pinned nav. */}
-          {tooltip ? createPortal(<DotTooltip tooltip={tooltip} />, document.body) : null}
-          <p className="signal-hologram-hint" aria-hidden="true">Peaks are strong · unpractised days fade {decayPercent}/day · drag to rotate · ⌘/Ctrl + scroll to zoom · hover for details</p>
-        </div>
+        <>
+          {activity && onSelectDate ? (
+            <div className="journey-view-picker" role="group" aria-label="Journey view">
+              <button type="button" aria-pressed={viewMode === 'terrain'} onClick={() => setViewMode('terrain')}>Terrain</button>
+              <button type="button" aria-pressed={viewMode === 'activity'} onClick={() => setViewMode('activity')}>Daily work</button>
+            </div>
+          ) : null}
+          <div
+            ref={containerRef}
+            className={`signal-hologram-stage${viewMode === 'activity' ? ' signal-hologram-stage-activity' : ''}`}
+            role={viewMode === 'activity' ? 'button' : 'img'}
+            tabIndex={viewMode === 'activity' ? 0 : undefined}
+            onFocus={() => {
+              if (viewMode === 'activity') focusActivityDay(currentKeyboardDate())
+            }}
+            onBlur={() => {
+              setKeyboardDate(null)
+              controllerRef.current?.setSelectedDate(selectedDateRef.current)
+            }}
+            onKeyDown={onActivityKeyDown}
+            aria-label={viewMode === 'activity'
+              ? `Square daily work hologram: ${activity?.days.length ?? 0} days, oldest to newest. ${keyboardDate ? `Focused ${formatCalendarDate(keyboardDate)}. ` : ''}Use arrow keys to move between practised days and Enter to see submissions.`
+              : `3D terrain of competency per algorithm per day; peaks are strong, and days without practice decay ${decayPercent} per day. Today: ${summary}. Drag to rotate; pinch or hold Ctrl or Command and scroll to zoom.`}
+          >
+            {/* Portaled to <body> so it draws above the pinned nav. */}
+            {tooltip ? createPortal(<DotTooltip tooltip={tooltip} />, document.body) : null}
+            <p className="signal-hologram-hint" aria-hidden="true">{viewMode === 'activity'
+              ? 'Daily work hologram · oldest to newest · click a bright day for submissions'
+              : `Peaks are strong · unpractised days fade ${decayPercent}/day · drag to rotate · ⌘/Ctrl + scroll to zoom · hover for details`}</p>
+          </div>
+        </>
       ) : null}
     </section>
   )

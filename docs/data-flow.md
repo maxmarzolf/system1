@@ -100,7 +100,7 @@ All signal definitions live in the database and are read on every submission, fo
 ```mermaid
 flowchart TD
   A["Answer<br/>stored item id + answer + elapsedMs"] --> B["Context builder<br/>state, exact check, overrides"]
-  A --> C["algorithm_for_tags<br/>tags → algorithm slug<br/>(heap-priority-queue → heap, …)"]
+  A --> C["Stored problem algorithm slug<br/>or default when unavailable"]
   C --> D["load_spec(modality, slug)"]
   D --> D1[("signal_definition role=correctness<br/>correctness question + source")]
   D --> D2[("signal_definition<br/>active · general + this algorithm")]

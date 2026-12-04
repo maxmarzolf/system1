@@ -151,7 +151,8 @@ export default function JourneyPage() {
           </section>
         )}
       >
-        <CompetencyTerrain />
+        <CompetencyTerrain activity={skillMapOverview?.ghostRepActivity}
+          selectedDate={selectedDate} onSelectDate={selectDate} />
       </Suspense>
       <CompetencySection onSelect={openDay} />
       <DailyWorkHistory

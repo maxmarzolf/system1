@@ -64,15 +64,15 @@ def seeded_problems():
             pass
 
 
-async def _seed_problem(question_id: str) -> None:
+async def _seed_problem(question_id: str, algorithm_slug: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint)
-            VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1)
+            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
+            VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1, $2)
             """,
-            question_id,
+            question_id, algorithm_slug,
         )
     finally:
         await conn.close()
@@ -131,14 +131,13 @@ async def _delete_problem(question_id: str) -> None:
         await conn.close()
 
 
-def _mcq_payload(question_id: str, selected: str, algorithm_tag: str, **overrides) -> dict:
+def _mcq_payload(question_id: str, selected: str, **overrides) -> dict:
     payload = {
         "cardId": question_id,
         "generatedCardId": question_id,
         "multipleChoiceProblemId": question_id,
         "selectedChoiceId": selected,
         "questionType": "skill-map-mcq:algorithm:random",
-        "categoryTags": ["skill-map", "skill-map-mcq", algorithm_tag],
         "mode": "main-recall",
         "modality": "mcq",
     }
@@ -153,14 +152,13 @@ def test_mcq_attempt_is_graded_against_the_stored_answer_key(fake_jev, seeded_pr
     seeded_problems.append(question_id)
     fake_jev("0")
     try:
-        asyncio.run(_seed_problem(question_id))
+        asyncio.run(_seed_problem(question_id, "dynamic-programming"))
         with TestClient(create_app()) as client:
             response = client.post(
                 "/api/attempts",
                 json=_mcq_payload(
                     question_id,
                     "B",
-                    "dynamic-programming",
                     question="tampered question",
                     correctAnswer="B. Current value",
                     userAnswer="C. Best prefix result",
@@ -222,10 +220,10 @@ def test_mcq_attempt_with_unknown_problem_or_choice_is_rejected(fake_jev, seeded
     seeded_problems.append(question_id)
     fake_jev("1")
     try:
-        asyncio.run(_seed_problem(question_id))
+        asyncio.run(_seed_problem(question_id, "sliding-window"))
         with TestClient(create_app()) as client:
-            unknown_problem = client.post("/api/attempts", json=_mcq_payload(f"{question_id}-missing", "A", "sliding-window"))
-            unknown_choice = client.post("/api/attempts", json=_mcq_payload(question_id, "Z", "sliding-window"))
+            unknown_problem = client.post("/api/attempts", json=_mcq_payload(f"{question_id}-missing", "A"))
+            unknown_choice = client.post("/api/attempts", json=_mcq_payload(question_id, "Z"))
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
     finally:
@@ -245,11 +243,11 @@ def test_signal_spec_is_stored_per_algorithm_and_read_back_through_history(fake_
     seeded_problems.extend([window_id, search_id])
     fake_jev("1")
     try:
-        asyncio.run(_seed_problem(window_id))
-        asyncio.run(_seed_problem(search_id))
+        asyncio.run(_seed_problem(window_id, "sliding-window"))
+        asyncio.run(_seed_problem(search_id, "binary-search"))
         with TestClient(create_app()) as client:
-            window_response = client.post("/api/attempts", json=_mcq_payload(window_id, "C", "sliding-window"))
-            search_response = client.post("/api/attempts", json=_mcq_payload(search_id, "C", "binary-search"))
+            window_response = client.post("/api/attempts", json=_mcq_payload(window_id, "C"))
+            search_response = client.post("/api/attempts", json=_mcq_payload(search_id, "C"))
             history = client.post(
                 "/api/coach/history",
                 json={"cardId": window_id, "questionType": "skill-map-mcq:algorithm:random", "skillTags": ["sliding-window"]},
@@ -301,7 +299,6 @@ def test_core_algorithm_card_attempt_links_to_its_problem() -> None:
                     "generatedCardId": card_id,
                     "question": "Recall the core algorithm.",
                     "questionType": "skill-map",
-                    "categoryTags": ["skill-map"],
                     "correctAnswer": problem["code"],
                     "userAnswer": problem["code"],
                     "mode": "main-recall",

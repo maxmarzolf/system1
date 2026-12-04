@@ -30,8 +30,8 @@ async def _insert_submission(problem_id: str) -> int:
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, generation_trace)
-            VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb)
+            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, generation_trace, algorithm_slug)
+            VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb, 'sliding-window')
             """,
             problem_id,
             json.dumps(GENERATION_TRACE),
@@ -39,10 +39,9 @@ async def _insert_submission(problem_id: str) -> int:
         async with conn.transaction():
             submission_id = await conn.fetchval(
                 """
-                INSERT INTO submission (multiple_choice_problem_id, answer, category_tags, correct_answer,
+                INSERT INTO submission (multiple_choice_problem_id, answer, correct_answer,
                                         successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'A. While invalid', ARRAY['skill-map', 'sliding-window'],
-                        'A. While invalid', TRUE, 4200, 'mcq', $2)
+                VALUES ($1, 'A. While invalid', 'A. While invalid', TRUE, 4200, 'mcq', $2)
                 RETURNING id
                 """,
                 problem_id,
@@ -54,32 +53,36 @@ async def _insert_submission(problem_id: str) -> int:
         await conn.close()
 
 
-async def _insert_recent(problem_id: str) -> tuple[int, int]:
-    """Two answers from an hour ago under the same marker: one sliding window, and one tagged heap
-    first and sliding window second (it counts toward heap only)."""
+async def _insert_recent(problem_id: str, heap_problem_id: str) -> tuple[int, int]:
+    """Two recent answers filed under their stored problems' algorithms."""
     conn = await asyncpg.connect(settings.database_url)
     try:
         ids = []
-        for tags in (["skill-map", "sliding-window"], ["skill-map", "heap", "sliding-window"]):
+        await conn.execute(
+            """INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
+               VALUES ($1, 'Heap question', '[{"id": "A", "text": "Yes"}, {"id": "B", "text": "No"}]'::jsonb, 'A', $1, 'heap')""",
+            heap_problem_id,
+        )
+        for question_id in (problem_id, heap_problem_id):
             ids.append(await conn.fetchval(
                 """
-                INSERT INTO submission (multiple_choice_problem_id, answer, category_tags, successful,
+                INSERT INTO submission (multiple_choice_problem_id, answer, successful,
                                         elapsed_ms, modality, created_at)
-                VALUES ($1, 'x', $2, FALSE, 1, 'mcq', $3)
+                VALUES ($1, 'x', FALSE, 1, 'mcq', $2)
                 RETURNING id
                 """,
-                problem_id, tags, datetime.now(timezone.utc) - timedelta(hours=1),
+                question_id, datetime.now(timezone.utc) - timedelta(hours=1),
             ))
         return ids[0], ids[1]
     finally:
         await conn.close()
 
 
-async def _cleanup(problem_id: str) -> None:
+async def _cleanup(problem_ids: list[str]) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = $1", problem_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", problem_id)
+        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = ANY($1::text[])", problem_ids)
+        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = ANY($1::text[])", problem_ids)
     finally:
         await conn.close()
 
@@ -87,9 +90,10 @@ async def _cleanup(problem_id: str) -> None:
 @pytest.mark.integration
 def test_history_submissions_by_day_algorithm_or_both() -> None:
     problem_id = f"mcq-itest-history-{uuid4().hex[:12]}"
+    heap_problem_id = f"{problem_id}-heap"
     try:
         submission_id = asyncio.run(_insert_submission(problem_id))
-        window_id, heap_id = asyncio.run(_insert_recent(problem_id))
+        window_id, heap_id = asyncio.run(_insert_recent(problem_id, heap_problem_id))
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
     try:
@@ -103,7 +107,7 @@ def test_history_submissions_by_day_algorithm_or_both() -> None:
             either = client.get("/api/history/submissions", params={"algorithm": ["sliding-window", "heap"]})
             nothing = client.get("/api/history/submissions")
     finally:
-        asyncio.run(_cleanup(problem_id))
+        asyncio.run(_cleanup([problem_id, heap_problem_id]))
 
     def ids(response):
         assert response.status_code == 200, response.text

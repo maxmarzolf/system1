@@ -178,7 +178,7 @@ function PracticePage() {
     templateMode: currentTemplateMode,
     historyKey: cardMeta.recallHistoryKey,
     providerLabel: configuredProviderLabel,
-    save: (payload) => submit(recallDraft(payload, { ...cardNaming, question: practicePrompt })),
+    save: (payload) => submit(recallDraft(payload, { ...cardContext, question: practicePrompt })),
     flowVersion: flowState.versionRef,
     onSubmitted: (result) => handleRecallSubmitted(result),
   })
@@ -230,7 +230,7 @@ function PracticePage() {
     const saved = await submitAnswer({ ...draft, flowSignals, llmProvider: requestLlmProvider })
     return saved
   }
-  const cardNaming = { card, categoryTags: cardMeta.skillTags }
+  const cardContext = { card }
 
   const resetPerCardInteraction = () => {
     recall.reset()
@@ -310,7 +310,7 @@ function PracticePage() {
     const interactionId = recall.ensureInteractionId()
     await mcq.submit(
       mcqCard,
-      (selectedChoice, elapsedMs) => submit(mcqDraft(mcqCard, selectedChoice.id, { elapsedMs, interactionId }, { categoryTags: cardMeta.mcqSkillTags })),
+      (selectedChoice, elapsedMs) => submit(mcqDraft(mcqCard, selectedChoice.id, { elapsedMs, interactionId })),
       (saved, elapsedMs) => {
         if (!isFlowActive) completeCardInSession(saved.successful, elapsedMs)
       },
@@ -451,7 +451,7 @@ function PracticePage() {
       theme={theme}
       onClose={panels.closeLadder}
       onSave={(question, answer, elapsedMs, interactionId, rungIndex, rep) => submit(
-        ladderDraft(question, answer, { elapsedMs, interactionId }, { technique: ladderTechnique, rungIndex, rep }, cardNaming),
+        ladderDraft(question, answer, { elapsedMs, interactionId }, { technique: ladderTechnique, rungIndex, rep }, cardContext),
         { inFlow: false },
       )}
     />
@@ -465,7 +465,7 @@ function PracticePage() {
       actionKey={flowMicroDrillActionKey}
       primaryActionRef={flowMicroDrillPrimaryActionRef}
       onPrimaryActionStateChange={flowState.setMicroDrillAction}
-      onSave={(drill, answer, elapsedMs, interactionId) => submit(microdrillDraft(drill, answer, { elapsedMs, interactionId }, cardNaming))}
+      onSave={(drill, answer, elapsedMs, interactionId) => submit(microdrillDraft(drill, answer, { elapsedMs, interactionId }, cardContext))}
     />
   ) : (
     <div className="card-grid">

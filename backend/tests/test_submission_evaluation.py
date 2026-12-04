@@ -43,7 +43,7 @@ def test_canonical_evaluation_removes_embedded_rubric_and_feedback_metadata() ->
 
 BODY = AttemptCreate.model_validate({
     "cardId": "bfs-1", "mode": "main-recall", "question": "Write grid BFS.", "correctAnswer": "client copy",
-    "userAnswer": "attempt", "elapsedMs": 1000, "categoryTags": ["binary-search"],
+    "userAnswer": "attempt", "elapsedMs": 1000,
 })
 
 

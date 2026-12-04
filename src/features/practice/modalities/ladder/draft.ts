@@ -11,12 +11,11 @@ export const ladderDraft = (
   answer: string,
   timing: { elapsedMs: number; interactionId: string },
   rung: { technique: SlidingWindowTechnique; rungIndex: number; rep: number },
-  context: Omit<DraftCardContext, 'categoryTags'>,
+  context: DraftCardContext,
 ): ModalityDraft => ({
   modality: 'ladder',
   card: context.card,
   question: question.question,
-  categoryTags: context.card.tags,
   answer,
   reference: question.solution,
   ...timing,

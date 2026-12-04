@@ -23,7 +23,7 @@ from app.contracts.submission import SubmissionRecord
 from app.core import code_checks
 from app.models import AttemptCreate
 from app.repositories import exercise_repository, unified_catalog_repository
-from app.services import signal_registry_service
+from app.core.signals.defaults import DEFAULT_ALGORITHM
 from app.services.evaluation.context import SubmissionContext, SubmissionContextError
 
 MISSING_PLACEHOLDER = "{{missing}}"
@@ -41,8 +41,8 @@ def recall_reference(problem: dict[str, Any]) -> str:
     return code.replace(MISSING_PLACEHOLDER, missing).strip()
 
 
-def _algorithm(stored: str | None, body: AttemptCreate) -> str:
-    return stored or signal_registry_service.algorithm_for_tags(body.categoryTags)
+def _algorithm(stored: str | None) -> str:
+    return stored or DEFAULT_ALGORITHM
 
 
 class TotalRecallContextBuilder:
@@ -60,7 +60,7 @@ class TotalRecallContextBuilder:
         overrides = code_checks.hard_failures(reference, submitted)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None, body),
+            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None),
             state={
                 "prompt": body.question or (problem or {}).get("description") or "",
                 "referenceSolution": reference,
@@ -88,7 +88,7 @@ class GhostRepContextBuilder:
         problem = await unified_catalog_repository.fetch_problem_for_cards([body.generatedCardId, body.cardId])
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None, body),
+            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None),
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
             elapsed_ms=body.elapsedMs,
             record=SubmissionRecord(
@@ -125,7 +125,7 @@ class MicrodrillContextBuilder:
         overrides = code_checks.hard_failures(reference, submitted)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(item["algorithmSlug"] if item else None, body),
+            algorithm_slug=_algorithm(item["algorithmSlug"] if item else None),
             state={
                 "prompt": item["prompt"] if item else (body.question or ""),
                 "template": template,
@@ -153,7 +153,7 @@ class LadderContextBuilder:
         overrides = code_checks.hard_failures(reference, submitted)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(item["algorithmSlug"] if item else "sliding-window", body),
+            algorithm_slug=_algorithm(item["algorithmSlug"] if item else "sliding-window"),
             state={
                 "prompt": item["prompt"] if item else (body.question or ""),
                 "starterCode": str((item or {}).get("metadata", {}).get("starterCode") or ""),

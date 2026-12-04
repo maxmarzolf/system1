@@ -28,7 +28,6 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
             session_id,
             multiple_choice_problem_id,
             answer,
-            category_tags,
             correct_answer,
             successful,
             elapsed_ms,
@@ -44,7 +43,6 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
             'fx-perf-session-' || s::text,
             'mcq-fx-perf-q',
             'user-answer-' || s::text,
-            ARRAY['skill-map', CASE WHEN s % 2 = 0 THEN 'two-pointers' ELSE 'binary-search' END],
             'correct',
             s % 5 = 0,
             1000 + s,
@@ -123,7 +121,7 @@ def test_performance_guard_required_indexes_exist() -> None:
             submission_indexes = await _fetch_index_names(conn, "submission")
             assert "idx_submission_question_type_created_at" not in submission_indexes
             assert "idx_submission_card_id_created_at" in submission_indexes
-            assert "idx_submission_category_tags" in submission_indexes
+            assert "idx_submission_category_tags" not in submission_indexes
             assert "idx_submission_created_at" in submission_indexes
             assert "idx_submission_flow_context_anchor_created_at" in submission_indexes
         finally:
@@ -147,12 +145,12 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
                 """
                 SELECT a.id
                 FROM submission a
-                WHERE (COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1 OR a.category_tags && $2::text[])
+                WHERE (COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1
+                       OR a.flow_context->>'anchorCardId' = $1)
                 ORDER BY a.created_at DESC
-                LIMIT $3
+                LIMIT $2
                 """,
                 "fx-perf-card-target",
-                ["binary-search"],
                 25,
             )
             history_plan = history_explain["Plan"]
@@ -167,7 +165,6 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
                 """
                 SELECT a.created_at
                 FROM submission a
-                WHERE a.category_tags @> ARRAY['skill-map']::text[]
                 ORDER BY a.created_at DESC
                 LIMIT 100
                 """,
@@ -178,7 +175,7 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
 
             assert "Limit" in overview_nodes
             assert "Seq Scan" not in overview_nodes
-            assert any(name in {"idx_submission_category_tags", "idx_submission_created_at"} for name in overview_index_names)
+            assert "idx_submission_created_at" in overview_index_names
         finally:
             try:
                 await _cleanup_performance_fixture(conn)

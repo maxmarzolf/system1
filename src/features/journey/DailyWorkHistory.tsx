@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatCalendarDate, formatCalendarWeekday } from '@/shared/lib/dailyWork'
-import { storedSetting, useStoredSetting } from '@/shared/lib/storedSetting'
 import SubmissionDetail from './SubmissionDetail'
 import { activityWeeks, dayWork, monthLabels } from './activityGrid'
-
-const historyScaleSetting = storedSetting('system1-daily-work-history-scale-v1', { percent: 90 }, (stored) => ({
-  percent: typeof stored.percent === 'number' && Number.isFinite(stored.percent)
-    ? Math.max(70, Math.min(100, Math.round(stored.percent)))
-    : 90,
-}))
 
 export type DailyWorkSegment = {
   slug: string
@@ -61,10 +54,10 @@ export default function DailyWorkHistory({
   loading?: boolean
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useStoredSetting(historyScaleSetting)
   // The hovered (or focused) day reads out in the header; a tooltip would widen the scrolling grid.
   const [hovered, setHovered] = useState<string | null>(null)
   const weeks = useMemo(() => activityWeeks(activity?.days ?? []), [activity])
+  const fillerWeeks = Math.round(weeks.length / 4)
   const months = useMemo(() => monthLabels(weeks), [weeks])
   const work = useMemo(() => new Map((activity?.days ?? []).map((day) => [day.date, dayWork(day)])), [activity])
   const names = useMemo(() => new Map(algorithmOrder.map((algorithm) => [algorithm.slug, algorithm.algorithm])), [algorithmOrder])
@@ -85,11 +78,20 @@ export default function DailyWorkHistory({
   const highlighting = !selectedDate && selectedAlgorithms.length > 0
   const today = activity?.windowEnd
 
-  // On narrow screens the year scrolls sideways; start at the most recent weeks.
+  // On narrow screens, show the latest real weeks rather than the decorative empty columns.
   useEffect(() => {
     const scroller = scrollRef.current
-    if (scroller) scroller.scrollLeft = scroller.scrollWidth
-  }, [weeks, scale.percent])
+    if (!scroller || !weeks.length) return
+    const scrollToLatestWeek = () => {
+      const realWidth = scroller.scrollWidth * weeks.length / (weeks.length + fillerWeeks)
+      scroller.scrollLeft = realWidth - scroller.clientWidth
+    }
+    scrollToLatestWeek()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(scrollToLatestWeek)
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [weeks, fillerWeeks])
 
   const describe = (date: string) => {
     const day = work.get(date)
@@ -101,13 +103,7 @@ export default function DailyWorkHistory({
 
   return (
     <section className="daily-work-history work-history" aria-label="Daily work history" aria-busy={loading}>
-      <div className="daily-work-scale-control">
-        <label htmlFor="daily-work-scale">Scale</label>
-        <input id="daily-work-scale" type="range" min="70" max="100" step="1" value={scale.percent}
-          aria-label="Daily work history scale" onChange={(event) => setScale({ percent: Number(event.target.value) })} />
-        <output htmlFor="daily-work-scale">{scale.percent}%</output>
-      </div>
-      <div className="daily-work-history-content" style={{ ['--daily-work-scale' as string]: `${scale.percent}%` }}>
+      <div className="daily-work-history-content">
         <div className="daily-work-history-header">
           <p className="section-eyebrow">Daily Work History</p>
           {activity ? (
@@ -120,7 +116,7 @@ export default function DailyWorkHistory({
         {!activity ? <p className="section-meta">Loading daily work history...</p> : (
           <>
             <div ref={scrollRef} className="activity-grid-scroll">
-              <div className="activity-grid" style={{ ['--activity-weeks' as string]: weeks.length }}>
+              <div className="activity-grid" style={{ ['--activity-weeks' as string]: weeks.length + fillerWeeks }}>
                 <div className="activity-grid-months" aria-hidden="true">
                   {months.map((month) => (
                     <span key={month.week} style={{ gridColumn: month.week + 1 }}>{month.label}</span>
@@ -154,6 +150,11 @@ export default function DailyWorkHistory({
                             onFocus={() => setHovered(day.date)} onBlur={hover.onMouseLeave} />
                         )
                       })}
+                    </div>
+                  ))}
+                  {Array.from({ length: fillerWeeks }, (_, column) => (
+                    <div key={`filler-${column}`} className="activity-grid-week" aria-hidden="true">
+                      {Array.from({ length: 7 }, (_, row) => <span key={row} className="activity-cell" />)}
                     </div>
                   ))}
                 </div>

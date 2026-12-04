@@ -110,7 +110,7 @@ def recall_body(answer: str, **overrides) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "core-algorithm-first_occurrence", "mode": "main-recall", "modality": "total-recall",
         "question": "Recall first_occurrence(nums, target).", "correctAnswer": "client copy", "userAnswer": answer,
-        "elapsedMs": 30_000, "categoryTags": ["skill-map", "binary-search"], **overrides,
+        "elapsedMs": 30_000, **overrides,
     })
 
 
@@ -221,7 +221,7 @@ async def test_without_a_stored_problem_the_browser_reference_is_used_and_flagge
     assert jev.calls[0][0]["referenceSolution"] == REFERENCE
     assert outcome.evaluation.provenance.flags == ["reference_from_client"]
     assert outcome.record.problem_slug is None
-    assert outcome.evaluation.signalSpec.algorithm == "binary-search"  # from the tags
+    assert outcome.evaluation.signalSpec.algorithm == "default"  # no stored algorithm
 
     with pytest.raises(SubmissionContextError):
         await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=""), gateway_factory=lambda: jev)
@@ -273,7 +273,7 @@ async def test_failed_feedback_keeps_the_grade_and_is_flagged(stores, monkeypatc
 def ghost_body(answer: str, target: str = REFERENCE) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "core-algorithm-first_occurrence", "mode": "main-recall", "modality": "ghost-rep",
-        "correctAnswer": target, "userAnswer": answer, "elapsedMs": 20_000, "categoryTags": ["binary-search"],
+        "correctAnswer": target, "userAnswer": answer, "elapsedMs": 20_000,
     })
 
 
@@ -303,7 +303,7 @@ DRILL_SOLUTION = "def window(nums, k):\n    total = sum(nums[:k])\n    return to
 def drill_body(answer: str, item_id: str | None = "microdrill-1") -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "card-1", "mode": "main-recall", "modality": "microdrill", "exerciseId": item_id,
-        "correctAnswer": "client copy", "userAnswer": answer, "elapsedMs": 9_000, "categoryTags": ["sliding-window"],
+        "correctAnswer": "client copy", "userAnswer": answer, "elapsedMs": 9_000,
     })
 
 
@@ -352,7 +352,7 @@ async def test_unknown_or_mismatched_exercises_are_rejected(stores) -> None:
 def ladder_body(answer: str, item_id: str | None = "ladder-1", **overrides) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "card-1", "mode": "main-recall", "modality": "ladder", "exerciseId": item_id,
-        "userAnswer": answer, "elapsedMs": 40_000, "categoryTags": ["sliding-window"], **overrides,
+        "userAnswer": answer, "elapsedMs": 40_000, **overrides,
     })
 
 
@@ -387,7 +387,7 @@ def store_mcq(stores) -> None:
 def mcq_body(choice: str) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "mcq-1", "mode": "main-recall", "modality": "mcq", "multipleChoiceProblemId": "mcq-1",
-        "selectedChoiceId": choice, "elapsedMs": 8_000, "categoryTags": [],
+        "selectedChoiceId": choice, "elapsedMs": 8_000,
     })
 
 

@@ -6,14 +6,14 @@ import { microdrillDraft } from './microdrill/draft'
 import { ladderDraft } from './ladder/draft'
 
 const card = { id: 'card-1', title: 'Window', tags: ['sliding-window', 'arrays'] }
-const naming = { card, categoryTags: ['sliding-window'] }
+const naming = { card }
 const timing = { elapsedMs: 900, interactionId: 'i-1' }
 
 describe('modality drafts', () => {
   it('describes an MCQ answer as the chosen option of the stored question', () => {
     const mcq = { id: 'mcq-1', question: 'Which?', choices: [] } as unknown as MultipleChoiceCard
-    expect(mcqDraft(mcq, 'C', timing, { categoryTags: ['x'] })).toEqual({
-      modality: 'mcq', card: mcq, question: 'Which?', categoryTags: ['x'], answer: 'C',
+    expect(mcqDraft(mcq, 'C', timing)).toEqual({
+      modality: 'mcq', card: mcq, question: 'Which?', answer: 'C',
       elapsedMs: 900, interactionId: 'i-1', multipleChoiceProblemId: 'mcq-1', modalitySignals: { selectedChoiceId: 'C' },
     })
   })
@@ -25,7 +25,7 @@ describe('modality drafts', () => {
     } as unknown as AttemptPayload
     expect(recallDraft(payload, { ...naming, question: 'Prompt' })).toMatchObject({
       modality: 'ghost-rep', question: 'Prompt', answer: 'code', reference: 'ref', supportLayer: 'ghost-reps',
-      liveCoachUsed: true, modalitySignals: { exact: false }, categoryTags: ['sliding-window'],
+      liveCoachUsed: true, modalitySignals: { exact: false },
     })
     expect(recallDraft({ ...payload, question: 'Own' }, { ...naming, question: 'Prompt' }).question).toBe('Own')
   })
@@ -38,10 +38,10 @@ describe('modality drafts', () => {
     })
   })
 
-  it('files a ladder rung under the card’s own tags', () => {
+  it('describes a ladder rung with its stored exercise id', () => {
     const question = { id: 'rung-1', rungTitle: 'R', question: 'Write', starterCode: '', solution: 'sol', language: 'python' }
     expect(ladderDraft(question, 'ans', timing, { technique: 'fixed', rungIndex: 2, rep: 3 }, naming)).toMatchObject({
-      modality: 'ladder', categoryTags: ['sliding-window', 'arrays'], exerciseId: 'rung-1', reference: 'sol',
+      modality: 'ladder', exerciseId: 'rung-1', reference: 'sol',
       modalitySignals: { ladder: true, technique: 'fixed', rungIndex: 2, rep: 3, language: 'python' },
     })
   })

@@ -20,7 +20,6 @@ export type SubmissionDraft = {
   /** The card being practised (MCQs and exercises are about it too). */
   card: Pick<Flashcard, 'id' | 'title' | 'tags'> & Partial<Flashcard>
   question: string
-  categoryTags: string[]
   /** Code, or for MCQ the chosen option's id. */
   answer: string
   /** The browser's copy of the expected answer: only a fallback, the server grades against its stored item. */
@@ -45,10 +44,9 @@ export type SubmissionDraft = {
  */
 export type ModalityDraft = Omit<SubmissionDraft, 'flowSignals' | 'llmProvider'>
 
-/** How the practice screen tags the card being practised. */
+/** The card being practised. */
 export type DraftCardContext = {
   card: SubmissionDraft['card']
-  categoryTags: string[]
 }
 
 export const createInteractionId = () =>
@@ -63,7 +61,6 @@ export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
     cardId: draft.card.id,
     cardTitle: draft.card.title,
     question: draft.question,
-    categoryTags: draft.categoryTags,
     correctAnswer: mcq ? undefined : draft.reference,
     userAnswer: mcq ? undefined : draft.answer,
     mode: 'main-recall',

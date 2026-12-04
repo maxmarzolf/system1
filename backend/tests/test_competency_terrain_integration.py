@@ -1,8 +1,4 @@
-"""The Journey competency terrain is one aggregate query; check its maths against real Postgres.
-
-Test submissions carry a tag no real data uses, and only that tag is mapped to an algorithm, so
-the rest of the database never reaches the result.
-"""
+"""The Journey competency terrain is one aggregate query; check its maths against real Postgres."""
 
 from __future__ import annotations
 
@@ -16,9 +12,8 @@ from app.config import settings
 from app.repositories import attempts_repository
 from app.repositories.submission_signal_repository import definition_refs, insert_evaluation
 
-TAG = "zz-competency-test"
-ALIAS = "zz-competency-alias"
-OTHER = "zz-competency-other"
+TAG = "zz-algo"
+OTHER = "zz-other"
 INTERACTION = "competency-terrain-test"
 
 
@@ -30,35 +25,44 @@ def _entry(status: str, score: float) -> dict:
     return {"status": status, "score": score}
 
 
-# (created_at UTC, tags, evaluation). Keys are MCQ signal definitions; the evaluations are stored
+# (created_at UTC, stored algorithm, evaluation). Keys are MCQ signal definitions; the evaluations are stored
 # relationally, exactly as the app writes them.
 SUBMISSIONS = [
     # Jan 1 (New York): two answers. Scored entries 100, 60, 80 (+ 50 from the second) → 72.5.
     # The not_applicable and unavailable entries don't count; a modifier does; 140 clamps to 100.
-    (datetime(2026, 1, 1, 15, tzinfo=timezone.utc), ["skill-map", TAG],
+    (datetime(2026, 1, 1, 15, tzinfo=timezone.utc), TAG,
      _evaluation({"correctness": _entry("pass", 100), "nearMiss": _entry("not_applicable", 0),
                   "conceptRecognition": _entry("partial", 60)},
                  {"completionTime": _entry("fail", 80), "distractorMisconception": _entry("unavailable", 0)})),
-    (datetime(2026, 1, 1, 16, tzinfo=timezone.utc), ["skill-map", ALIAS],
+    (datetime(2026, 1, 1, 16, tzinfo=timezone.utc), TAG,
      _evaluation({"correctness": _entry("fail", 50)})),
     # 03:30 UTC on Jan 5 is 22:30 on Jan 4 in New York: a new practice day at 100 (clamped from 140).
-    (datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), ["skill-map", TAG],
+    (datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), TAG,
      _evaluation({"correctness": _entry("pass", 140)})),
     # A second algorithm, practised on Jan 5 only (local), at 40.
-    (datetime(2026, 1, 5, 15, tzinfo=timezone.utc), ["skill-map", OTHER],
+    (datetime(2026, 1, 5, 15, tzinfo=timezone.utc), OTHER,
      _evaluation({"correctness": _entry("fail", 40)})),
-    # Not daily work (no skill-map marker): excluded.
-    (datetime(2026, 1, 2, 15, tzinfo=timezone.utc), [TAG], _evaluation({"correctness": _entry("fail", 0)})),
+    # An answer without a stored algorithm cannot be attributed.
+    (datetime(2026, 1, 2, 15, tzinfo=timezone.utc), None, _evaluation({"correctness": _entry("fail", 0)})),
 ]
 
 
 async def _insert(conn: asyncpg.Connection) -> None:
     definitions = await definition_refs(conn, "mcq")
-    for created_at, tags, evaluation in SUBMISSIONS:
+    await conn.executemany(
+        "INSERT INTO algorithm (slug, name) VALUES ($1, $2) ON CONFLICT (slug) DO NOTHING",
+        [(TAG, "Test Competency"), (OTHER, "Test Other")],
+    )
+    for index, (created_at, algorithm, evaluation) in enumerate(SUBMISSIONS):
+        question_id = f"{INTERACTION}-q-{index}"
+        await conn.execute(
+            "INSERT INTO multiple_choice_problem (id, question_text, fingerprint, algorithm_slug) VALUES ($1, 'Test question', $1, $2)",
+            question_id, algorithm,
+        )
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, category_tags, elapsed_ms, created_at, interaction_id, modality)
-               VALUES ('a', $1, 1, $2, $3, 'mcq') RETURNING id""",
-            tags, created_at, INTERACTION,
+            """INSERT INTO submission (multiple_choice_problem_id, answer, elapsed_ms, created_at, interaction_id, modality)
+               VALUES ($1, 'a', 1, $2, $3, 'mcq') RETURNING id""",
+            question_id, created_at, INTERACTION,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
 
@@ -66,30 +70,30 @@ async def _insert(conn: asyncpg.Connection) -> None:
 async def _run(strong_at: float = 70.0) -> tuple[list[dict], list[dict], list[dict]]:
     from app.database import connect, disconnect
 
+    await connect()
     conn = await asyncpg.connect(settings.database_url)
     try:
         await _insert(conn)
-        await connect()
-        try:
-            tags = {TAG: "zz-algo", ALIAS: "zz-algo"}
-            terrain = await attempts_repository.fetch_competency_terrain(
-                timezone_name="America/New_York",
-                tag_slugs=tags,
-                decay_per_day=0.02,
-                today=date(2026, 1, 6),
-                strong_at=strong_at,
-                free_fall_days=1,
-            )
-            signals = await attempts_repository.fetch_competency_signals(timezone_name="America/New_York", tag_slugs=tags, per_side=2)
-            overall = await attempts_repository.fetch_competency_overall(
-                timezone_name="America/New_York", tag_slugs={**tags, OTHER: "zz-other"}, decay_per_day=0.02, today=date(2026, 1, 6),
-            )
-            return terrain, signals, overall
-        finally:
-            await disconnect()
+        tags = {TAG: TAG}
+        terrain = await attempts_repository.fetch_competency_terrain(
+            timezone_name="America/New_York",
+            tag_slugs=tags,
+            decay_per_day=0.02,
+            today=date(2026, 1, 6),
+            strong_at=strong_at,
+            free_fall_days=1,
+        )
+        signals = await attempts_repository.fetch_competency_signals(timezone_name="America/New_York", tag_slugs=tags, per_side=2)
+        overall = await attempts_repository.fetch_competency_overall(
+            timezone_name="America/New_York", tag_slugs={**tags, OTHER: OTHER}, decay_per_day=0.02, today=date(2026, 1, 6),
+        )
+        return terrain, signals, overall
     finally:
         await conn.execute("DELETE FROM submission WHERE interaction_id = $1", INTERACTION)
+        await conn.execute("DELETE FROM multiple_choice_problem WHERE id LIKE $1", f"{INTERACTION}-q-%")
+        await conn.execute("DELETE FROM algorithm WHERE slug = ANY($1::text[])", [TAG, OTHER])
         await conn.close()
+        await disconnect()
 
 
 @pytest.mark.integration

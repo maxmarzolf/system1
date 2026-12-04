@@ -7,7 +7,6 @@ const draft = (overrides: Partial<SubmissionDraft> = {}): SubmissionDraft => ({
   modality: 'total-recall',
   card: { id: 'card-1', title: 'Window', tags: ['sliding-window'] },
   question: 'Write it',
-  categoryTags: ['sliding-window'],
   answer: 'def f(): return 1',
   reference: 'def f(): return 1',
   elapsedMs: 1200,

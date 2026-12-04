@@ -695,11 +695,6 @@ export interface components {
             cardId: string;
             /** Cardtitle */
             cardTitle?: string | null;
-            /**
-             * Categorytags
-             * @default []
-             */
-            categoryTags?: string[];
             /** Correctanswer */
             correctAnswer?: string | null;
             /**
@@ -764,6 +759,11 @@ export interface components {
         };
         /** CoachPracticeHistoryEntry */
         CoachPracticeHistoryEntry: {
+            /**
+             * Algorithmslug
+             * @default
+             */
+            algorithmSlug?: string;
             /** Attemptid */
             attemptId: number;
             /**
@@ -776,11 +776,6 @@ export interface components {
              * @default
              */
             cardTitle?: string;
-            /**
-             * Categorytags
-             * @default []
-             */
-            categoryTags?: string[];
             /**
              * Correctanswer
              * @default

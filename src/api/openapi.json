@@ -295,14 +295,6 @@
             ],
             "title": "Cardtitle"
           },
-          "categoryTags": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Categorytags",
-            "type": "array"
-          },
           "correctAnswer": {
             "anyOf": [
               {
@@ -520,6 +512,11 @@
       },
       "CoachPracticeHistoryEntry": {
         "properties": {
+          "algorithmSlug": {
+            "default": "",
+            "title": "Algorithmslug",
+            "type": "string"
+          },
           "attemptId": {
             "title": "Attemptid",
             "type": "integer"
@@ -533,14 +530,6 @@
             "default": "",
             "title": "Cardtitle",
             "type": "string"
-          },
-          "categoryTags": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Categorytags",
-            "type": "array"
           },
           "correctAnswer": {
             "default": "",

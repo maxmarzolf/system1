@@ -6,12 +6,10 @@ export const mcqDraft = (
   card: MultipleChoiceCard,
   choiceId: string,
   timing: { elapsedMs: number; interactionId: string },
-  naming: { categoryTags: string[] },
 ): ModalityDraft => ({
   modality: 'mcq',
   card,
   question: card.question,
-  categoryTags: naming.categoryTags,
   answer: choiceId,
   ...timing,
   multipleChoiceProblemId: card.id,

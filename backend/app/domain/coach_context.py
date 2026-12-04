@@ -11,7 +11,7 @@ from app.core.taxonomy import slugify
 
 
 class AttemptHistoryEntry(TypedDict, total=False):
-    categoryTags: list[str]
+    algorithmSlug: str
     signals: dict[str, Any]
     question: str
     successful: bool
@@ -71,8 +71,9 @@ def summarize_attempt_history(history: list[AttemptHistoryEntry]) -> AttemptHist
     primary_focuses: list[str] = []
     recent_questions: list[str] = []
     for item in history:
-        for tag in item.get("categoryTags", []):
-            tag_outcomes.setdefault(tag, []).append(bool(item.get("successful")))
+        algorithm = str(item.get("algorithmSlug") or "")
+        if algorithm:
+            tag_outcomes.setdefault(algorithm, []).append(bool(item.get("successful")))
         signals = item.get("signals", {})
         feedback = evaluation_feedback(signals.get("evaluation")) if isinstance(signals, dict) else {}
         for tag in feedback.get("errorTags", []) if isinstance(feedback, dict) else []:
@@ -131,11 +132,11 @@ def summarize_skill_map_progress(
     error_counts: dict[str, Counter[str]] = {slug: Counter() for slug in progress_by_pattern}
 
     for item in history:
-        item_tags = {str(tag) for tag in item.get("categoryTags", [])}
+        item_algorithm = str(item.get("algorithmSlug") or "")
         signals = item.get("signals", {})
         feedback = evaluation_feedback(signals.get("evaluation")) if isinstance(signals, dict) else {}
         for slug, summary in progress_by_pattern.items():
-            if slug not in item_tags:
+            if slug != item_algorithm:
                 continue
             summary["attemptCount"] += 1
             outcome_buckets[slug].append(bool(item.get("successful")))
@@ -150,7 +151,7 @@ def summarize_skill_map_progress(
     for slug, summary in progress_by_pattern.items():
         outcomes = outcome_buckets[slug]
         attempts = int(summary["attemptCount"])
-        pattern_history = [item for item in history if slug in {str(tag) for tag in item.get("categoryTags", [])}]
+        pattern_history = [item for item in history if slug == str(item.get("algorithmSlug") or "")]
         readiness_summary = summarize_readiness(pattern_history)
         if outcomes:
             summary["successRate"] = round((sum(outcomes) / len(outcomes)) * 100, 1)

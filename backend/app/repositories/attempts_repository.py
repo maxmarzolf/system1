@@ -23,7 +23,6 @@ async def insert_submission_attempt_row(
     card_id: str,
     card_title: str,
     question: str,
-    category_tags: list[str],
     correct_answer: str,
     user_answer: str,
     mode: str,
@@ -65,17 +64,16 @@ async def insert_submission_attempt_row(
         row = await conn.fetchrow(
             """
             INSERT INTO submission
-                (session_id, multiple_choice_problem_id, answer, category_tags,
+                (session_id, multiple_choice_problem_id, answer,
                  correct_answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
                  generated_card_id, problem_slug, generated_card,
                  live_coach_used, modality, created_at, exercise_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::jsonb,$9::text::jsonb,$10,$11,$12,$13,$14,$15,$16,$17)
+            VALUES ($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8::text::jsonb,$9,$10,$11,$12,$13,$14,$15,$16)
             RETURNING id
             """,
             session_id or "0000",
             multiple_choice_problem_id,
             normalized_user_answer,
-            category_tags,
             normalized_correct_answer,
             successful,
             max(int(elapsed_ms or 0), 0),
@@ -120,14 +118,14 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
             SELECT
                 COALESCE(a.generated_card_id, a.multiple_choice_problem_id) AS tracked_card_id,
                 COALESCE(NULLIF(a.generated_card->>'title', ''), q.question_text, a.multiple_choice_problem_id) AS card_title,
-                a.category_tags AS category_tags,
+                COALESCE(p.algorithm_slug, q.algorithm_slug) AS algorithm_slug,
                 a.successful,
                 a.created_at,
                 a.modality,
                 a.live_coach_used
             FROM submission a
+            LEFT JOIN problem p ON p.slug = a.problem_slug
             LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
-            WHERE a.category_tags @> ARRAY['skill-map']::text[]
             ORDER BY a.created_at DESC
             """
         )
@@ -135,22 +133,21 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
 
 
 # Shared by the competency queries: every scored rubric entry of every counted submission, with
-# the algorithm it counts toward ($1 time zone, $2/$3 the tag → algorithm table).
+# the algorithm it counts toward ($1 time zone, $2/$3 the recognized slug mapping).
 _COMPETENCY_ENTRIES_CTES = f"""
 tag_algorithm AS (
     SELECT tag, slug FROM unnest($2::text[], $3::text[]) AS m(tag, slug)
 ),
--- Each counted submission belongs to the algorithm of its first tag that names one.
+-- Attribute submissions through the stored problem or MCQ.
 attributed AS (
-    SELECT DISTINCT ON (a.id)
+    SELECT
         a.id,
         m.slug AS algorithm,
         (a.created_at AT TIME ZONE $1)::date AS day
     FROM submission a
-    CROSS JOIN LATERAL unnest(a.category_tags) WITH ORDINALITY AS t(tag, position)
-    JOIN tag_algorithm m ON m.tag = lower(t.tag)
-    WHERE a.category_tags @> ARRAY['skill-map']::text[]
-    ORDER BY a.id, t.position
+    LEFT JOIN problem p ON p.slug = a.problem_slug
+    LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+    JOIN tag_algorithm m ON m.tag = lower(COALESCE(p.algorithm_slug, q.algorithm_slug))
 ),
 -- Every graded rubric signal (dimensions and modifiers, correctness included), clamped to 0-100.
 -- A rubric entry the columns couldn't hold exactly is kept in extra->'rubric'; prefer it.
@@ -347,7 +344,7 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.id,
                 a.created_at,
                 a.modality,
-                a.category_tags,
+                COALESCE(p.algorithm_slug, q.algorithm_slug) AS algorithm_slug,
                 a.successful,
                 a.answer,
                 a.correct_answer,
@@ -362,9 +359,9 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 q.correct_choice_id AS multiple_choice_correct_choice_id,
                 q.generation_trace AS multiple_choice_generation_trace
             FROM submission a
+            LEFT JOIN problem p ON p.slug = a.problem_slug
             LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
             WHERE a.created_at >= $1 AND a.created_at < $2
-              AND a.category_tags @> ARRAY['skill-map']::text[]
             ORDER BY a.created_at ASC, a.id ASC
             """,
             day_start,

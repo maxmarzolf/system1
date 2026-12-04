@@ -250,10 +250,56 @@
   cursor: grabbing;
 }
 
+.signal-hologram-stage-activity,
+.signal-hologram-stage-activity:active {
+  cursor: default;
+}
+
 .signal-hologram-canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.journey-view-picker {
+  position: absolute;
+  top: 50%;
+  left: calc(50% - 50vw + 1rem);
+  z-index: 4;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--workbench-edge);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--hc-bg) 88%, transparent);
+  transform: translateY(-50%);
+}
+
+.journey-view-picker button {
+  min-height: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--hc-fg-dim);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.journey-view-picker button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--hc-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--hc-accent) 14%, transparent);
+  color: var(--hc-accent);
+}
+
+@media (max-width: 640px) {
+  .journey-view-picker {
+    top: 4.5rem;
+    left: 0.7rem;
+    display: flex;
+    transform: none;
+  }
+
 }
 
 /* Lives inside the full-window stage: the bottom-right corner of the screen. */

@@ -41,18 +41,21 @@ const grid = () => screen.getByRole('group', { name: /Days of the last year/ })
 const filter = () => screen.getByRole('group', { name: /Algorithms/ })
 
 describe('DailyWorkHistory', () => {
-  it('scales its contents without changing the outer card', () => {
-    renderGrid()
-    const card = screen.getByRole('region', { name: 'Daily work history' })
-    const content = card.querySelector('.daily-work-history-content')
-    const slider = screen.getByRole('slider', { name: 'Daily work history scale' })
-    expect(card).not.toHaveAttribute('style')
-    expect(content).toHaveStyle({ '--daily-work-scale': '90%' })
-
-    fireEvent.change(slider, { target: { value: '82' } })
-    expect(content).toHaveStyle({ '--daily-work-scale': '82%' })
-    expect(screen.getByText('82%')).toBeInTheDocument()
-    expect(JSON.parse(window.localStorage.getItem('system1-daily-work-history-scale-v1') ?? '{}')).toEqual({ percent: 82 })
+  it('fills the grid with decorative squares without exposing extra days or a scale control', () => {
+    renderGrid({
+      activity: {
+        windowEnd: '2026-03-28',
+        days: Array.from({ length: 28 }, (_, offset) => ({
+          date: new Date(Date.UTC(2026, 2, offset + 1)).toISOString().slice(0, 10),
+          segments: [],
+        })),
+      },
+    })
+    expect(screen.queryByRole('slider', { name: 'Daily work history scale' })).not.toBeInTheDocument()
+    expect(grid().querySelectorAll('.activity-grid-week')).toHaveLength(5)
+    const filler = grid().querySelector('.activity-grid-week[aria-hidden="true"]')
+    expect(filler?.querySelectorAll('.activity-cell')).toHaveLength(7)
+    expect(within(grid()).getAllByRole('img')).toHaveLength(28)
   })
 
   it('shows a loading state before activity arrives', () => {

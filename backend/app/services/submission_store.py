@@ -43,7 +43,6 @@ async def create_attempt(
         card_id=body.cardId,
         card_title=body.cardTitle,
         question=body.question,
-        category_tags=body.categoryTags,
         correct_answer=record.correct_answer if record else body.correctAnswer,
         user_answer=record.user_answer if record else body.userAnswer,
         multiple_choice_problem_id=record.multiple_choice_problem_id if record else None,

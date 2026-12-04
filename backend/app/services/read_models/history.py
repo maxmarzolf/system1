@@ -70,11 +70,10 @@ async def get_history_submissions(
     algorithm_names.update({str(item["slug"]): str(item["algorithm"]) for item in static_playlist_activity_rows()})
     submissions: list[dict[str, Any]] = []
     for row in rows:
-        tags = [str(tag) for tag in (row["category_tags"] or [])]
-        # Each answer counts toward one algorithm, its first tagged one (as in the grid and Competency).
-        primary = taxonomy.primary_algorithm_slug(tags, set(algorithm_names))
-        if primary is None:
-            continue  # The grid does not count it either.
+        primary = str(row.get("algorithm_slug") or "")
+        # Older submissions without a stored algorithm cannot be attributed yet.
+        if primary not in algorithm_names:
+            continue
         if selected and primary not in selected:
             continue
         slugs = [primary]

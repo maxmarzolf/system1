@@ -145,7 +145,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "sw-1",
                 "card_title": "Window",
-                "category_tags": ["skill-map", "sliding-window"],
+                "algorithm_slug": "sliding-window",
                 "successful": True,
                 "created_at": five_days_ago,
                 "modality": "ghost-rep",
@@ -155,7 +155,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "bs-1",
                 "card_title": "Search",
-                "category_tags": ["skill-map", "binary-search", "left-right-bounds"],
+                "algorithm_slug": "binary-search",
                 "successful": True,
                 "created_at": yesterday,
                 "modality": "ghost-rep",
@@ -165,7 +165,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "bs-1",
                 "card_title": "Search",
-                "category_tags": ["skill-map", "binary-search"],
+                "algorithm_slug": "binary-search",
                 "successful": False,
                 "created_at": today,
                 "live_coach_used": False,
@@ -174,7 +174,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "bs-mcq-1",
                 "card_title": "Binary Search MCQ",
-                "category_tags": ["skill-map", "binary-search"],
+                "algorithm_slug": "binary-search",
                 "successful": True,
                 "created_at": today,
                 "modality": "mcq",
@@ -184,7 +184,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "sw-1",
                 "card_title": "Window",
-                "category_tags": ["skill-map", "sliding-window", "fixed-vs-variable-window"],
+                "algorithm_slug": "sliding-window",
                 "successful": True,
                 "created_at": today,
                 "modality": "total-recall",
@@ -194,7 +194,7 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             {
                 "tracked_card_id": "bs-1",
                 "card_title": "Search Microdrill",
-                "category_tags": ["skill-map", "binary-search", "search-on-answer"],
+                "algorithm_slug": "binary-search",
                 "successful": False,
                 "created_at": today,
                 "modality": "microdrill",
@@ -269,7 +269,7 @@ def test_skill_map_overview_files_playlist_work_under_its_playlist() -> None:
             {
                 "tracked_card_id": "playlist-google-1-two-sum",
                 "card_title": "1. Two Sum",
-                "category_tags": ["skill-map", "static-playlist", "google", "arrays-hash-maps"],
+                "algorithm_slug": "google",
                 "successful": True,
                 "created_at": now,
                 "modality": "total-recall",
@@ -279,7 +279,7 @@ def test_skill_map_overview_files_playlist_work_under_its_playlist() -> None:
             {
                 "tracked_card_id": "playlist-skeletons-bfs-skeleton",
                 "card_title": "BFS Skeleton",
-                "category_tags": ["skill-map", "static-playlist", "google-skeletons", "graphs", "bfs-skeleton"],
+                "algorithm_slug": "skeletons",
                 "successful": True,
                 "created_at": now,
                 "modality": "total-recall",
@@ -307,15 +307,15 @@ def test_skill_map_overview_files_playlist_work_under_its_playlist() -> None:
 def _activity_row(created_at: datetime) -> dict[str, object]:
     return {
         "created_at": created_at,
-        "category_tags": ["skill-map", "sliding-window"],
+        "algorithm_slug": "sliding-window",
         "modality": "mcq",
         "successful": True,
     }
 
 
-def test_an_answer_tagged_with_several_algorithms_counts_once_toward_the_first() -> None:
+def test_an_answer_counts_once_toward_its_stored_algorithm() -> None:
     today = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
-    row = {**_activity_row(today), "category_tags": ["skill-map", "linked-lists", "two-pointers"], "modality": "ghost-rep"}
+    row = {**_activity_row(today), "algorithm_slug": "linked-lists", "modality": "ghost-rep"}
     activity = overview._build_ghost_rep_activity(
         [row], {"linked-lists": "Linked Lists", "two-pointers": "Two Pointers"}, window_days=1,
     )

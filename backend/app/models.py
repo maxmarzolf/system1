@@ -49,7 +49,6 @@ class AttemptCreate(BaseModel):
     cardId: str = Field(min_length=1)
     cardTitle: str | None = None
     question: str | None = None
-    categoryTags: list[str] = []
     correctAnswer: str | None = None
     userAnswer: str | None = None
     mode: GameMode
@@ -185,7 +184,7 @@ class CoachPracticeHistoryEntry(BaseModel):
     signals: SubmissionSignals = Field(default_factory=SubmissionSignals)
     modality: str = SubmissionModality.total_recall.value
     liveCoachUsed: bool = False
-    categoryTags: list[str] = []
+    algorithmSlug: str = ""
     generatedCard: dict[str, Any] = {}
     createdAt: str = ""
 

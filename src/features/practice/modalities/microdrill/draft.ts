@@ -11,7 +11,6 @@ export const microdrillDraft = (
   modality: 'microdrill',
   card: context.card,
   question: drill.prompt,
-  categoryTags: context.categoryTags,
   answer,
   reference: drill.solution,
   ...timing,
