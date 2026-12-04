@@ -29,7 +29,6 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
             session_id,
             mcq_question_id,
             answer,
-            context_tags,
             successful,
             elapsed_ms,
             interaction_id,
@@ -43,7 +42,6 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
             'fx-perf-session-' || s::text,
             'mcq-fx-perf-q',
             'user-answer-' || s::text,
-            ARRAY['skill-map', CASE WHEN s % 2 = 0 THEN 'two-pointers' ELSE 'binary-search' END],
             s % 5 = 0,
             1000 + s,
             'fx-perf-interaction-' || s::text,
@@ -120,8 +118,10 @@ def test_performance_guard_required_indexes_exist() -> None:
             submission_indexes = await _fetch_index_names(conn, "submission")
             assert "idx_submission_question_type_created_at" not in submission_indexes
             assert "idx_submission_card_id_created_at" in submission_indexes
-            # Tags are split between the question and the submission (context_tags) now.
+            # Tags are not stored; answers count toward their question's algorithm.
             assert "idx_submission_category_tags" not in submission_indexes
+            for table in ("recall_question", "ghost_question", "mcq_question"):
+                assert any("algorithm" in name for name in await _fetch_index_names(conn, table)), table
             assert "idx_submission_created_at" in submission_indexes
             for question in ("mcq", "recall", "ghost", "microdrill", "ladder"):
                 assert f"idx_submission_{question}_question" in submission_indexes

@@ -7,11 +7,11 @@ from app.contracts.coaching import SkillMapNode
 from app.domain.readiness import summarize_readiness
 from app.domain.rubric_summary import summarize_submission_rubrics
 from app.contracts.evaluation import evaluation_feedback
-from app.core.taxonomy import slugify
+from app.core.taxonomy import algorithm_slug, slugify
 
 
 class AttemptHistoryEntry(TypedDict, total=False):
-    categoryTags: list[str]
+    algorithmSlug: str | None
     signals: dict[str, Any]
     question: str
     successful: bool
@@ -21,7 +21,7 @@ class AttemptHistoryEntry(TypedDict, total=False):
 class AttemptHistorySummary(TypedDict, total=False):
     attemptCount: int
     successRate: float
-    weakestTag: str
+    weakestAlgorithm: str
     repeatedErrorTags: list[str]
     recentPrimaryFocuses: list[str]
     recentQuestions: list[str]
@@ -55,7 +55,7 @@ def summarize_attempt_history(history: list[AttemptHistoryEntry]) -> AttemptHist
         return {
             "attemptCount": 0,
             "successRate": 0,
-            "weakestTag": "",
+            "weakestAlgorithm": "",
             "repeatedErrorTags": [],
             "recentPrimaryFocuses": [],
             "recentQuestions": [],
@@ -66,13 +66,13 @@ def summarize_attempt_history(history: list[AttemptHistoryEntry]) -> AttemptHist
         }
 
     successes = [bool(item.get("successful")) for item in history]
-    tag_outcomes: dict[str, list[bool]] = {}
+    algorithm_outcomes: dict[str, list[bool]] = {}
     error_counts: Counter[str] = Counter()
     primary_focuses: list[str] = []
     recent_questions: list[str] = []
     for item in history:
-        for tag in item.get("categoryTags", []):
-            tag_outcomes.setdefault(tag, []).append(bool(item.get("successful")))
+        if item.get("algorithmSlug"):
+            algorithm_outcomes.setdefault(str(item["algorithmSlug"]), []).append(bool(item.get("successful")))
         signals = item.get("signals", {})
         feedback = evaluation_feedback(signals.get("evaluation")) if isinstance(signals, dict) else {}
         for tag in feedback.get("errorTags", []) if isinstance(feedback, dict) else []:
@@ -82,20 +82,18 @@ def summarize_attempt_history(history: list[AttemptHistoryEntry]) -> AttemptHist
         if item.get("question"):
             recent_questions.append(str(item["question"]))
 
-    weakest_tag = ""
+    weakest_algorithm = ""
     weakest_rate = 101.0
-    for tag, values in tag_outcomes.items():
-        if not values:
-            continue
+    for slug, values in algorithm_outcomes.items():
         rate = (sum(values) / len(values)) * 100
         if rate < weakest_rate:
             weakest_rate = rate
-            weakest_tag = tag
+            weakest_algorithm = slug
 
     return {
         "attemptCount": len(history),
         "successRate": round((sum(successes) / len(successes)) * 100, 1),
-        "weakestTag": weakest_tag,
+        "weakestAlgorithm": weakest_algorithm,
         "repeatedErrorTags": [tag for tag, count in error_counts.most_common(3) if count >= 2],
         "recentPrimaryFocuses": primary_focuses[:3],
         "recentQuestions": recent_questions[:3],
@@ -110,11 +108,14 @@ def summarize_skill_map_progress(
     skill_map: list[SkillMapNode], history: list[AttemptHistoryEntry]
 ) -> SkillMapProgressSummary:
     progress_by_pattern: dict[str, PatternProgressSummary] = {}
+    # Each pattern's algorithm slug: an answer counts toward the pattern its question practises.
+    algorithm_of: dict[str, str] = {}
 
     for node in skill_map:
         slug = slugify(getattr(node, "algorithm", ""))
         if not slug:
             continue
+        algorithm_of[slug] = algorithm_slug(getattr(node, "algorithm", ""))
         progress_by_pattern[slug] = {
             "pattern": getattr(node, "algorithm", slug),
             "attemptCount": 0,
@@ -131,11 +132,11 @@ def summarize_skill_map_progress(
     error_counts: dict[str, Counter[str]] = {slug: Counter() for slug in progress_by_pattern}
 
     for item in history:
-        item_tags = {str(tag) for tag in item.get("categoryTags", [])}
+        item_algorithm = item.get("algorithmSlug")
         signals = item.get("signals", {})
         feedback = evaluation_feedback(signals.get("evaluation")) if isinstance(signals, dict) else {}
         for slug, summary in progress_by_pattern.items():
-            if slug not in item_tags:
+            if algorithm_of[slug] != item_algorithm:
                 continue
             summary["attemptCount"] += 1
             outcome_buckets[slug].append(bool(item.get("successful")))
@@ -150,7 +151,7 @@ def summarize_skill_map_progress(
     for slug, summary in progress_by_pattern.items():
         outcomes = outcome_buckets[slug]
         attempts = int(summary["attemptCount"])
-        pattern_history = [item for item in history if slug in {str(tag) for tag in item.get("categoryTags", [])}]
+        pattern_history = [item for item in history if item.get("algorithmSlug") == algorithm_of[slug]]
         readiness_summary = summarize_readiness(pattern_history)
         if outcomes:
             summary["successRate"] = round((sum(outcomes) / len(outcomes)) * 100, 1)

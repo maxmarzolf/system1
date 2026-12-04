@@ -43,7 +43,7 @@ async def _core_problem() -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         return dict(await conn.fetchrow(
-            "SELECT slug, title, code FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+            "SELECT slug, title, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
         ))
     finally:
         await conn.close()
@@ -55,10 +55,10 @@ async def _read(interaction: str) -> dict:
     try:
         rows = [dict(row) for row in await conn.fetch(
             """
-            SELECT s.id, s.modality, s.card_id, s.context_tags, s.recall_question_id, s.microdrill_question_id,
-                   s.mcq_question_id, r.tags AS recall_tags, r.target AS recall_target, r.prompt AS recall_prompt,
-                   r.problem_slug, r.target_kind, m.prompt AS drill_prompt, m.reference AS drill_reference,
-                   m.metadata AS drill_metadata
+            SELECT s.id, s.modality, s.card_id, s.recall_question_id, s.microdrill_question_id,
+                   s.mcq_question_id, r.algorithm_slug AS recall_algorithm, r.target AS recall_target,
+                   r.prompt AS recall_prompt, r.problem_slug, r.target_kind, m.prompt AS drill_prompt,
+                   m.reference AS drill_reference, m.metadata AS drill_metadata, m.algorithm_slug AS drill_algorithm
             FROM submission s
             LEFT JOIN recall_question r ON r.id = s.recall_question_id
             LEFT JOIN microdrill_question m ON m.id = s.microdrill_question_id
@@ -69,8 +69,16 @@ async def _read(interaction: str) -> dict:
         await conn.execute("DELETE FROM submission WHERE interaction_id LIKE $1", f"{interaction}%")
         recall_ids = [row["recall_question_id"] for row in rows if row["recall_question_id"]]
         drill_ids = [row["microdrill_question_id"] for row in rows if row["microdrill_question_id"]]
-        await conn.execute("DELETE FROM recall_question WHERE id = ANY($1::bigint[])", recall_ids)
-        await conn.execute("DELETE FROM microdrill_question WHERE id = ANY($1::text[])", drill_ids)
+        await conn.execute(
+            "DELETE FROM recall_question q WHERE id = ANY($1::bigint[])"
+            " AND NOT EXISTS (SELECT 1 FROM submission WHERE recall_question_id = q.id)",
+            recall_ids,
+        )
+        await conn.execute(
+            "DELETE FROM microdrill_question q WHERE id = ANY($1::text[])"
+            " AND NOT EXISTS (SELECT 1 FROM submission WHERE microdrill_question_id = q.id)",
+            drill_ids,
+        )
         return {"rows": rows}
     finally:
         await conn.close()
@@ -85,9 +93,9 @@ async def _mcq(question_id: str, *, delete: bool = False) -> None:
             return
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, tags)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
             VALUES ($1, 'Pick one', '[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}]'::jsonb, 'A', $1,
-                    ARRAY['skill-map', 'skill-map-mcq', 'sliding-window'])
+                    'sliding-window')
             """,
             question_id,
         )
@@ -129,9 +137,8 @@ def test_the_same_recall_question_is_stored_once_and_a_new_variant_again() -> No
     assert first["recall_question_id"] == second["recall_question_id"] != variant["recall_question_id"]
     assert (first["problem_slug"], first["recall_prompt"], first["target_kind"]) == (problem["slug"], "Recall it.", "full")
     assert first["recall_target"] and first["card_id"] == card_id
-    # The card's tags belong to the question; what the screen added is the submission's.
-    assert list(first["recall_tags"]) == card["tags"]
-    assert list(first["context_tags"]) == ["template-full", "target-algorithm"]
+    # The question practises its source problem's algorithm; tags are not stored.
+    assert first["recall_algorithm"] == problem["algorithm_slug"]
 
 
 @pytest.mark.integration
@@ -142,7 +149,7 @@ def test_a_microdrill_without_a_stored_exercise_stores_the_browsers_copy() -> No
         with TestClient(create_app()) as client:
             _post(client, {
                 "cardId": "card-x", "generatedCardId": "card-x", "modality": "microdrill", "question": "Return the length.",
-                "correctAnswer": solution, "userAnswer": solution, "categoryTags": ["skill-map", "arrays", "mode-flow"],
+                "correctAnswer": solution, "userAnswer": solution, "categoryTags": ["skill-map", "sliding-window", "mode-flow"],
                 "interactionId": interaction,
             })
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
@@ -154,12 +161,12 @@ def test_a_microdrill_without_a_stored_exercise_stores_the_browsers_copy() -> No
     assert (row["drill_prompt"], row["drill_reference"]) == ("Return the length.", solution)
     metadata = row["drill_metadata"]
     assert (json.loads(metadata) if isinstance(metadata, str) else metadata) == {"fromClient": True}
-    # An exercise has no tags of its own: every tag the answer was filed under is context.
-    assert list(row["context_tags"]) == ["skill-map", "arrays", "mode-flow"]
+    # The copy practises the algorithm the answer's tags name.
+    assert row["drill_algorithm"] == "sliding-window"
 
 
 @pytest.mark.integration
-def test_an_mcq_answer_keeps_only_its_own_tags_as_context() -> None:
+def test_an_mcq_answer_counts_toward_its_questions_algorithm() -> None:
     interaction = f"itest-questions-{uuid4().hex[:8]}"
     question_id = f"mcq-itest-{uuid4().hex[:10]}"
     try:
@@ -167,9 +174,11 @@ def test_an_mcq_answer_keeps_only_its_own_tags_as_context() -> None:
         with TestClient(create_app()) as client:
             _post(client, {
                 "cardId": question_id, "modality": "mcq", "multipleChoiceProblemId": question_id, "selectedChoiceId": "A",
-                "categoryTags": ["skill-map", "skill-map-mcq", "sliding-window", "mode-multiple-choice", "flow-random"],
+                # The tags name another algorithm; the stored question's wins.
+                "categoryTags": ["skill-map", "heap-priority-queue", "mode-multiple-choice"],
                 "interactionId": interaction,
             })
+            history = client.post("/api/coach/history", json={"cardId": question_id, "limit": 5}).json()
         rows = asyncio.run(_read(interaction))["rows"]
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
@@ -178,4 +187,5 @@ def test_an_mcq_answer_keeps_only_its_own_tags_as_context() -> None:
 
     (row,) = rows
     assert row["mcq_question_id"] == question_id and row["card_id"] is None
-    assert list(row["context_tags"]) == ["mode-multiple-choice", "flow-random"]
+    (entry,) = history["entries"]
+    assert entry["algorithmSlug"] == "sliding-window" and "categoryTags" not in entry

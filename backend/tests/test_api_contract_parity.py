@@ -102,7 +102,7 @@ def test_coach_history_endpoint_contract(monkeypatch) -> None:
             "/api/coach/history",
             json={
                 "cardId": "",
-                "skillTags": [],
+                "algorithms": [],
                 "limit": 6,
             },
         )

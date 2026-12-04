@@ -764,6 +764,8 @@ export interface components {
         };
         /** CoachPracticeHistoryEntry */
         CoachPracticeHistoryEntry: {
+            /** Algorithmslug */
+            algorithmSlug?: string | null;
             /** Attemptid */
             attemptId: number;
             /**
@@ -776,11 +778,6 @@ export interface components {
              * @default
              */
             cardTitle?: string;
-            /**
-             * Categorytags
-             * @default []
-             */
-            categoryTags?: string[];
             /**
              * Correctanswer
              * @default
@@ -838,6 +835,11 @@ export interface components {
         /** CoachPracticeHistoryRequest */
         CoachPracticeHistoryRequest: {
             /**
+             * Algorithms
+             * @default []
+             */
+            algorithms?: string[];
+            /**
              * Cardid
              * @default
              */
@@ -847,11 +849,6 @@ export interface components {
              * @default 6
              */
             limit?: number;
-            /**
-             * Skilltags
-             * @default []
-             */
-            skillTags?: string[];
         };
         /** CoachPracticeHistoryResponse */
         CoachPracticeHistoryResponse: {

@@ -96,7 +96,7 @@ async def test_generated_questions_are_stored_and_mapped(monkeypatch) -> None:
         assert "user_id" not in kwargs and kwargs["created_at"].tzinfo is not None
         assert kwargs["algorithm_slugs"] == [None, None, None]
         assert kwargs["generation_traces"] == [[{"attempt": 1}], [], []]
-        return [{"id": "q1", "choices": [], "correctChoiceId": "A", "tags": []}, None, {"id": "q2", "choices": [], "correctChoiceId": "B", "tags": ["skill-map", "heap"]}]
+        return [{"id": "q1", "choices": [], "correctChoiceId": "A"}, None, {"id": "q2", "choices": [], "correctChoiceId": "B"}]
 
     async def generate(body, *, persist_generated_questions):
         return {"stored": await persist_generated_questions([{}, {}, {}], [[{"attempt": 1}], [], []])}
@@ -104,11 +104,10 @@ async def test_generated_questions_are_stored_and_mapped(monkeypatch) -> None:
     monkeypatch.setattr(orchestration, "insert_generated_multiple_choice_question_rows", insert)
     monkeypatch.setattr(orchestration.drill_generation_service, "coach_multiple_choice_drills", generate)
     result = await orchestration.coach_multiple_choice_drills(MultipleChoiceDrillsRequest())
-    # A stored question's tags replace the generated card's, so its answers are filed under them first.
     assert result["stored"] == [
         {"id": "q1", "choices": [], "correctChoiceId": "A"},
         None,
-        {"id": "q2", "choices": [], "correctChoiceId": "B", "tags": ["skill-map", "heap"]},
+        {"id": "q2", "choices": [], "correctChoiceId": "B"},
     ]
 
 

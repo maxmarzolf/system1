@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from app.repositories.base import acquire_connection
 
-MULTIPLE_CHOICE_PROBLEM_COLUMNS = "id, question_text, explanation, choices, correct_choice_id, algorithm_slug, tags"
+MULTIPLE_CHOICE_PROBLEM_COLUMNS = "id, question_text, explanation, choices, correct_choice_id, algorithm_slug"
 
 
 class StoredChoice(TypedDict):
@@ -20,8 +20,6 @@ class StoredMultipleChoiceProblem(TypedDict):
     choices: list[StoredChoice]
     correctChoiceId: str
     algorithmSlug: str | None
-    # The question's own tags (the card's tags it was generated with; the screen files answers under them first).
-    tags: list[str]
 
 
 def stored_choices(value: Any) -> list[StoredChoice]:
@@ -45,7 +43,6 @@ def stored_multiple_choice_problem(row: dict[str, Any]) -> StoredMultipleChoiceP
         "choices": stored_choices(row.get("choices")),
         "correctChoiceId": str(row.get("correct_choice_id") or "").strip(),
         "algorithmSlug": row.get("algorithm_slug"),
-        "tags": [str(tag) for tag in row.get("tags") or []],
     }
 
 

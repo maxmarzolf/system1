@@ -8,7 +8,6 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.contracts.coerce import coerce_json_object
-from app.core import taxonomy
 from app.core.static_playlists import static_playlist_activity_rows
 from app.repositories.multiple_choice_repository import stored_choices
 from app.repositories.attempts_repository import fetch_algorithm_rows, fetch_competency_overall, fetch_competency_signals, fetch_competency_terrain, fetch_history_day_rows
@@ -70,10 +69,9 @@ async def get_history_submissions(
     algorithm_names.update({str(item["slug"]): str(item["algorithm"]) for item in static_playlist_activity_rows()})
     submissions: list[dict[str, Any]] = []
     for row in rows:
-        tags = [str(tag) for tag in (row["category_tags"] or [])]
-        # Each answer counts toward one algorithm, its first tagged one (as in the grid and Competency).
-        primary = taxonomy.primary_algorithm_slug(tags, set(algorithm_names))
-        if primary is None:
+        # Each answer counts toward its question's algorithm (as in the grid and Competency).
+        primary = row.get("algorithm_slug")
+        if primary not in algorithm_names:
             continue  # The grid does not count it either.
         if selected and primary not in selected:
             continue
@@ -110,15 +108,6 @@ STEADY_WITHIN_POINTS = 2.0
 SIGNALS_PER_SIDE = 3
 
 
-def _algorithm_tags(known: dict[str, str]) -> dict[str, str]:
-    """Each tag that names a known algorithm (its own slug, or an alias of it) → that slug."""
-    tags = {slug: slug for slug in known}
-    for alias, slug in {**taxonomy.CATALOG_SLUG_ALIASES, **taxonomy.ALGORITHM_TAG_ALIASES}.items():
-        if slug in known:
-            tags[alias] = slug
-    return tags
-
-
 async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, Any]:
     """Competency per algorithm per day for the Journey terrain.
 
@@ -131,10 +120,8 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
     playlists = {str(item["slug"]): str(item["algorithm"]) for item in static_playlist_activity_rows()}
     known.update(playlists)
     grading = await app_settings_service.grading()
-    tag_slugs = _algorithm_tags(known)
     rows = await fetch_competency_terrain(
         timezone_name=str(tz),
-        tag_slugs=tag_slugs,
         decay_per_day=grading.competencyDecayPerDay,
         today=datetime.now(tz).date(),
         strong_at=STRONG_COMPETENCY,
@@ -142,13 +129,12 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
     )
     overall = await fetch_competency_overall(
         timezone_name=str(tz),
-        tag_slugs=tag_slugs,
         decay_per_day=grading.competencyDecayPerDay,
         today=datetime.now(tz).date(),
         steady_within=STEADY_WITHIN_POINTS,
     )
     signals: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for signal in await fetch_competency_signals(timezone_name=str(tz), tag_slugs=tag_slugs, per_side=SIGNALS_PER_SIDE):
+    for signal in await fetch_competency_signals(timezone_name=str(tz), per_side=SIGNALS_PER_SIDE):
         signals.setdefault((signal["algorithm"], signal["side"]), []).append(
             {"key": signal["key"], "label": signal["label"], "average": signal["average"], "answers": signal["answers"]}
         )

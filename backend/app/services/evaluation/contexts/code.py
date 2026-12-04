@@ -10,8 +10,9 @@
   (``exerciseId``) is the source of truth, falling back to the browser's copy (flagged, and stored
   as a new exercise row) for items generated before items were stored.
 
-Recall and ghost answers record the question exactly as asked (the card shown and the text graded
-against), stored as a ``recall_question`` / ``ghost_question`` row when the answer is saved.
+Recall and ghost answers record the question exactly as asked (the card shown, the text graded
+against, and the algorithm it practises: the stored problem's, else the tags'), stored as a
+``recall_question`` / ``ghost_question`` row when the answer is saved.
 
 Every code context checks the hard overrides (empty, not valid Python, no return when the
 reference returns) and offers a deterministic verdict: exact structural match (ghost: typed
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.contracts.question_rows import code_question
+from app.contracts.question_rows import code_question, target_kind
 from app.contracts.submission import ExerciseCopy, SubmissionRecord
 from app.core import code_checks
 from app.models import AttemptCreate
@@ -49,15 +50,17 @@ def _algorithm(stored: str | None, body: AttemptCreate) -> str:
     return stored or signal_registry_service.algorithm_for_tags(body.categoryTags)
 
 
-def _question(body: AttemptCreate, target: str, problem: dict[str, Any] | None):
-    """The recall or ghost question as asked: the card shown, and the text it is graded against."""
+def _question(body: AttemptCreate, target: str, problem: dict[str, Any] | None, algorithm: str):
+    """The recall or ghost question as asked: the card shown, the text it is graded against, and
+    the algorithm it practises."""
     return code_question(
         target=target,
-        category_tags=body.categoryTags,
         card=body.generatedCard,
         prompt=body.question or "",
         title=body.cardTitle or "",
         problem_slug=problem["slug"] if problem else None,
+        algorithm_slug=algorithm,
+        target_kind=target_kind(body.categoryTags),
     )
 
 
@@ -83,16 +86,17 @@ class TotalRecallContextBuilder:
         if not reference:
             raise SubmissionContextError("recall_no_reference", "No stored problem or reference answer for this card.")
         overrides = code_checks.hard_failures(reference, submitted)
+        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None, body),
+            algorithm_slug=algorithm,
             state={
                 "prompt": body.question or (problem or {}).get("description") or "",
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem)),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem, algorithm)),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
             flags=flags,
@@ -109,12 +113,13 @@ class GhostRepContextBuilder:
         if not target.strip():
             raise SubmissionContextError("ghost_no_target", "A ghost rep needs the target it was typed against.")
         problem = await unified_catalog_repository.fetch_problem_for_cards([body.generatedCardId, body.cardId])
+        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None, body),
+            algorithm_slug=algorithm,
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem)),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem, algorithm)),
             deterministic_correct=code_checks.typed_exactly(target, submitted),
         )
 

@@ -5,13 +5,13 @@ from app.domain.coach_context import summarize_attempt_history, summarize_skill_
 from app.models import CoachPracticeHistoryRequest, CoachPracticeHistoryResponse, SkillMapDrillsRequest
 from app.repositories.coach_repository import fetch_practice_history_entries
 from app.services.contracts import HistoryEntry, HistorySummary, SkillMapProgressSummary
-from app.core.taxonomy import slugify
+from app.core.taxonomy import algorithm_slug
 
 
 async def coach_practice_history(body: CoachPracticeHistoryRequest) -> CoachPracticeHistoryResponse:
     history = await fetch_practice_history_entries(
         card_id=body.cardId,
-        skill_tags=body.skillTags,
+        algorithms=body.algorithms,
         limit=body.limit,
     )
     return CoachPracticeHistoryResponse(
@@ -21,10 +21,10 @@ async def coach_practice_history(body: CoachPracticeHistoryRequest) -> CoachPrac
 
 
 async def load_skill_map_generation_summary(body: SkillMapDrillsRequest) -> SkillMapProgressSummary:
-    pattern_tags = [slugify(node.algorithm) for node in body.skillMap[: body.count] if slugify(node.algorithm)]
+    algorithms = [algorithm_slug(node.algorithm) for node in body.skillMap[: body.count] if algorithm_slug(node.algorithm)]
     history = await fetch_practice_history_entries(
         card_id="",
-        skill_tags=pattern_tags,
+        algorithms=algorithms,
         limit=max(20, body.count * 6),
     )
     return summarize_skill_map_progress(body.skillMap[: body.count], history)

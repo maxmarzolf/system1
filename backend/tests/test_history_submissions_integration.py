@@ -30,9 +30,10 @@ async def _insert_submission(problem_id: str) -> int:
     try:
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, generation_trace, tags)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, generation_trace, algorithm_slug)
             VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb,
-                    ARRAY['skill-map'])
+                    'sliding-window'),
+                   ($1 || '-heap', 'Which heap?', '[]'::jsonb, 'A', $1 || '-heap', '[]'::jsonb, 'heap')
             """,
             problem_id,
             json.dumps(GENERATION_TRACE),
@@ -40,8 +41,8 @@ async def _insert_submission(problem_id: str) -> int:
         async with conn.transaction():
             submission_id = await conn.fetchval(
                 """
-                INSERT INTO submission (mcq_question_id, answer, context_tags, successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'A. While invalid', ARRAY['sliding-window'], TRUE, 4200, 'mcq', $2)
+                INSERT INTO submission (mcq_question_id, answer, successful, elapsed_ms, modality, created_at)
+                VALUES ($1, 'A. While invalid', TRUE, 4200, 'mcq', $2)
                 RETURNING id
                 """,
                 problem_id,
@@ -54,20 +55,19 @@ async def _insert_submission(problem_id: str) -> int:
 
 
 async def _insert_recent(problem_id: str) -> tuple[int, int]:
-    """Two answers from an hour ago under the same marker: one sliding window, and one tagged heap
-    first and sliding window second (it counts toward heap only)."""
+    """Two answers from an hour ago: one to the sliding window question, one to the heap question
+    (each counts toward its question's algorithm only)."""
     conn = await asyncpg.connect(settings.database_url)
     try:
         ids = []
-        # The question carries "skill-map"; the rest are each answer's own tags.
-        for tags in (["sliding-window"], ["heap", "sliding-window"]):
+        for question_id in (problem_id, f"{problem_id}-heap"):
             ids.append(await conn.fetchval(
                 """
-                INSERT INTO submission (mcq_question_id, answer, context_tags, successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'x', $2, FALSE, 1, 'mcq', $3)
+                INSERT INTO submission (mcq_question_id, answer, successful, elapsed_ms, modality, created_at)
+                VALUES ($1, 'x', FALSE, 1, 'mcq', $2)
                 RETURNING id
                 """,
-                problem_id, tags, datetime.now(timezone.utc) - timedelta(hours=1),
+                question_id, datetime.now(timezone.utc) - timedelta(hours=1),
             ))
         return ids[0], ids[1]
     finally:
@@ -77,8 +77,9 @@ async def _insert_recent(problem_id: str) -> tuple[int, int]:
 async def _cleanup(problem_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE mcq_question_id = $1", problem_id)
-        await conn.execute("DELETE FROM mcq_question WHERE id = $1", problem_id)
+        questions = [problem_id, f"{problem_id}-heap"]
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = ANY($1::text[])", questions)
+        await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", questions)
     finally:
         await conn.close()
 

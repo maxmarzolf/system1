@@ -26,6 +26,8 @@ erDiagram
     ladder_question |o--o{ submission : "ladder_question_id"
     problem |o--o{ recall_question : "problem_slug"
     problem |o--o{ ghost_question : "problem_slug"
+    algorithm |o--o{ recall_question : "algorithm_slug"
+    algorithm |o--o{ ghost_question : "algorithm_slug"
 
     algorithm |o--o{ mcq_question : "algorithm_slug"
     algorithm |o..o{ signal_definition : "scope (or 'general')"
@@ -74,7 +76,6 @@ erDiagram
         varchar correct_choice_id
         varchar algorithm_slug FK "nullable"
         varchar fingerprint UK
-        text_arr tags "the question's own tags"
         jsonb legacy_card "card older clients sent, nullable"
         timestamptz created_at
         jsonb generation_trace "LLM exchanges that made it"
@@ -82,11 +83,11 @@ erDiagram
     recall_question {
         bigserial id PK
         varchar problem_slug FK "source problem, nullable"
+        varchar algorithm_slug FK "what it practises, nullable"
         text title
         text prompt
         text target "exact text graded against"
         varchar target_kind "full | algorithm | pseudo | …, nullable"
-        text_arr tags "the question's own tags"
         jsonb card "card as shown, nullable"
         char content_hash UK "sha256 of all of the above"
         timestamptz created_at
@@ -130,7 +131,6 @@ erDiagram
         bool live_coach_used
         jsonb flow_context "flow bookkeeping (anchorCardId…), nullable"
         jsonb modality_context "modality facts (kind, line counts…)"
-        text_arr context_tags "tags about how it was answered"
         timestamptz created_at
     }
     signal_definition {
@@ -235,13 +235,13 @@ erDiagram
 
 ## Questions
 
-Every answer points at the question it answered, in one table per question type. A question row is never edited, so every answer is graded, and shown in history, against exactly what was asked.
+Every answer points at the question it answered, in one table per question type. A question row is never edited, so every answer is graded, and shown in history, against exactly what was asked. Every question table has `algorithm_slug`: the algorithm the question practises, which is the algorithm its answers count toward everywhere (the Journey grid, Submission Detail, Competency and the coach). Tags are never stored.
 
 | Table | Holds | Written by |
 |---|---|---|
-| `mcq_question` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), the algorithm it was generated for (`algorithm_slug`, when known) and its own `tags`. `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. `legacy_card` keeps the card older clients sent with an answer (before 0020). MCQ grading scopes signals by `algorithm_slug`, falling back to the submission's tags. | Generated during practice |
-| `recall_question`, `ghost_question` | A total-recall or ghost-rep question exactly as asked: a *variant* of a `problem` (a template target, the code with a blank filled, a subset of lines), so it is not the problem itself. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, `tags` the card's own tags. `content_hash` (sha256 of all of it) makes the same question asked twice one row. | `POST /api/attempts`, just before the submission |
-| `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. Exercises have no tags of their own. | Generated during practice |
+| `mcq_question` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. `legacy_card` keeps the card older clients sent with an answer (before 0020). MCQ grading scopes signals by `algorithm_slug`, falling back to the tags sent with the answer. | Generated during practice |
+| `recall_question`, `ghost_question` | A total-recall or ghost-rep question exactly as asked: a *variant* of a `problem` (a template target, the code with a blank filled, a subset of lines), so it is not the problem itself. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, `algorithm_slug` the source problem's algorithm (or, without a problem, the one the answer's tags name). `content_hash` (sha256 of all of it) makes the same question asked twice one row. | `POST /api/attempts`, just before the submission |
+| `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. | Generated during practice |
 
 ## Practice records
 
@@ -250,8 +250,8 @@ Every answer points at the question it answered, in one table per question type.
 - `modality` picks the context builder and signal spec the grading pipeline uses (see [grading.md](grading.md)).
 - It holds only facts about the answer, plus **one foreign key to the question it answered**: `mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`. `submission_one_question_check` requires exactly one, and `submission_question_modality_check` requires it to match `modality`. Every question FK is `ON DELETE RESTRICT`.
 - `card_id` is the deck card being practised (any modality; the coach looks practice up by it).
-- `context_tags` are the tags the practice screen added about *how* the answer was given (`mode-*`, `flow-*`, `source-*`, `template-*`, `target-*`, …). The full list a reader sees as `categoryTags` is the question's tags followed by these; `contracts/question_rows.py` splits them on write, and the split round-trips exactly.
-- Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the old columns by name (`correct_answer`, `generated_card`, `category_tags`, `problem_slug`, `card_title`, `card_key`…), so read models and API shapes did not change.
+- The answer's `categoryTags` are used while grading (to pick algorithm-scoped signals when the question has no algorithm, and the template a recall card asked for) and are not stored.
+- Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the question facts by their old names (`correct_answer`, `generated_card`, `problem_slug`, `card_title`, `card_key`…) plus `algorithm_slug`, the algorithm the answer counts toward.
 - `elapsed_ms`, `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) and `modality_context` (modality facts: line counts, the chosen option…) describe how the answer was given.
 - **`submission_evaluation`** (one row per graded submission) holds the evaluation's facts as columns: verdict, overall score (other score axes in `scores`), who decided correctness and with what label and confidence, answer-key agreement, flags, engine and model, and the spec reference. Feedback, the Jev and LLM traces and the spec snapshot are JSONB documents, read whole. `extra` keeps anything the columns can't express, verbatim, so nothing an old evaluation stored is lost.
 - **`submission_signal`** (one row per signal per graded submission) points at its `signal_definition` and records the `definition_version`, `role` and `weight` it was graded with; its `status` (scored, not applicable or unavailable); its 0–100 `score`; the raw answer in one typed column (`value_text`, `value_number` or `value_boolean`, named by `value_kind`; a check allows at most one); `confidence`, `note` and `evidence`; and who produced it (`source`: `jev`, `deterministic`, `llm-grader` for the retired LLM grader, or `answer-key`) and `model`. The correctness result is a row too (its definition is the modality's `correctness` row). `grade`, `rubric_placement`, `in_results`, `position` and `extra` let the evaluation JSON be rebuilt exactly.
@@ -339,3 +339,4 @@ Question tables:
 
 - **`0020`** renames `multiple_choice_problem` to `mcq_question` (adding `tags` and `legacy_card`), splits `generated_exercise` into `microdrill_question` and `ladder_question`, creates `recall_question` and `ghost_question`, and adds `submission.card_id`, `context_tags` and the five question FKs. It backfills every submission with the app's own `code_question` / `code_question_id`, splitting its tags, then adds the one-question and modality checks.
 - **`0021`** rebuilds every submission's old question columns from its question row and `context_tags`, stops the upgrade on any difference, then drops `submission.correct_answer`, `generated_card`, `generated_card_id`, `category_tags`, `problem_slug`, `multiple_choice_problem_id`, `exercise_id` and the never-set `submission_id`, and drops `generated_exercise`.
+- **`0022`** gives `recall_question` and `ghost_question` an `algorithm_slug` (the source problem's), gives questions still without one the algorithm their first answer's tags named (the rule readers used until then), rehashes recall and ghost questions without tags and merges those that differed only by tags, then drops `recall_question.tags`, `ghost_question.tags`, `mcq_question.tags` and `submission.context_tags`. Answers now count toward their question's algorithm.

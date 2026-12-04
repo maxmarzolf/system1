@@ -31,7 +31,7 @@ def _build_ghost_rep_activity(
     tz: tzinfo = timezone.utc,
 ) -> SkillMapGhostRepActivity:
     """Daily work per algorithm for the last ``window_days`` calendar days in ``tz``, or since the first
-    attempt when None. Each answer counts once, toward its first tagged algorithm (as in Competency)."""
+    attempt when None. Each answer counts once, toward its question's algorithm (as in Competency)."""
     today = datetime.now(tz).date()
     if window_days is None:
         attempt_dates = [
@@ -51,7 +51,6 @@ def _build_ghost_rep_activity(
         created_at = coerce_utc_datetime(row["created_at"])
         if created_at is None:
             continue
-        category_tags = [str(tag) for tag in (row["category_tags"] or [])]
         modality = submission_modality(row)
         is_mcq = modality == "mcq"
         is_ghost_rep = modality == "ghost-rep"
@@ -59,8 +58,8 @@ def _build_ghost_rep_activity(
         is_microdrill = modality == "microdrill"
         if not is_ghost_rep and not is_mcq and not is_total_recall and not is_microdrill:
             continue
-        primary = taxonomy.primary_algorithm_slug(category_tags, known_algorithm_slugs)
-        if primary is None:
+        primary = row.get("algorithm_slug")
+        if primary not in known_algorithm_slugs:
             continue
         work_type = (
             "multiple-choice"

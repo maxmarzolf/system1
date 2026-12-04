@@ -43,7 +43,6 @@ async def create_attempt(
     row = await insert_submission_attempt_row(
         session_id=body.resolved_session_id(),
         card_id=body.generatedCardId,
-        category_tags=body.categoryTags,
         record=record,
         successful=successful,
         elapsed_ms=body.elapsedMs,

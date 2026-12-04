@@ -1,43 +1,14 @@
-"""How a submission's tags split between its question and itself, and how questions are identified."""
+"""How questions are identified, and what each modality's submission must carry."""
 
 from __future__ import annotations
 
 import pytest
 
-from app.contracts.question_rows import (
-    CodeQuestion,
-    card_tags,
-    code_question,
-    context_tags,
-    question_tags,
-    target_kind,
-)
+from app.contracts.question_rows import CodeQuestion, code_question, target_kind
 from app.contracts.submission import SubmissionRecord
 from app.repositories import question_repository
 
 CARD = {"id": "core-algorithm-x", "title": "X", "prompt": "Recall X.", "tags": ["skill-map", "core-algorithm", "heap"]}
-
-
-def test_the_cards_tags_are_the_questions_when_filed_first() -> None:
-    filed = [*CARD["tags"], "template-algorithm", "target-algorithm"]
-    own = question_tags(filed, card_tags(CARD))
-    assert own == CARD["tags"]
-    assert context_tags(filed, own) == ["template-algorithm", "target-algorithm"]
-    assert own + context_tags(filed, own) == filed
-
-
-def test_otherwise_the_question_takes_the_tags_before_the_first_context_tag() -> None:
-    filed = ["skill-map", "graphs", "bfs", "template-full", "mode-flow"]
-    own = question_tags(filed, ["skill-map", "dfs-bfs"])
-    assert own == ["skill-map", "graphs", "bfs"]
-    assert own + context_tags(filed, own) == filed
-    assert question_tags(["skill-map"], []) == ["skill-map"]
-    assert question_tags(["mode-flow"], []) == []
-
-
-def test_context_tags_remove_each_question_tag_once_when_they_are_not_first() -> None:
-    assert context_tags(["mode-flow", "heap", "skill-map", "heap"], ["skill-map", "heap"]) == ["mode-flow", "heap"]
-    assert context_tags(["a", "b"], []) == ["a", "b"]
 
 
 def test_target_kind_comes_from_the_template_tag() -> None:
@@ -46,30 +17,29 @@ def test_target_kind_comes_from_the_template_tag() -> None:
     assert target_kind([]) is None
 
 
-def test_card_tags_ignore_cards_without_a_tag_list() -> None:
-    assert card_tags(None) == [] and card_tags({"tags": "heap"}) == [] and card_tags({"tags": ["a", 1]}) == ["a", "1"]
-
-
 def test_a_code_question_is_what_the_screen_showed() -> None:
     question = code_question(
-        target="def x(): ...", category_tags=[*CARD["tags"], "template-full"], card=CARD, prompt="", title="ignored",
-        problem_slug="x",
+        target="def x(): ...", card=CARD, prompt="", title="ignored", problem_slug="x", algorithm_slug="heap",
+        target_kind="full",
     )
-    assert (question.title, question.prompt, question.tags, question.target_kind) == ("X", "Recall X.", tuple(CARD["tags"]), "full")
+    assert (question.title, question.prompt, question.algorithm_slug, question.target_kind) == ("X", "Recall X.", "heap", "full")
     assert question.card == CARD and question.card is not CARD  # a copy
 
-    without_card = code_question(target="t", category_tags=["skill-map"], card=None, prompt="Asked.", title="Typed")
-    assert (without_card.title, without_card.prompt, without_card.card, without_card.tags) == ("Typed", "Asked.", None, ("skill-map",))
+    without_card = code_question(target="t", card=None, prompt="Asked.", title="Typed", algorithm_slug="")
+    assert (without_card.title, without_card.prompt, without_card.card, without_card.algorithm_slug) == ("Typed", "Asked.", None, None)
 
 
 def test_the_content_hash_names_a_question_by_everything_shown() -> None:
-    question = CodeQuestion(target="t", problem_slug="x", title="X", prompt="p", tags=("a",), target_kind="full", card=CARD)
-    same = CodeQuestion(target="t", problem_slug="x", title="X", prompt="p", tags=("a",), target_kind="full", card=dict(CARD))
-    assert question.content_hash() == same.content_hash() and len(question.content_hash()) == 64
-    assert question.content_hash() != CodeQuestion(target="t2", problem_slug="x", title="X", prompt="p", tags=("a",),
-                                                   target_kind="full", card=CARD).content_hash()
-    assert question.content_hash() != CodeQuestion(target="t", problem_slug="x", title="X", prompt="p", tags=("a",),
-                                                   target_kind="full", card={**CARD, "hint": "h"}).content_hash()
+    def make(**changes):
+        fields = {"target": "t", "problem_slug": "x", "algorithm_slug": "heap", "title": "X", "prompt": "p",
+                  "target_kind": "full", "card": CARD, **changes}
+        return CodeQuestion(**fields)
+
+    question = make()
+    assert question.content_hash() == make(card=dict(CARD)).content_hash() and len(question.content_hash()) == 64
+    assert question.content_hash() != make(target="t2").content_hash()
+    assert question.content_hash() != make(card={**CARD, "hint": "h"}).content_hash()
+    assert question.content_hash() != make(algorithm_slug="graphs").content_hash()
 
 
 # ── question_repository.link_question: what each modality must carry ──
@@ -88,8 +58,6 @@ class _NoConnection:
 ])
 async def test_a_submission_without_its_question_is_refused(modality: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        await question_repository.link_question(
-            _NoConnection(), modality=modality, category_tags=[], record=SubmissionRecord(user_answer="a"),
-        )
+        await question_repository.link_question(_NoConnection(), modality=modality, record=SubmissionRecord(user_answer="a"))
     with pytest.raises(ValueError):
         await question_repository.code_question_id(_NoConnection(), "mcq", CodeQuestion(target="t"))

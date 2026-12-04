@@ -89,8 +89,7 @@ async def _persist_generated_questions(
         generation_traces=generation_traces,
     )
     return [
-        # The card carries the stored question's tags, so its answers are filed under them first.
-        {"id": row["id"], "choices": row["choices"], "correctChoiceId": row["correctChoiceId"], **({"tags": row["tags"]} if row.get("tags") else {})}
+        {"id": row["id"], "choices": row["choices"], "correctChoiceId": row["correctChoiceId"]}
         if row
         else None
         for row in stored

@@ -168,7 +168,7 @@ class SkillMapDrillsResponse(BaseModel):
 
 class CoachPracticeHistoryRequest(BaseModel):
     cardId: str = ""
-    skillTags: list[str] = []
+    algorithms: list[str] = []
     limit: int = Field(default=6, ge=1, le=20)
 
 
@@ -185,7 +185,7 @@ class CoachPracticeHistoryEntry(BaseModel):
     signals: SubmissionSignals = Field(default_factory=SubmissionSignals)
     modality: str = SubmissionModality.total_recall.value
     liveCoachUsed: bool = False
-    categoryTags: list[str] = []
+    algorithmSlug: str | None = None
     generatedCard: dict[str, Any] = {}
     createdAt: str = ""
 

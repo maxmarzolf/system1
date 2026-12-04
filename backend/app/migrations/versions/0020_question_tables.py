@@ -17,8 +17,8 @@ columns once every value is accounted for):
   the practice screen added about how the answer was given) and one FK column per question
   table. Exactly one is set, and it matches the modality.
 
-Recall and ghost questions are built with ``app.contracts.question_rows.code_question`` and
-stored with ``question_repository.code_question_id``, the same code the app writes with.
+Recall and ghost questions are built and stored by a frozen copy of the code the app wrote
+with at this revision (0022 later drops the tag columns and rehashes the rows).
 
 Revision ID: 0020
 Revises: 0019
@@ -26,19 +26,96 @@ Revises: 0019
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from alembic import op
 from sqlalchemy.util import await_only
 
-from app.contracts.question_rows import CODE_MODALITIES, QUESTION_COLUMNS, card_tags, code_question, context_tags, question_tags
 from app.migrations.runner import execute_script
-from app.repositories.question_repository import code_question_id
 
 revision = "0020"
 down_revision = "0019"
 branch_labels = None
 depends_on = None
+
+
+# ── Frozen copies of the app's question code as of this revision ──
+
+CODE_MODALITIES = frozenset({"total-recall", "ghost-rep"})
+QUESTION_COLUMNS = {
+    "mcq": "mcq_question_id",
+    "total-recall": "recall_question_id",
+    "ghost-rep": "ghost_question_id",
+    "microdrill": "microdrill_question_id",
+    "ladder": "ladder_question_id",
+}
+_QUESTION_TABLES = {"total-recall": "recall_question", "ghost-rep": "ghost_question"}
+CONTEXT_TAG = re.compile(r"^(source|flow|mode|template|target|inline|difficulty)-")
+
+
+def card_tags(card: Any) -> list[str]:
+    tags = card.get("tags") if isinstance(card, Mapping) else None
+    return [str(tag) for tag in tags] if isinstance(tags, (list, tuple)) else []
+
+
+def question_tags(category_tags: Sequence[str], tags_of_card: Sequence[str]) -> list[str]:
+    tags, own = list(category_tags), list(tags_of_card)
+    if own and tags[: len(own)] == own:
+        return own
+    first_context = next((index for index, tag in enumerate(tags) if CONTEXT_TAG.match(tag)), len(tags))
+    return tags[:first_context]
+
+
+def context_tags(category_tags: Sequence[str], tags_of_question: Sequence[str]) -> list[str]:
+    tags, own = list(category_tags), list(tags_of_question)
+    if tags[: len(own)] == own:
+        return tags[len(own):]
+    remaining, context = list(own), []
+    for tag in tags:
+        if tag in remaining:
+            remaining.remove(tag)
+        else:
+            context.append(tag)
+    return context
+
+
+def _target_kind(category_tags: Sequence[str]) -> str | None:
+    for tag in category_tags:
+        if tag.startswith("template-") and len(tag) > len("template-"):
+            return tag[len("template-"):]
+    return None
+
+
+def code_question(*, target: str, category_tags: Sequence[str], card: Any, problem_slug: str | None) -> dict[str, Any]:
+    snapshot = dict(card) if isinstance(card, Mapping) else None
+    return {
+        "problem_slug": problem_slug,
+        "title": str((snapshot or {}).get("title") or ""),
+        "prompt": str((snapshot or {}).get("prompt") or ""),
+        "target": target,
+        "tags": question_tags(category_tags, card_tags(snapshot)),
+        "target_kind": _target_kind(category_tags),
+        "card": snapshot,
+    }
+
+
+async def code_question_id(connection, modality: str, question: dict[str, Any]) -> int:
+    encoded = json.dumps(question, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return int(await connection.fetchval(
+        f"""
+        INSERT INTO {_QUESTION_TABLES[modality]} (problem_slug, title, prompt, target, target_kind, tags, card, content_hash)
+        VALUES ((SELECT slug FROM problem WHERE slug = $1), $2, $3, $4, $5, $6::text[], $7::text::jsonb, $8)
+        ON CONFLICT (content_hash) DO UPDATE SET content_hash = EXCLUDED.content_hash
+        RETURNING id
+        """,
+        question["problem_slug"], question["title"], question["prompt"], question["target"], question["target_kind"],
+        question["tags"], json.dumps(question["card"]) if question["card"] is not None else None,
+        hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+    ))
 
 _CODE_TABLE = """
 CREATE TABLE IF NOT EXISTS {table} (
@@ -173,7 +250,7 @@ async def _backfill(connection) -> None:
             question_id = await code_question_id(connection, modality, question)
             await connection.execute(
                 f"UPDATE submission SET {QUESTION_COLUMNS[modality]} = $1, context_tags = $2 WHERE id = $3",
-                question_id, context_tags(tags, question.tags), row["id"],
+                question_id, context_tags(tags, question["tags"]), row["id"],
             )
         elif modality == "mcq":
             mcq_id = row["multiple_choice_problem_id"]

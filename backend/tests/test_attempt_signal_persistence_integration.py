@@ -253,7 +253,7 @@ def test_signal_spec_is_stored_per_algorithm_and_read_back_through_history(fake_
             search_response = client.post("/api/attempts", json=_mcq_payload(search_id, "C", "binary-search"))
             history = client.post(
                 "/api/coach/history",
-                json={"cardId": window_id, "questionType": "skill-map-mcq:algorithm:random", "skillTags": ["sliding-window"]},
+                json={"cardId": window_id, "questionType": "skill-map-mcq:algorithm:random", "algorithms": ["sliding-window"]},
             )
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
@@ -280,11 +280,11 @@ async def _core_problem_and_submission(attempt_id: int | None, problem_slug: str
     try:
         if attempt_id is None:
             return await conn.fetchrow(
-                "SELECT slug, code FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+                "SELECT slug, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
             )
         linked = await conn.fetchrow(
             """
-            SELECT q.id, q.problem_slug, q.target, q.tags, s.context_tags, s.card_id, q.card->>'id' AS card_snapshot_id
+            SELECT q.id, q.problem_slug, q.algorithm_slug, q.target, s.card_id, q.card->>'id' AS card_snapshot_id
             FROM submission s JOIN ghost_question q ON q.id = s.ghost_question_id
             WHERE s.id = $1
             """,
@@ -328,8 +328,8 @@ def test_core_algorithm_card_attempt_links_to_its_problem() -> None:
     assert response.json()["evaluation"]["provenance"]["llmUsed"] is False
     linked = asyncio.run(_core_problem_and_submission(int(response.json()["attemptId"])))
     # The submission points at a ghost question built from the problem: graded against the target
-    # it was typed over, filed under the card's tags.
+    # it was typed over, practising the problem's algorithm.
     assert linked["problem_slug"] == problem["slug"]
     assert linked["target"] == problem["code"].rstrip()
     assert linked["card_id"] == card_id
-    assert linked["tags"] == ["skill-map"] and linked["context_tags"] == []
+    assert linked["algorithm_slug"] == problem["algorithm_slug"]

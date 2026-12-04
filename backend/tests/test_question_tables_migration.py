@@ -1,4 +1,5 @@
-"""Migrations 0020/0021: questions get their own tables, without losing a value.
+"""Migrations 0020-0022: questions get their own tables, without losing a value, and then name
+their algorithm instead of keeping tags.
 
 Each test builds a throwaway database at 0019, stores one submission of every question shape the
 app has written (template targets, cards whose tags weren't filed first, answers without a card,
@@ -19,13 +20,49 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import settings
+from app.contracts.question_rows import CodeQuestion
 from app.migrations import runner
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 
 LEGACY_COLUMNS = (
     "correct_answer", "generated_card", "generated_card_id", "category_tags", "problem_slug",
     "multiple_choice_problem_id", "exercise_id",
 )
+
+# The reader join as of 0021 (the app's own reader has moved on with later revisions).
+_READER_AT_0021 = """(
+    SELECT
+        s.*,
+        s.card_id AS generated_card_id,
+        s.mcq_question_id AS multiple_choice_problem_id,
+        COALESCE(s.microdrill_question_id, s.ladder_question_id) AS exercise_id,
+        COALESCE(s.card_id, s.mcq_question_id, s.microdrill_question_id, s.ladder_question_id) AS card_key,
+        COALESCE(sq_recall.problem_slug, sq_ghost.problem_slug) AS problem_slug,
+        COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card) AS generated_card,
+        -- The card's title, or for an exercise the title of the card it was generated for.
+        COALESCE(
+            NULLIF(COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card)->>'title', ''),
+            NULLIF(COALESCE(sq_microdrill.metadata, sq_ladder.metadata)->>'cardTitle', '')
+        ) AS card_title,
+        COALESCE(
+            sq_recall.target,
+            sq_ghost.target,
+            sq_microdrill.reference,
+            sq_ladder.reference,
+            (
+                SELECT sq_mcq.correct_choice_id || '. ' || (choice->>'text')
+                FROM jsonb_array_elements(sq_mcq.choices) AS choice
+                WHERE choice->>'id' = sq_mcq.correct_choice_id
+                LIMIT 1
+            )
+        ) AS correct_answer,
+        COALESCE(sq_recall.tags, sq_ghost.tags, sq_mcq.tags, '{}'::text[]) || s.context_tags AS category_tags
+    FROM submission s
+    LEFT JOIN recall_question sq_recall ON sq_recall.id = s.recall_question_id
+    LEFT JOIN ghost_question sq_ghost ON sq_ghost.id = s.ghost_question_id
+    LEFT JOIN mcq_question sq_mcq ON sq_mcq.id = s.mcq_question_id
+    LEFT JOIN microdrill_question sq_microdrill ON sq_microdrill.id = s.microdrill_question_id
+    LEFT JOIN ladder_question sq_ladder ON sq_ladder.id = s.ladder_question_id
+)"""
 
 WINDOW_CARD = {
     "id": "core-algorithm-fx_window", "title": "Window", "prompt": "Recall the window.",
@@ -58,6 +95,10 @@ SUBMISSIONS = (
     }),
     # A test fixture: no card, no problem, no expected answer.
     ("bare", "total-recall", {"generated_card_id": "fx-card", "category_tags": ["skill-map"]}),
+    # No source problem, but its tags name an algorithm.
+    ("tagged", "total-recall", {
+        "generated_card_id": "fx-tagged", "correct_answer": "def t(): ...", "category_tags": ["skill-map", "fx-algo", "template-full"],
+    }),
     # A ghost rep over a subset of lines.
     ("ghost", "ghost-rep", {
         "generated_card_id": WINDOW_CARD["id"], "generated_card": WINDOW_CARD, "problem_slug": "fx_window",
@@ -70,7 +111,7 @@ SUBMISSIONS = (
     }),
     ("mcq_without_card", "mcq", {
         "multiple_choice_problem_id": "fx-mcq-2", "correct_answer": "B. Sometimes",
-        "category_tags": ["skill-map", "skill-map-mcq", "generic", "mode-multiple-choice"],
+        "category_tags": ["skill-map", "skill-map-mcq", "fx-algo", "mode-multiple-choice"],
     }),
     ("microdrill", "microdrill", {
         "generated_card_id": WINDOW_CARD["id"], "generated_card": WINDOW_CARD, "exercise_id": "microdrill-fx-1",
@@ -173,7 +214,7 @@ async def _migrate_and_read(url: str) -> dict:
     try:
         rebuilt = {
             row["id"]: _legacy(row)
-            for row in await conn.fetch(f"SELECT id, {', '.join(LEGACY_COLUMNS)} FROM {SUBMISSION_WITH_QUESTION} a")
+            for row in await conn.fetch(f"SELECT id, {', '.join(LEGACY_COLUMNS)} FROM {_READER_AT_0021} a")
         }
         columns = {row["column_name"] for row in await conn.fetch(
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'submission'")}
@@ -212,7 +253,7 @@ def test_every_question_moves_to_its_table_and_reads_back_identically() -> None:
     # The same question answered twice is one row; a different target or tags is another.
     template = submissions[ids["template"]]
     assert template["recall_question_id"] == submissions[ids["template_again"]]["recall_question_id"]
-    assert len(result["recall"]) == 3
+    assert len(result["recall"]) == 4
     question = result["recall"][template["recall_question_id"]]
     assert (question["problem_slug"], question["target"], question["target_kind"]) == ("fx_window", "def w():\n    pass", "algorithm")
     assert (question["title"], question["prompt"]) == ("Window", "Recall the window.")
@@ -297,3 +338,77 @@ async def _orphan_mcq_stops_0020(url: str) -> str | None:
 def test_0020_refuses_an_mcq_answer_without_its_question() -> None:
     error = _run(_orphan_mcq_stops_0020)
     assert error is not None and "an MCQ answer with no stored question" in error
+
+
+async def _algorithms_replace_tags(url: str) -> dict:
+    ids, _before = await _seed_at_0019(url)
+    await _upgrade(url, "0021")
+    conn = await asyncpg.connect(url)
+    try:
+        template_question = await conn.fetchval("SELECT recall_question_id FROM submission WHERE id = $1", ids["template"])
+        # The template question again, differing only by its tags: after 0022 the two are one.
+        duplicate = await conn.fetchval(
+            """
+            INSERT INTO recall_question (problem_slug, title, prompt, target, target_kind, tags, card, content_hash)
+            SELECT problem_slug, title, prompt, target, target_kind, ARRAY['other'], card, repeat('d', 64)
+            FROM recall_question WHERE id = $1
+            RETURNING id
+            """,
+            template_question,
+        )
+        ids["duplicate"] = await conn.fetchval(
+            "INSERT INTO submission (answer, modality, recall_question_id) VALUES ('a', 'total-recall', $1) RETURNING id", duplicate,
+        )
+    finally:
+        await conn.close()
+    await _upgrade(url, "0022")
+    conn = await asyncpg.connect(url)
+    try:
+        return {
+            "ids": ids,
+            "template_question": template_question,
+            "duplicate": duplicate,
+            "submissions": {row["id"]: dict(row) for row in await conn.fetch("SELECT * FROM submission")},
+            "recall": {row["id"]: dict(row) for row in await conn.fetch("SELECT * FROM recall_question")},
+            "ghost": [dict(row) for row in await conn.fetch("SELECT * FROM ghost_question")],
+            "mcq": {row["id"]: row["algorithm_slug"] for row in await conn.fetch("SELECT id, algorithm_slug FROM mcq_question")},
+            "tag_columns": [tuple(row) for row in await conn.fetch(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE column_name IN ('tags', 'context_tags') "
+                "AND table_name IN ('submission', 'recall_question', 'ghost_question', 'mcq_question')"
+            )],
+        }
+    finally:
+        await conn.close()
+
+
+@pytest.mark.integration
+def test_0022_gives_every_question_its_algorithm_and_drops_the_tags() -> None:
+    result = _run(_algorithms_replace_tags)
+    ids, submissions, recall = result["ids"], result["submissions"], result["recall"]
+    assert result["tag_columns"] == []
+
+    def question_of(name: str) -> dict:
+        return recall[submissions[ids[name]]["recall_question_id"]]
+
+    # From the source problem; else from the first answer's tags; else none.
+    assert question_of("template")["algorithm_slug"] == "fx-algo"
+    (ghost,) = result["ghost"]
+    assert ghost["algorithm_slug"] == "fx-algo"
+    assert question_of("tagged")["algorithm_slug"] == "fx-algo"
+    assert question_of("bare")["algorithm_slug"] is None
+    # MCQ: fx-mcq-2's answer was filed under fx-algo; fx-mcq-1's tags name no known algorithm.
+    assert result["mcq"] == {"fx-mcq-1": None, "fx-mcq-2": "fx-algo"}
+
+    # Questions that differed only by tags are one row, and their answers point at it.
+    assert result["duplicate"] not in recall
+    assert submissions[ids["duplicate"]]["recall_question_id"] == result["template_question"]
+
+    # The stored hash is the one the app computes, so the app finds these rows again.
+    template = question_of("template")
+    app_question = CodeQuestion(
+        target=template["target"], problem_slug=template["problem_slug"], algorithm_slug=template["algorithm_slug"],
+        title=template["title"], prompt=template["prompt"], target_kind=template["target_kind"],
+        card=_decoded(template["card"]),
+    )
+    assert template["content_hash"] == app_question.content_hash()

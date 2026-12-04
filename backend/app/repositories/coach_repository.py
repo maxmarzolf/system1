@@ -22,7 +22,7 @@ _PRACTICE_HISTORY_SELECT = f"""
         COALESCE(a.session_id, '') AS "sessionId",
         COALESCE(a.interaction_id, '') AS "interactionId",
         a.card_key AS "cardId",
-        COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS "cardTitle",
+        COALESCE(a.card_title, q.question_text, a.card_key, '') AS "cardTitle",
         COALESCE(q.question_text, NULLIF(a.generated_card->>'prompt', ''), '') AS question,
         a.correct_answer AS "correctAnswer",
         a.answer AS "userAnswer",
@@ -33,7 +33,7 @@ _PRACTICE_HISTORY_SELECT = f"""
         a.modality_context,
         a.modality,
         a.live_coach_used AS "liveCoachUsed",
-        a.category_tags AS "categoryTags",
+        a.algorithm_slug AS "algorithmSlug",
         a.generated_card AS "generatedCard",
         a.created_at
     FROM {SUBMISSION_WITH_QUESTION} a
@@ -43,21 +43,23 @@ _PRACTICE_HISTORY_SELECT = f"""
 
 async def fetch_practice_history_rows(
     card_id: str,
-    skill_tags: list[str],
+    algorithms: list[str],
     limit: int = 20,
 ) -> list[PracticeHistoryRow]:
+    """Recent answers to ``card_id`` (or in a flow anchored on it), or to questions practising one
+    of ``algorithms``, newest first."""
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             f"""
             {_PRACTICE_HISTORY_SELECT}
             WHERE a.card_key = $1
                OR a.flow_context->>'anchorCardId' = $1
-               OR a.category_tags && $2::text[]
+               OR a.algorithm_slug = ANY($2::text[])
             ORDER BY a.created_at DESC, a.id DESC
             LIMIT $3
             """,
             card_id,
-            skill_tags,
+            algorithms,
             limit,
         )
         # ``signals`` (elapsed time, evaluation, flow, modality) is put back together from the new tables.
@@ -117,10 +119,10 @@ def _multiple_choice_question_fingerprint(question: dict[str, Any]) -> str:
 
 async def fetch_practice_history_entries(
     card_id: str,
-    skill_tags: list[str],
+    algorithms: list[str],
     limit: int = 20,
 ) -> list[PracticeHistoryEntry]:
-    rows = await fetch_practice_history_rows(card_id, skill_tags, limit)
+    rows = await fetch_practice_history_rows(card_id, algorithms, limit)
     history: list[PracticeHistoryEntry] = []
     for row in rows:
         stored_signals = _parse_json_field(row["signals"], {})
@@ -143,7 +145,7 @@ async def fetch_practice_history_entries(
             },
             "modality": str(row["modality"] or "total-recall"),
             "liveCoachUsed": bool(row["liveCoachUsed"]),
-            "categoryTags": list(row["categoryTags"] or []),
+            "algorithmSlug": row["algorithmSlug"],
             "generatedCard": _parse_json_field(row["generatedCard"], {}),
             "createdAt": row["created_at"].isoformat() if row["created_at"] else "",
         })
@@ -183,11 +185,9 @@ async def insert_generated_multiple_choice_question_rows(
                 f"""
                 INSERT INTO mcq_question
                     (id, question_text, explanation, choices, correct_choice_id, algorithm_slug, fingerprint, created_at,
-                     generation_trace, tags)
-                VALUES ($1, $2, $3, $4::jsonb, $5, (SELECT slug FROM algorithm WHERE slug = $6), $7, $8, $9::jsonb, $10)
-                -- Stored rows never change, except that a row stored before questions had tags takes them.
-                ON CONFLICT (fingerprint) DO UPDATE
-                    SET tags = CASE WHEN cardinality(mcq_question.tags) = 0 THEN EXCLUDED.tags ELSE mcq_question.tags END
+                     generation_trace)
+                VALUES ($1, $2, $3, $4::jsonb, $5, (SELECT slug FROM algorithm WHERE slug = $6), $7, $8, $9::jsonb)
+                ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
                 RETURNING {MULTIPLE_CHOICE_PROBLEM_COLUMNS}
                 """,
                 str(question.get("id") or ""),
@@ -199,7 +199,6 @@ async def insert_generated_multiple_choice_question_rows(
                 fingerprint,
                 created_at,
                 json.dumps(trace, default=str),
-                [str(tag) for tag in question.get("tags") or []],
             )
             stored.append(stored_multiple_choice_problem(dict(row)) if row else None)
     return stored

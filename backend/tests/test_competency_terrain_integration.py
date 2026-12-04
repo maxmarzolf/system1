@@ -1,7 +1,7 @@
 """The Journey competency terrain is one aggregate query; check its maths against real Postgres.
 
-Test submissions carry a tag no real data uses, and only that tag is mapped to an algorithm, so
-the rest of the database never reaches the result.
+Test submissions answer questions of two test-only algorithms, dated January 2026 (before any
+real practice), and the assertions read only those algorithms and days.
 """
 
 from __future__ import annotations
@@ -16,10 +16,11 @@ from app.config import settings
 from app.repositories import attempts_repository
 from app.repositories.submission_signal_repository import definition_refs, insert_evaluation
 
-TAG = "zz-competency-test"
-ALIAS = "zz-competency-alias"
-OTHER = "zz-competency-other"
+ALGO = "zz-algo"
+OTHER = "zz-other"
 INTERACTION = "competency-terrain-test"
+# The MCQ question each answer points at, by the algorithm it practises (None: no algorithm).
+QUESTIONS = {ALGO: f"{INTERACTION}-algo", OTHER: f"{INTERACTION}-other", None: f"{INTERACTION}-none"}
 
 
 def _evaluation(dimensions: dict, modifiers: dict | None = None) -> dict:
@@ -30,40 +31,44 @@ def _entry(status: str, score: float) -> dict:
     return {"status": status, "score": score}
 
 
-# (created_at UTC, tags, evaluation). Keys are MCQ signal definitions; the evaluations are stored
+# (created_at UTC, question's algorithm, evaluation). Keys are MCQ signal definitions; the evaluations are stored
 # relationally, exactly as the app writes them.
 SUBMISSIONS = [
     # Jan 1 (New York): two answers. Scored entries 100, 60, 80 (+ 50 from the second) → 72.5.
     # The not_applicable and unavailable entries don't count; a modifier does; 140 clamps to 100.
-    (datetime(2026, 1, 1, 15, tzinfo=timezone.utc), ["skill-map", TAG],
+    (datetime(2026, 1, 1, 15, tzinfo=timezone.utc), ALGO,
      _evaluation({"correctness": _entry("pass", 100), "nearMiss": _entry("not_applicable", 0),
                   "conceptRecognition": _entry("partial", 60)},
                  {"completionTime": _entry("fail", 80), "distractorMisconception": _entry("unavailable", 0)})),
-    (datetime(2026, 1, 1, 16, tzinfo=timezone.utc), ["skill-map", ALIAS],
+    (datetime(2026, 1, 1, 16, tzinfo=timezone.utc), ALGO,
      _evaluation({"correctness": _entry("fail", 50)})),
     # 03:30 UTC on Jan 5 is 22:30 on Jan 4 in New York: a new practice day at 100 (clamped from 140).
-    (datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), ["skill-map", TAG],
+    (datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), ALGO,
      _evaluation({"correctness": _entry("pass", 140)})),
     # A second algorithm, practised on Jan 5 only (local), at 40.
-    (datetime(2026, 1, 5, 15, tzinfo=timezone.utc), ["skill-map", OTHER],
+    (datetime(2026, 1, 5, 15, tzinfo=timezone.utc), OTHER,
      _evaluation({"correctness": _entry("fail", 40)})),
-    # Not daily work (no skill-map marker): excluded.
-    (datetime(2026, 1, 2, 15, tzinfo=timezone.utc), [TAG], _evaluation({"correctness": _entry("fail", 0)})),
+    # Its question names no algorithm: counted nowhere.
+    (datetime(2026, 1, 2, 15, tzinfo=timezone.utc), None, _evaluation({"correctness": _entry("fail", 0)})),
 ]
 
 
 async def _insert(conn: asyncpg.Connection) -> None:
     definitions = await definition_refs(conn, "mcq")
-    # One stored question without tags of its own, so each answer's tags are all its context tags.
     await conn.execute(
-        """INSERT INTO mcq_question (id, question_text, fingerprint) VALUES ($1, 'q', $1) ON CONFLICT (id) DO NOTHING""",
-        INTERACTION,
+        "INSERT INTO algorithm (slug, name) VALUES ($1, 'ZZ algo'), ($2, 'ZZ other') ON CONFLICT (slug) DO NOTHING", ALGO, OTHER,
     )
-    for created_at, tags, evaluation in SUBMISSIONS:
+    for algorithm, question_id in QUESTIONS.items():
+        await conn.execute(
+            """INSERT INTO mcq_question (id, question_text, fingerprint, algorithm_slug) VALUES ($1, 'q', $1, $2)
+               ON CONFLICT (id) DO NOTHING""",
+            question_id, algorithm,
+        )
+    for created_at, algorithm, evaluation in SUBMISSIONS:
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, mcq_question_id, context_tags, elapsed_ms, created_at, interaction_id, modality)
-               VALUES ('a', $4, $1, 1, $2, $3, 'mcq') RETURNING id""",
-            tags, created_at, INTERACTION, INTERACTION,
+            """INSERT INTO submission (answer, mcq_question_id, elapsed_ms, created_at, interaction_id, modality)
+               VALUES ('a', $1, 1, $2, $3, 'mcq') RETURNING id""",
+            QUESTIONS[algorithm], created_at, INTERACTION,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
 
@@ -76,25 +81,29 @@ async def _run(strong_at: float = 70.0) -> tuple[list[dict], list[dict], list[di
         await _insert(conn)
         await connect()
         try:
-            tags = {TAG: "zz-algo", ALIAS: "zz-algo"}
             terrain = await attempts_repository.fetch_competency_terrain(
                 timezone_name="America/New_York",
-                tag_slugs=tags,
                 decay_per_day=0.02,
                 today=date(2026, 1, 6),
                 strong_at=strong_at,
                 free_fall_days=1,
             )
-            signals = await attempts_repository.fetch_competency_signals(timezone_name="America/New_York", tag_slugs=tags, per_side=2)
+            signals = await attempts_repository.fetch_competency_signals(timezone_name="America/New_York", per_side=2)
             overall = await attempts_repository.fetch_competency_overall(
-                timezone_name="America/New_York", tag_slugs={**tags, OTHER: "zz-other"}, decay_per_day=0.02, today=date(2026, 1, 6),
+                timezone_name="America/New_York", decay_per_day=0.02, today=date(2026, 1, 6),
             )
-            return terrain, signals, overall
+            # Only the test algorithms, and only the test days (real practice starts later).
+            return (
+                [dict(row) for row in terrain if row["algorithm"] == ALGO],
+                [dict(row) for row in signals if row["algorithm"] == ALGO],
+                [dict(row) for row in overall if row["day"] <= date(2026, 1, 6)],
+            )
         finally:
             await disconnect()
     finally:
         await conn.execute("DELETE FROM submission WHERE interaction_id = $1", INTERACTION)
-        await conn.execute("DELETE FROM mcq_question WHERE id = $1", INTERACTION)
+        await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", list(QUESTIONS.values()))
+        await conn.execute("DELETE FROM algorithm WHERE slug = ANY($1::text[])", [ALGO, OTHER])
         await conn.close()
 
 
@@ -103,7 +112,7 @@ def test_competency_is_the_daily_signal_average_decayed_on_days_without_practice
     rows, signals, overall = asyncio.run(_run())
     by_day = {row["day"].isoformat(): row for row in rows}
 
-    assert {row["algorithm"] for row in rows} == {"zz-algo"}
+    assert {row["algorithm"] for row in rows} == {ALGO}
     assert list(by_day) == ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05", "2026-01-06"]
 
     first = by_day["2026-01-01"]

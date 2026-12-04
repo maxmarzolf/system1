@@ -520,6 +520,17 @@
       },
       "CoachPracticeHistoryEntry": {
         "properties": {
+          "algorithmSlug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Algorithmslug"
+          },
           "attemptId": {
             "title": "Attemptid",
             "type": "integer"
@@ -533,14 +544,6 @@
             "default": "",
             "title": "Cardtitle",
             "type": "string"
-          },
-          "categoryTags": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Categorytags",
-            "type": "array"
           },
           "correctAnswer": {
             "default": "",
@@ -605,6 +608,14 @@
       },
       "CoachPracticeHistoryRequest": {
         "properties": {
+          "algorithms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Algorithms",
+            "type": "array"
+          },
           "cardId": {
             "default": "",
             "title": "Cardid",
@@ -616,14 +627,6 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
-          },
-          "skillTags": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Skilltags",
-            "type": "array"
           }
         },
         "title": "CoachPracticeHistoryRequest",

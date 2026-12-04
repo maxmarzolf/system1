@@ -17,7 +17,7 @@ class PracticeHistoryRow(TypedDict):
     signals: dict[str, Any] | str | None
     modality: str
     liveCoachUsed: bool
-    categoryTags: list[str]
+    algorithmSlug: str | None
     generatedCard: dict[str, Any] | str | None
     created_at: datetime | None
 
@@ -35,7 +35,7 @@ class PracticeHistoryEntry(TypedDict):
     signals: dict[str, Any]
     modality: str
     liveCoachUsed: bool
-    categoryTags: list[str]
+    algorithmSlug: str | None
     generatedCard: dict[str, Any]
     createdAt: str
 
@@ -65,7 +65,7 @@ class ProblemPracticeRow(TypedDict):
 class SkillMapOverviewAttemptRow(TypedDict):
     tracked_card_id: str
     card_title: str
-    category_tags: list[str] | None
+    algorithm_slug: str | None
     successful: bool
     created_at: datetime
     modality: str | None
