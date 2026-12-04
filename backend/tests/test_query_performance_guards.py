@@ -7,6 +7,7 @@ import asyncpg
 import pytest
 
 from app.config import settings
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 
 
 async def _connect_db() -> asyncpg.Connection:
@@ -16,7 +17,7 @@ async def _connect_db() -> asyncpg.Connection:
 async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
     await conn.execute(
         """
-        INSERT INTO multiple_choice_problem (id, question_text, fingerprint)
+        INSERT INTO mcq_question (id, question_text, fingerprint)
         VALUES ('mcq-fx-perf-q', 'Performance fixture question', 'fx-perf-fingerprint-q')
         ON CONFLICT (id) DO NOTHING
         """
@@ -26,15 +27,13 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
         INSERT INTO submission (
             id,
             session_id,
-            multiple_choice_problem_id,
+            mcq_question_id,
             answer,
-            category_tags,
-            correct_answer,
+            context_tags,
             successful,
             elapsed_ms,
             interaction_id,
-            generated_card_id,
-            generated_card,
+            card_id,
             modality,
             live_coach_used,
             created_at
@@ -45,12 +44,10 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
             'mcq-fx-perf-q',
             'user-answer-' || s::text,
             ARRAY['skill-map', CASE WHEN s % 2 = 0 THEN 'two-pointers' ELSE 'binary-search' END],
-            'correct',
             s % 5 = 0,
             1000 + s,
             'fx-perf-interaction-' || s::text,
             CASE WHEN s % 5 = 0 THEN 'fx-perf-card-target' ELSE 'fx-perf-card-' || (s % 17)::text END,
-            jsonb_build_object('id', 'fx-perf-card-' || s::text, 'title', 'Perf Card ' || s::text),
             'mcq',
             FALSE,
             NOW() - ((s % 720)::text || ' minutes')::interval
@@ -60,7 +57,7 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
     )
 async def _cleanup_performance_fixture(conn: asyncpg.Connection) -> None:
     await conn.execute("DELETE FROM submission WHERE id BETWEEN 920001 AND 920800")
-    await conn.execute("DELETE FROM multiple_choice_problem WHERE id = 'mcq-fx-perf-q'")
+    await conn.execute("DELETE FROM mcq_question WHERE id = 'mcq-fx-perf-q'")
 
 
 async def _fetch_index_names(conn: asyncpg.Connection, table_name: str) -> set[str]:
@@ -123,8 +120,11 @@ def test_performance_guard_required_indexes_exist() -> None:
             submission_indexes = await _fetch_index_names(conn, "submission")
             assert "idx_submission_question_type_created_at" not in submission_indexes
             assert "idx_submission_card_id_created_at" in submission_indexes
-            assert "idx_submission_category_tags" in submission_indexes
+            # Tags are split between the question and the submission (context_tags) now.
+            assert "idx_submission_category_tags" not in submission_indexes
             assert "idx_submission_created_at" in submission_indexes
+            for question in ("mcq", "recall", "ghost", "microdrill", "ladder"):
+                assert f"idx_submission_{question}_question" in submission_indexes
             assert "idx_submission_flow_context_anchor_created_at" in submission_indexes
         finally:
             await conn.close()
@@ -144,15 +144,15 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
 
             history_explain = await _explain_json(
                 conn,
-                """
+                # The coach's lookup by card, through the reader join.
+                f"""
                 SELECT a.id
-                FROM submission a
-                WHERE (COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1 OR a.category_tags && $2::text[])
+                FROM {SUBMISSION_WITH_QUESTION} a
+                WHERE a.card_key = $1
                 ORDER BY a.created_at DESC
-                LIMIT $3
+                LIMIT $2
                 """,
                 "fx-perf-card-target",
-                ["binary-search"],
                 25,
             )
             history_plan = history_explain["Plan"]
@@ -167,7 +167,6 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
                 """
                 SELECT a.created_at
                 FROM submission a
-                WHERE a.category_tags @> ARRAY['skill-map']::text[]
                 ORDER BY a.created_at DESC
                 LIMIT 100
                 """,
@@ -178,7 +177,7 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
 
             assert "Limit" in overview_nodes
             assert "Seq Scan" not in overview_nodes
-            assert any(name in {"idx_submission_category_tags", "idx_submission_created_at"} for name in overview_index_names)
+            assert any(name.startswith("idx_submission_") for name in overview_index_names)
         finally:
             try:
                 await _cleanup_performance_fixture(conn)

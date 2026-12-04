@@ -30,8 +30,9 @@ async def _insert_submission(problem_id: str) -> int:
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, generation_trace)
-            VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, generation_trace, tags)
+            VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb,
+                    ARRAY['skill-map'])
             """,
             problem_id,
             json.dumps(GENERATION_TRACE),
@@ -39,10 +40,8 @@ async def _insert_submission(problem_id: str) -> int:
         async with conn.transaction():
             submission_id = await conn.fetchval(
                 """
-                INSERT INTO submission (multiple_choice_problem_id, answer, category_tags, correct_answer,
-                                        successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'A. While invalid', ARRAY['skill-map', 'sliding-window'],
-                        'A. While invalid', TRUE, 4200, 'mcq', $2)
+                INSERT INTO submission (mcq_question_id, answer, context_tags, successful, elapsed_ms, modality, created_at)
+                VALUES ($1, 'A. While invalid', ARRAY['sliding-window'], TRUE, 4200, 'mcq', $2)
                 RETURNING id
                 """,
                 problem_id,
@@ -60,11 +59,11 @@ async def _insert_recent(problem_id: str) -> tuple[int, int]:
     conn = await asyncpg.connect(settings.database_url)
     try:
         ids = []
-        for tags in (["skill-map", "sliding-window"], ["skill-map", "heap", "sliding-window"]):
+        # The question carries "skill-map"; the rest are each answer's own tags.
+        for tags in (["sliding-window"], ["heap", "sliding-window"]):
             ids.append(await conn.fetchval(
                 """
-                INSERT INTO submission (multiple_choice_problem_id, answer, category_tags, successful,
-                                        elapsed_ms, modality, created_at)
+                INSERT INTO submission (mcq_question_id, answer, context_tags, successful, elapsed_ms, modality, created_at)
                 VALUES ($1, 'x', $2, FALSE, 1, 'mcq', $3)
                 RETURNING id
                 """,
@@ -78,8 +77,8 @@ async def _insert_recent(problem_id: str) -> tuple[int, int]:
 async def _cleanup(problem_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = $1", problem_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", problem_id)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = $1", problem_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", problem_id)
     finally:
         await conn.close()
 

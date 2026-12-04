@@ -69,7 +69,7 @@ sequenceDiagram
 
   UI->>API: draft → body (answer, modality, tags, elapsedMs, stored item id)
   API->>Ctx: build(body)
-  Ctx->>DB: load stored item (MCQ, problem, generated_exercise)
+  Ctx->>DB: load stored item (mcq_question, problem, microdrill_/ladder_question)
   Ctx-->>P: state, record, exact check, overrides
   P->>DB: load spec (directive + general + algorithm signals)
   P->>Jev: pass 1: correctness + signals
@@ -79,17 +79,17 @@ sequenceDiagram
   P->>P: interpret signals, band verdict, rubric
   P->>LLM: write feedback from the results (if enabled)
   P-->>API: EvaluationOutcome(successful, evaluation, record)
-  API->>DB: INSERT submission + submission_evaluation + submission_signal rows (one transaction)
+  API->>DB: store the question if new (recall/ghost by hash), then INSERT submission (one question FK) + submission_evaluation + submission_signal rows (one transaction)
   API-->>UI: saved row + successful + evaluation
 ```
 
 | Modality | Graded against | Correctness decided by | Jev calls |
 |---|---|---|---|
-| `mcq` | stored `multiple_choice_problem` | Jev (answer key flags disagreement; fallback) | 1–2 |
+| `mcq` | stored `mcq_question` | Jev (answer key flags disagreement; fallback) | 1–2 |
 | `total-recall` | stored `problem` reference | Jev, after code-check overrides | 1–2 |
 | `ghost-rep` | the target typed over | exact typed match (deterministic directive) | 0 |
-| `microdrill` | stored `generated_exercise` | Jev, after code-check overrides | 1–2 |
-| `ladder` | stored `generated_exercise` | Jev, after code-check overrides | 1–2 |
+| `microdrill` | stored `microdrill_question` | Jev, after code-check overrides | 1–2 |
+| `ladder` | stored `ladder_question` | Jev, after code-check overrides | 1–2 |
 
 On the frontend every modality hands the same `useSubmission` hook a draft (`features/practice/modalities/*/draft.ts`), and one `EvaluationResult` view shows what comes back. Adding a modality is a context builder, a defaults module and a draft builder: see [grading.md → Adding a modality](grading.md#adding-a-modality).
 
@@ -123,6 +123,8 @@ flowchart TD
   L --> M[("submission_evaluation<br/>+ submission_signal per signal")]
 ```
 
+**Storing it.** `submission_store.create_attempt` writes everything in one transaction. The context builder's `record` names the question: an MCQ or exercise id, or (recall and ghost) the question exactly as shown, built by `contracts/question_rows.code_question`. `question_repository.link_question` stores a recall or ghost question if its `content_hash` is new (otherwise reuses the row), stores the browser's copy of an exercise the server never saw, and splits the answer's tags into the question's own and `context_tags`. Then the `submission` row gets exactly one question FK, followed by its evaluation and signal rows.
+
 Key points:
 
 - **One question per signal.** Each Jev signal becomes one Choice, Score or Noul question. All of them go out in a single `POST /v1/systemone` call.
@@ -137,7 +139,7 @@ Key points:
 
 ```mermaid
 flowchart LR
-  DB[("submission")] --> O["read_models.overview<br/>build_skill_map_overview"]
+  DB[("submission<br/>+ its question row")] --> O["read_models.overview<br/>build_skill_map_overview"]
   DB --> HD["get_history_submissions(date, algorithms, tz)"]
   DB --> SH["get_competency_terrain(tz)<br/>one aggregate query"]
   O -->|"/api/skill-map-overview?historyDays&tz"| Grid["Journey: daily work grid"]
@@ -145,6 +147,7 @@ flowchart LR
   HD -->|"/api/history/submissions?date&algorithm&tz"| Day["Journey: Submission Detail<br/>each submission's full evaluation"]
 ```
 
+- Every reader selects from `question_repository.SUBMISSION_WITH_QUESTION`, which joins each submission to its question table and gives back the expected answer, card snapshot, title and full tag list under their old names.
 - The browser sends its IANA time zone (`tz`), so "today" and day boundaries match what you see.
 - The terrain plots competency per algorithm (x) per day (y); height is competency, so peaks are strong. One aggregate query (`attempts_repository.fetch_competency_terrain`) computes all of it from the stored evaluations, not by asking Jev again:
   - each counted submission belongs to one algorithm, the one named by its first matching tag (`taxonomy.primary_algorithm_slug`; the daily grid and the submission list use the same rule, so every Journey view counts an answer in the same place; the tag → algorithm table, aliases included, is passed in as a parameter);
@@ -193,4 +196,4 @@ Settings (`GET/PUT /api/admin/settings/{section}`) work the same way: one versio
 Practice cards come from `/api/coach/*`:
 
 - Catalog drills (`problem-drills`, `playlist-drills`) are read straight from the seeded catalog.
-- Generated drills (`skill-map-drills`, `skill-map-drills-stream`, `micro-drill`, `multiple-choice-drills`) call the configured LLM provider. Generated MCQs are stored in `multiple_choice_problem`, deduplicated by fingerprint, so an MCQ answer always has a stored answer key to check against. Microdrills and Ladder rungs are stored in `generated_exercise`, and their answers are graded against the stored copy.
+- Generated drills (`skill-map-drills`, `skill-map-drills-stream`, `micro-drill`, `multiple-choice-drills`) call the configured LLM provider. Generated MCQs are stored in `mcq_question` (with their own tags), deduplicated by fingerprint, so an MCQ answer always has a stored answer key to check against. Microdrills and Ladder rungs are stored in `microdrill_question` and `ladder_question`, and their answers are graded against the stored copy.

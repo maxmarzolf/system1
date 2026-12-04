@@ -54,11 +54,16 @@ SUBMISSIONS = [
 
 async def _insert(conn: asyncpg.Connection) -> None:
     definitions = await definition_refs(conn, "mcq")
+    # One stored question without tags of its own, so each answer's tags are all its context tags.
+    await conn.execute(
+        """INSERT INTO mcq_question (id, question_text, fingerprint) VALUES ($1, 'q', $1) ON CONFLICT (id) DO NOTHING""",
+        INTERACTION,
+    )
     for created_at, tags, evaluation in SUBMISSIONS:
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, category_tags, elapsed_ms, created_at, interaction_id, modality)
-               VALUES ('a', $1, 1, $2, $3, 'mcq') RETURNING id""",
-            tags, created_at, INTERACTION,
+            """INSERT INTO submission (answer, mcq_question_id, context_tags, elapsed_ms, created_at, interaction_id, modality)
+               VALUES ('a', $4, $1, 1, $2, $3, 'mcq') RETURNING id""",
+            tags, created_at, INTERACTION, INTERACTION,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
 
@@ -89,6 +94,7 @@ async def _run(strong_at: float = 70.0) -> tuple[list[dict], list[dict], list[di
             await disconnect()
     finally:
         await conn.execute("DELETE FROM submission WHERE interaction_id = $1", INTERACTION)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", INTERACTION)
         await conn.close()
 
 

@@ -1,12 +1,12 @@
 """Persists a graded submission: the one write path for practice records.
 
-The submission row, its evaluation (``submission_evaluation``) and one ``submission_signal`` row per
-signal are written together (see ``attempts_repository.insert_submission_attempt_row``).
+The question it answered (stored first when it is new), the submission row, its evaluation
+(``submission_evaluation``) and one ``submission_signal`` row per signal are written together (see
+``attempts_repository.insert_submission_attempt_row``).
 """
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -33,31 +33,24 @@ async def create_attempt(
     *,
     successful: bool,
     evaluation: Evaluation,
-    record: SubmissionRecord | None = None,
+    record: SubmissionRecord | None,
 ) -> AttemptSaveResult:
+    if record is None:
+        raise ValueError("A graded submission needs its record (the question it answered).")
     now = datetime.now(tz=timezone.utc)
     modality = body.resolved_modality().value
     flow_context, modality_context = _contexts(body, modality=modality)
     row = await insert_submission_attempt_row(
         session_id=body.resolved_session_id(),
-        card_id=body.cardId,
-        card_title=body.cardTitle,
-        question=body.question,
+        card_id=body.generatedCardId,
         category_tags=body.categoryTags,
-        correct_answer=record.correct_answer if record else body.correctAnswer,
-        user_answer=record.user_answer if record else body.userAnswer,
-        multiple_choice_problem_id=record.multiple_choice_problem_id if record else None,
-        problem_slug=record.problem_slug if record else None,
-        exercise_id=record.exercise_id if record else None,
-        mode=body.mode.value,
+        record=record,
         successful=successful,
         elapsed_ms=body.elapsedMs,
         evaluation=evaluation.to_stored(),
         flow_context=flow_context,
         modality_context=modality_context,
         interaction_id=body.interactionId,
-        generated_card_id=body.generatedCardId,
-        generated_card_json=json.dumps(body.generatedCard) if body.generatedCard else None,
         live_coach_used=body.liveCoachUsed,
         modality=modality,
         created_at=now,

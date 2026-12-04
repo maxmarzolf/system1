@@ -12,16 +12,17 @@ from app.repositories.multiple_choice_repository import (
     StoredMultipleChoiceProblem,
     stored_multiple_choice_problem,
 )
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from app.repositories.submission_signal_repository import attach_signals
 from app.repositories.types import PracticeHistoryEntry, PracticeHistoryRow
 
-_PRACTICE_HISTORY_SELECT = """
+_PRACTICE_HISTORY_SELECT = f"""
     SELECT
         a.id AS "attemptId",
         COALESCE(a.session_id, '') AS "sessionId",
         COALESCE(a.interaction_id, '') AS "interactionId",
-        COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) AS "cardId",
-        COALESCE(NULLIF(a.generated_card->>'title', ''), q.question_text, a.multiple_choice_problem_id) AS "cardTitle",
+        a.card_key AS "cardId",
+        COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS "cardTitle",
         COALESCE(q.question_text, NULLIF(a.generated_card->>'prompt', ''), '') AS question,
         a.correct_answer AS "correctAnswer",
         a.answer AS "userAnswer",
@@ -35,8 +36,8 @@ _PRACTICE_HISTORY_SELECT = """
         a.category_tags AS "categoryTags",
         a.generated_card AS "generatedCard",
         a.created_at
-    FROM submission a
-    LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+    FROM {SUBMISSION_WITH_QUESTION} a
+    LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
 """
 
 
@@ -49,7 +50,7 @@ async def fetch_practice_history_rows(
         rows = await conn.fetch(
             f"""
             {_PRACTICE_HISTORY_SELECT}
-            WHERE COALESCE(a.generated_card_id, a.multiple_choice_problem_id, a.exercise_id) = $1
+            WHERE a.card_key = $1
                OR a.flow_context->>'anchorCardId' = $1
                OR a.category_tags && $2::text[]
             ORDER BY a.created_at DESC, a.id DESC
@@ -180,11 +181,13 @@ async def insert_generated_multiple_choice_question_rows(
             fingerprint = _multiple_choice_question_fingerprint(question)
             row = await conn.fetchrow(
                 f"""
-                INSERT INTO multiple_choice_problem
+                INSERT INTO mcq_question
                     (id, question_text, explanation, choices, correct_choice_id, algorithm_slug, fingerprint, created_at,
-                     generation_trace)
-                VALUES ($1, $2, $3, $4::jsonb, $5, (SELECT slug FROM algorithm WHERE slug = $6), $7, $8, $9::jsonb)
-                ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
+                     generation_trace, tags)
+                VALUES ($1, $2, $3, $4::jsonb, $5, (SELECT slug FROM algorithm WHERE slug = $6), $7, $8, $9::jsonb, $10)
+                -- Stored rows never change, except that a row stored before questions had tags takes them.
+                ON CONFLICT (fingerprint) DO UPDATE
+                    SET tags = CASE WHEN cardinality(mcq_question.tags) = 0 THEN EXCLUDED.tags ELSE mcq_question.tags END
                 RETURNING {MULTIPLE_CHOICE_PROBLEM_COLUMNS}
                 """,
                 str(question.get("id") or ""),
@@ -196,6 +199,7 @@ async def insert_generated_multiple_choice_question_rows(
                 fingerprint,
                 created_at,
                 json.dumps(trace, default=str),
+                [str(tag) for tag in question.get("tags") or []],
             )
             stored.append(stored_multiple_choice_problem(dict(row)) if row else None)
     return stored

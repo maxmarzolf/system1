@@ -190,13 +190,13 @@ async def load_cases(problem_limit: int) -> list[Case]:
         )
         rows = await conn.fetch(
             """
-            SELECT s.id, s.problem_slug, s.answer, s.correct_answer,
-                   COALESCE(s.generated_card->>'prompt', s.generated_card->>'question', '') AS prompt
+            SELECT s.id, q.problem_slug, s.answer, q.target AS correct_answer,
+                   COALESCE(q.card->>'prompt', q.card->>'question', '') AS prompt
             FROM submission s
+            JOIN recall_question q ON q.id = s.recall_question_id
             JOIN submission_evaluation e ON e.submission_id = s.id
-            WHERE s.modality = 'total-recall'
-              AND e.verdict IN ('sound', 'close', 'needs-work')
-              AND length(s.answer) > 20 AND length(s.correct_answer) > 20
+            WHERE e.verdict IN ('sound', 'close', 'needs-work')
+              AND length(s.answer) > 20 AND length(q.target) > 20
             ORDER BY s.id
             """
         )

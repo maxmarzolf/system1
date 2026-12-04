@@ -10,10 +10,10 @@ See the **Agent Guide** section in [README.md](../README.md) for the full quick-
 - TypedDict row contracts live in `backend/app/repositories/types.py`.
 - `Import "fastapi" could not be resolved` in the editor is a virtualenv path false positive — ignore it.
 - `problem` is the canonical content table for all non-MCQ practice cards.
-- `submission.problem_slug` is the many-to-one foreign key from attempts to canonical problems.
+- `submission` holds answer facts plus exactly one question FK (`mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`); `recall_question.problem_slug` / `ghost_question.problem_slug` link questions to canonical problems. Read submissions through `question_repository.SUBMISSION_WITH_QUESTION`.
 - `playlist` and `playlist_problem_order` organize problem rows; they must not copy problem content.
 - Do not create or reintroduce `practice_*` content tables or `generated_skill_map_cards`.
-- MCQ remains on `multiple_choice_problem` and is intentionally outside the current canonical-content migration.
+- MCQ remains on `mcq_question` and is intentionally outside the current canonical-content migration.
 
 ## Test and Coverage Contract
 
@@ -43,7 +43,7 @@ See the **Agent Guide** section in [README.md](../README.md) for the full quick-
 
 - Static Python/TypeScript catalogs are seed or temporary fallback inputs only; runtime reads should use repositories backed by `problem`.
 - Generated drills write directly to `problem` with `source_type = 'generated-llm'`.
-- Preserve `submission.generated_card` as the historical snapshot even when the canonical problem changes.
+- Question rows are immutable snapshots of what was asked (`recall_question.card`, `ghost_question.card`); never edit them when the canonical problem changes.
 - Taxonomy pruning must be source-scoped so generated and playlist problems survive core catalog refreshes.
 - If a change makes a previous test obsolete, delete or rewrite that test in the same change and add the replacement behavior test.
 

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from app.repositories.submission_signal_repository import fetch_evaluations
 from app.core.jev import JevResponse
 from app.main import create_app
@@ -46,8 +47,8 @@ def fake_jev(monkeypatch):
 async def _purge_problems(question_ids: list[str]) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = ANY($1::text[])", question_ids)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = ANY($1::text[])", question_ids)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = ANY($1::text[])", question_ids)
+        await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", question_ids)
     finally:
         await conn.close()
 
@@ -69,7 +70,7 @@ async def _seed_problem(question_id: str) -> None:
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint)
             VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1)
             """,
             question_id,
@@ -83,7 +84,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         submission = await conn.fetchrow(
-            """
+            f"""
             SELECT
                 session_id,
                 interaction_id,
@@ -96,7 +97,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
                 elapsed_ms,
                 e.spec_algorithm AS signal_spec_algorithm,
                 e.engine, e.model, e.correctness_source, e.correctness_label
-            FROM submission s
+            FROM {SUBMISSION_WITH_QUESTION} s
             JOIN submission_evaluation e ON e.submission_id = s.id
             WHERE s.id = $1
             """,
@@ -114,7 +115,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
         )
         evaluation = (await fetch_evaluations(conn, [attempt_id]))[attempt_id]
         await conn.execute("DELETE FROM submission WHERE id = $1", attempt_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", question_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", question_id)
         # Deleting the submission deletes its evaluation and signal rows.
         assert await conn.fetchval("SELECT COUNT(*) FROM submission_signal WHERE submission_id = $1", attempt_id) == 0
         assert submission is not None
@@ -126,7 +127,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
 async def _delete_problem(question_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", question_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", question_id)
     finally:
         await conn.close()
 
@@ -281,9 +282,21 @@ async def _core_problem_and_submission(attempt_id: int | None, problem_slug: str
             return await conn.fetchrow(
                 "SELECT slug, code FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
             )
-        linked = await conn.fetchval("SELECT problem_slug FROM submission WHERE id = $1", attempt_id)
+        linked = await conn.fetchrow(
+            """
+            SELECT q.id, q.problem_slug, q.target, q.tags, s.context_tags, s.card_id, q.card->>'id' AS card_snapshot_id
+            FROM submission s JOIN ghost_question q ON q.id = s.ghost_question_id
+            WHERE s.id = $1
+            """,
+            attempt_id,
+        )
         await conn.execute("DELETE FROM submission WHERE id = $1", attempt_id)
-        return linked
+        if linked is not None:
+            await conn.execute(
+                "DELETE FROM ghost_question q WHERE q.id = $1 AND NOT EXISTS (SELECT 1 FROM submission WHERE ghost_question_id = q.id)",
+                linked["id"],
+            )
+        return dict(linked) if linked else None
     finally:
         await conn.close()
 
@@ -314,4 +327,9 @@ def test_core_algorithm_card_attempt_links_to_its_problem() -> None:
     assert response.status_code == 201, response.text
     assert response.json()["evaluation"]["provenance"]["llmUsed"] is False
     linked = asyncio.run(_core_problem_and_submission(int(response.json()["attemptId"])))
-    assert linked == problem["slug"]
+    # The submission points at a ghost question built from the problem: graded against the target
+    # it was typed over, filed under the card's tags.
+    assert linked["problem_slug"] == problem["slug"]
+    assert linked["target"] == problem["code"].rstrip()
+    assert linked["card_id"] == card_id
+    assert linked["tags"] == ["skill-map"] and linked["context_tags"] == []

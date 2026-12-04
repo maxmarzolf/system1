@@ -1,0 +1,205 @@
+"""Questions get their own tables; a submission points at exactly one of them.
+
+``submission`` held the question it answered next to the answer: the expected answer
+(``correct_answer``), a JSON copy of the card shown (``generated_card``), the card id, the tags
+it was filed under, and FKs to the source ``problem``, ``multiple_choice_problem`` or
+``generated_exercise``. This revision gives every question type a table (0021 drops the old
+columns once every value is accounted for):
+
+- ``multiple_choice_problem`` becomes ``mcq_question``, with the question's own ``tags`` and the
+  ``legacy_card`` older clients sent with each answer.
+- ``generated_exercise`` splits into ``microdrill_question`` and ``ladder_question``.
+- ``recall_question`` and ``ghost_question`` (new): the question exactly as asked, a *variant*
+  of a ``problem`` (template target, filled blank, subset of lines). Each keeps the card as shown,
+  the exact text graded against, and its tags; the same question asked twice is one row
+  (``content_hash``).
+- ``submission`` gets ``card_id`` (the deck card being practised), ``context_tags`` (the tags
+  the practice screen added about how the answer was given) and one FK column per question
+  table. Exactly one is set, and it matches the modality.
+
+Recall and ghost questions are built with ``app.contracts.question_rows.code_question`` and
+stored with ``question_repository.code_question_id``, the same code the app writes with.
+
+Revision ID: 0020
+Revises: 0019
+"""
+
+from __future__ import annotations
+
+import json
+
+from alembic import op
+from sqlalchemy.util import await_only
+
+from app.contracts.question_rows import CODE_MODALITIES, QUESTION_COLUMNS, card_tags, code_question, context_tags, question_tags
+from app.migrations.runner import execute_script
+from app.repositories.question_repository import code_question_id
+
+revision = "0020"
+down_revision = "0019"
+branch_labels = None
+depends_on = None
+
+_CODE_TABLE = """
+CREATE TABLE IF NOT EXISTS {table} (
+    id BIGSERIAL PRIMARY KEY,
+    problem_slug VARCHAR(120) REFERENCES problem(slug) ON DELETE RESTRICT,
+    title TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    target TEXT NOT NULL,
+    target_kind VARCHAR(40),
+    tags TEXT[] NOT NULL DEFAULT '{{}}',
+    card JSONB CHECK (card IS NULL OR jsonb_typeof(card) = 'object'),
+    content_hash CHAR(64) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_{table}_problem_slug ON {table}(problem_slug);
+"""
+
+_EXERCISE_TABLE = """
+CREATE TABLE IF NOT EXISTS {table} (
+    id VARCHAR(80) PRIMARY KEY,
+    algorithm_slug VARCHAR(80) REFERENCES algorithm(slug) ON DELETE SET NULL,
+    prompt TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
+    generation_trace JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(generation_trace) = 'array'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_{table}_created_at ON {table}(created_at DESC);
+INSERT INTO {table} (id, algorithm_slug, prompt, reference, metadata, generation_trace, created_at)
+SELECT id, algorithm_slug, prompt, reference, metadata, generation_trace, created_at
+FROM generated_exercise WHERE modality = '{modality}'
+ON CONFLICT (id) DO NOTHING;
+"""
+
+
+def _schema() -> None:
+    execute_script(
+        """
+        ALTER TABLE multiple_choice_problem RENAME TO mcq_question;
+        ALTER INDEX IF EXISTS question_pkey RENAME TO mcq_question_pkey;
+        ALTER INDEX IF EXISTS idx_multiple_choice_problem_fingerprint RENAME TO idx_mcq_question_fingerprint;
+        ALTER INDEX IF EXISTS idx_multiple_choice_problem_created_at RENAME TO idx_mcq_question_created_at;
+        ALTER INDEX IF EXISTS idx_multiple_choice_problem_algorithm RENAME TO idx_mcq_question_algorithm;
+        DO $$ BEGIN
+            ALTER TABLE mcq_question RENAME CONSTRAINT multiple_choice_problem_choices_array_check TO mcq_question_choices_array_check;
+        EXCEPTION WHEN undefined_object THEN NULL; END $$;
+        DO $$ BEGIN
+            ALTER TABLE mcq_question RENAME CONSTRAINT multiple_choice_problem_algorithm_slug_fkey TO mcq_question_algorithm_slug_fkey;
+        EXCEPTION WHEN undefined_object THEN NULL; END $$;
+        ALTER TABLE mcq_question
+            ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}',
+            ADD COLUMN IF NOT EXISTS legacy_card JSONB CHECK (legacy_card IS NULL OR jsonb_typeof(legacy_card) = 'object');
+        """
+        + _EXERCISE_TABLE.format(table="microdrill_question", modality="microdrill")
+        + _EXERCISE_TABLE.format(table="ladder_question", modality="ladder")
+        + _CODE_TABLE.format(table="recall_question")
+        + _CODE_TABLE.format(table="ghost_question")
+        + """
+        ALTER TABLE submission
+            ADD COLUMN IF NOT EXISTS card_id VARCHAR(80),
+            ADD COLUMN IF NOT EXISTS context_tags TEXT[] NOT NULL DEFAULT '{}',
+            ADD COLUMN IF NOT EXISTS mcq_question_id VARCHAR(80) REFERENCES mcq_question(id) ON DELETE RESTRICT,
+            ADD COLUMN IF NOT EXISTS recall_question_id BIGINT REFERENCES recall_question(id) ON DELETE RESTRICT,
+            ADD COLUMN IF NOT EXISTS ghost_question_id BIGINT REFERENCES ghost_question(id) ON DELETE RESTRICT,
+            ADD COLUMN IF NOT EXISTS microdrill_question_id VARCHAR(80) REFERENCES microdrill_question(id) ON DELETE RESTRICT,
+            ADD COLUMN IF NOT EXISTS ladder_question_id VARCHAR(80) REFERENCES ladder_question(id) ON DELETE RESTRICT;
+
+        UPDATE submission SET
+            card_id = generated_card_id,
+            mcq_question_id = CASE WHEN modality = 'mcq' THEN multiple_choice_problem_id END,
+            microdrill_question_id = CASE WHEN modality = 'microdrill' THEN exercise_id END,
+            ladder_question_id = CASE WHEN modality = 'ladder' THEN exercise_id END,
+            context_tags = CASE WHEN modality IN ('microdrill', 'ladder') THEN category_tags ELSE '{}' END;
+        """
+    )
+
+
+def _constraints() -> None:
+    execute_script(
+        """
+        ALTER TABLE submission DROP CONSTRAINT IF EXISTS submission_one_question_check;
+        ALTER TABLE submission ADD CONSTRAINT submission_one_question_check CHECK (
+            num_nonnulls(mcq_question_id, recall_question_id, ghost_question_id, microdrill_question_id, ladder_question_id) = 1
+        );
+        ALTER TABLE submission DROP CONSTRAINT IF EXISTS submission_question_modality_check;
+        ALTER TABLE submission ADD CONSTRAINT submission_question_modality_check CHECK (
+            (modality = 'mcq') = (mcq_question_id IS NOT NULL)
+            AND (modality = 'total-recall') = (recall_question_id IS NOT NULL)
+            AND (modality = 'ghost-rep') = (ghost_question_id IS NOT NULL)
+            AND (modality = 'microdrill') = (microdrill_question_id IS NOT NULL)
+            AND (modality = 'ladder') = (ladder_question_id IS NOT NULL)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_submission_mcq_question ON submission(mcq_question_id) WHERE mcq_question_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_submission_recall_question ON submission(recall_question_id) WHERE recall_question_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_submission_ghost_question ON submission(ghost_question_id) WHERE ghost_question_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_submission_microdrill_question ON submission(microdrill_question_id) WHERE microdrill_question_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_submission_ladder_question ON submission(ladder_question_id) WHERE ladder_question_id IS NOT NULL;
+        DROP INDEX IF EXISTS idx_submission_card_id_created_at;
+        CREATE INDEX idx_submission_card_id_created_at
+            ON submission (COALESCE(card_id, mcq_question_id, microdrill_question_id, ladder_question_id), created_at DESC);
+        """
+    )
+
+
+def _json(value):
+    """The migration connection may already decode JSON."""
+    return json.loads(value) if isinstance(value, str) else value
+
+
+async def _backfill(connection) -> None:
+    rows = await connection.fetch(
+        """
+        SELECT id, modality, category_tags, correct_answer, generated_card, problem_slug, multiple_choice_problem_id
+        FROM submission ORDER BY id
+        """
+    )
+    mcq_tags: dict[str, list[str]] = {}
+    problems: list[str] = []
+    for row in rows:
+        modality = str(row["modality"])
+        tags = [str(tag) for tag in row["category_tags"] or []]
+        card = _json(row["generated_card"])
+        card = card if isinstance(card, dict) else None
+        if modality in CODE_MODALITIES:
+            question = code_question(
+                target=str(row["correct_answer"] or ""),
+                category_tags=tags,
+                card=card,
+                problem_slug=row["problem_slug"],
+            )
+            question_id = await code_question_id(connection, modality, question)
+            await connection.execute(
+                f"UPDATE submission SET {QUESTION_COLUMNS[modality]} = $1, context_tags = $2 WHERE id = $3",
+                question_id, context_tags(tags, question.tags), row["id"],
+            )
+        elif modality == "mcq":
+            mcq_id = row["multiple_choice_problem_id"]
+            if not mcq_id:
+                problems.append(f"submission {row['id']}: an MCQ answer with no stored question")
+                continue
+            if mcq_id not in mcq_tags:
+                # The first answer that carried the card names the question's tags and card.
+                mcq_tags[mcq_id] = question_tags(tags, card_tags(card)) if card else []
+                await connection.execute(
+                    "UPDATE mcq_question SET tags = $1, legacy_card = $2::text::jsonb WHERE id = $3",
+                    mcq_tags[mcq_id], json.dumps(card) if card else None, mcq_id,
+                )
+            await connection.execute(
+                "UPDATE submission SET context_tags = $1 WHERE id = $2", context_tags(tags, mcq_tags[mcq_id]), row["id"],
+            )
+    if problems:
+        raise RuntimeError("Can't give every submission its question: " + "; ".join(problems[:20]))
+
+
+def upgrade() -> None:
+    _schema()
+    connection = op.get_bind().connection.driver_connection
+    await_only(_backfill(connection))
+    _constraints()
+
+
+def downgrade() -> None:  # pragma: no cover - forward-only
+    raise NotImplementedError("0020 is forward-only")

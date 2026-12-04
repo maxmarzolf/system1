@@ -6,9 +6,12 @@
 - **Ghost reps**: graded against the target the learner was shown (``correctAnswer``). A ghost
   target is visible on screen and, in a flow, is a subset of lines, so a server copy adds no
   trust; the stored problem is still recorded when there is one.
-- **Microdrills, ladder rungs**: the stored ``generated_exercise`` (``exerciseId``) is the source
-  of truth, falling back to the browser's copy (flagged) for items generated before items were
-  stored.
+- **Microdrills, ladder rungs**: the stored ``microdrill_question`` / ``ladder_question``
+  (``exerciseId``) is the source of truth, falling back to the browser's copy (flagged, and stored
+  as a new exercise row) for items generated before items were stored.
+
+Recall and ghost answers record the question exactly as asked (the card shown and the text graded
+against), stored as a ``recall_question`` / ``ghost_question`` row when the answer is saved.
 
 Every code context checks the hard overrides (empty, not valid Python, no return when the
 reference returns) and offers a deterministic verdict: exact structural match (ghost: typed
@@ -19,7 +22,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.contracts.submission import SubmissionRecord
+from app.contracts.question_rows import code_question
+from app.contracts.submission import ExerciseCopy, SubmissionRecord
 from app.core import code_checks
 from app.models import AttemptCreate
 from app.repositories import exercise_repository, unified_catalog_repository
@@ -45,6 +49,27 @@ def _algorithm(stored: str | None, body: AttemptCreate) -> str:
     return stored or signal_registry_service.algorithm_for_tags(body.categoryTags)
 
 
+def _question(body: AttemptCreate, target: str, problem: dict[str, Any] | None):
+    """The recall or ghost question as asked: the card shown, and the text it is graded against."""
+    return code_question(
+        target=target,
+        category_tags=body.categoryTags,
+        card=body.generatedCard,
+        prompt=body.question or "",
+        title=body.cardTitle or "",
+        problem_slug=problem["slug"] if problem else None,
+    )
+
+
+def _exercise_record(
+    submitted: str, item: exercise_repository.StoredExercise | None, body: AttemptCreate, reference: str, *, algorithm: str | None,
+) -> SubmissionRecord:
+    if item:
+        return SubmissionRecord(user_answer=submitted, exercise_id=item["id"])
+    copy = ExerciseCopy(prompt=body.question or "", reference=reference, algorithm_slug=algorithm)
+    return SubmissionRecord(user_answer=submitted, exercise_copy=copy)
+
+
 class TotalRecallContextBuilder:
     modality = "total-recall"
 
@@ -67,9 +92,7 @@ class TotalRecallContextBuilder:
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(
-                user_answer=submitted, correct_answer=reference, problem_slug=problem["slug"] if problem else None,
-            ),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem)),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
             flags=flags,
@@ -91,9 +114,7 @@ class GhostRepContextBuilder:
             algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None, body),
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(
-                user_answer=submitted, correct_answer=target, problem_slug=problem["slug"] if problem else None,
-            ),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem)),
             deterministic_correct=code_checks.typed_exactly(target, submitted),
         )
 
@@ -102,8 +123,8 @@ async def _exercise(body: AttemptCreate, modality: str) -> exercise_repository.S
     item_id = (body.exerciseId or "").strip()
     if not item_id:
         return None
-    item = await exercise_repository.fetch_exercise(item_id)
-    if item is None or item["modality"] != modality:
+    item = await exercise_repository.fetch_exercise(item_id, modality)
+    if item is None:
         raise SubmissionContextError(f"{modality}_unknown_item", f"Unknown {modality} item {item_id!r}.")
     return item
 
@@ -134,7 +155,7 @@ class MicrodrillContextBuilder:
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, correct_answer=reference, exercise_id=item["id"] if item else None),
+            record=_exercise_record(submitted, item, body, reference, algorithm=_algorithm(None, body)),
             deterministic_correct=not overrides and (blanks_right or code_checks.structural_match(reference, submitted)),
             overrides=overrides,
             flags=() if item else (REFERENCE_FROM_CLIENT,),
@@ -161,7 +182,7 @@ class LadderContextBuilder:
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, correct_answer=reference, exercise_id=item["id"] if item else None),
+            record=_exercise_record(submitted, item, body, reference, algorithm="sliding-window"),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
             flags=() if item else (REFERENCE_FROM_CLIENT,),

@@ -2,9 +2,10 @@
 
 Postgres. The schema is built by [Alembic](https://alembic.sqlalchemy.org/) migrations written as raw SQL in [`backend/app/migrations/versions/`](../backend/app/migrations/versions/); there are no ORM models. Revision `0001` is the baseline ([`0001_baseline.sql`](../backend/app/migrations/versions/0001_baseline.sql), frozen), and each later revision is one change on top of it. Startup (`connect()` in `backend/app/database.py`) takes a Postgres advisory lock, runs `alembic upgrade head`, seeds the catalog if it changed, and seeds any missing default signals for every modality. See [Migrations](#migrations) below.
 
-The tables fall into three groups:
+The tables fall into four groups:
 
 - **Content catalog:** what you practice. Seeded from code at boot whenever the code catalogs change.
+- **Questions:** the question each answer answered, exactly as asked, one table per question type.
 - **Practice records:** what you did. Written by `POST /api/attempts`.
 - **Signal registry and settings:** how every modality's answers are graded, and the server-side grading, generation and practice settings. Signals are seeded once (insert-if-missing), then owned by `/admin`. See [grading.md](grading.md). The separate `signal_static` table holds a curated skill checklist.
 
@@ -18,17 +19,22 @@ erDiagram
     playlist ||--o{ playlist_problem_order : ""
     problem ||--o{ playlist_problem_order : ""
 
-    problem |o--o{ submission : "problem_slug"
-    multiple_choice_problem |o--o{ submission : "multiple_choice_problem_id"
+    mcq_question |o--o{ submission : "mcq_question_id"
+    recall_question |o--o{ submission : "recall_question_id"
+    ghost_question |o--o{ submission : "ghost_question_id"
+    microdrill_question |o--o{ submission : "microdrill_question_id"
+    ladder_question |o--o{ submission : "ladder_question_id"
+    problem |o--o{ recall_question : "problem_slug"
+    problem |o--o{ ghost_question : "problem_slug"
 
-    algorithm |o--o{ multiple_choice_problem : "algorithm_slug"
+    algorithm |o--o{ mcq_question : "algorithm_slug"
     algorithm |o..o{ signal_definition : "scope (or 'general')"
     signal_definition ||..o{ signal_definition_revision : "subject = key"
     submission ||--o| submission_evaluation : "submission_id"
     submission ||--o{ submission_signal : "submission_id"
     signal_definition ||--o{ submission_signal : "signal_definition_id"
-    generated_exercise ||--o{ submission : "exercise_id"
-    algorithm ||--o{ generated_exercise : "algorithm_slug"
+    algorithm |o--o{ microdrill_question : "algorithm_slug"
+    algorithm |o--o{ ladder_question : "algorithm_slug"
 
     algorithm {
         varchar slug PK
@@ -60,7 +66,7 @@ erDiagram
         int position "unique per playlist + order"
         jsonb metadata "tier, family, ..."
     }
-    multiple_choice_problem {
+    mcq_question {
         varchar id PK
         text question_text
         text explanation
@@ -68,23 +74,63 @@ erDiagram
         varchar correct_choice_id
         varchar algorithm_slug FK "nullable"
         varchar fingerprint UK
+        text_arr tags "the question's own tags"
+        jsonb legacy_card "card older clients sent, nullable"
         timestamptz created_at
         jsonb generation_trace "LLM exchanges that made it"
+    }
+    recall_question {
+        bigserial id PK
+        varchar problem_slug FK "source problem, nullable"
+        text title
+        text prompt
+        text target "exact text graded against"
+        varchar target_kind "full | algorithm | pseudo | …, nullable"
+        text_arr tags "the question's own tags"
+        jsonb card "card as shown, nullable"
+        char content_hash UK "sha256 of all of the above"
+        timestamptz created_at
+    }
+    ghost_question {
+        bigserial id PK
+        varchar problem_slug FK "same shape as recall_question"
+        text target
+        char content_hash UK
+    }
+    microdrill_question {
+        varchar id PK
+        varchar algorithm_slug FK "nullable"
+        text prompt
+        text reference "the correct solution"
+        jsonb metadata "template, answers, cardTitle…"
+        jsonb generation_trace
+        timestamptz created_at
+    }
+    ladder_question {
+        varchar id PK
+        varchar algorithm_slug FK "same shape as microdrill_question"
+        text prompt
+        text reference
+        jsonb metadata "starterCode, rungIndex…"
     }
     submission {
         bigserial id PK
         varchar session_id
-        varchar problem_slug FK
-        varchar multiple_choice_problem_id FK
-        varchar exercise_id FK "generated_exercise, nullable"
+        varchar interaction_id
         varchar modality "mcq | total-recall | ghost-rep | microdrill | ladder"
+        varchar card_id "deck card practised, nullable"
+        varchar mcq_question_id FK "exactly one question FK is set"
+        bigint recall_question_id FK
+        bigint ghost_question_id FK
+        varchar microdrill_question_id FK
+        varchar ladder_question_id FK
         text answer
-        text correct_answer
         bool successful
         int elapsed_ms
+        bool live_coach_used
         jsonb flow_context "flow bookkeeping (anchorCardId…), nullable"
         jsonb modality_context "modality facts (kind, line counts…)"
-        text_arr category_tags
+        text_arr context_tags "tags about how it was answered"
         timestamptz created_at
     }
     signal_definition {
@@ -159,16 +205,6 @@ erDiagram
         jsonb after
         timestamptz created_at
     }
-    generated_exercise {
-        varchar id PK
-        varchar modality "microdrill | ladder"
-        varchar algorithm_slug FK "nullable"
-        text prompt
-        text reference
-        jsonb metadata "template, answers, starterCode, rungIndex…"
-        jsonb generation_trace
-        timestamptz created_at
-    }
     app_setting {
         varchar key PK "grading | generation | practice"
         jsonb value
@@ -184,27 +220,38 @@ erDiagram
 | `algorithm` | One row per algorithm family (sliding window, heap, …). Signals scoped to an algorithm refer to its slug. | Seed (overwrites) |
 | `problem` | A practice card: its code, description (served as the prompt), hint and tags. Every problem belongs to one algorithm. | Seed |
 | `playlist`, `playlist_problem_order` | Ordered decks of problems. A playlist can have several named orders (`order_slug`). | Seed |
-| `multiple_choice_problem` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. MCQ grading scopes signals by `algorithm_slug`, falling back to the submission's tags. | Generated during practice |
-| `generated_exercise` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template and blank answers; a rung's starter code, technique and index) and `generation_trace`. | Generated during practice |
 
 ### Content rules
 
-- **`problem` is the single home for practice content:** core algorithms, meta questions, static playlist cards and generated cards. Do not add another table that stores titles, prompts, code, difficulty or tags; the architecture tests guard this.
+- **`problem` is the single home for practice content:** core algorithms, meta questions, static playlist cards and generated cards. Do not add another table that stores titles, prompts, code, difficulty or tags; the architecture tests guard this. The `*_question` tables are the exception: they record what one answer was asked, not catalog content.
 - **`source_type` records where a row came from:** `core-catalog`, `core-meta`, `static-playlist` or `generated-llm`. Generated cards are written straight to `problem`, with `generation_context` (which also records `llmUsed`).
 - **Playlists only organize:** `playlist` and `playlist_problem_order` reference problems by slug and never copy their content.
-- **Submissions keep a snapshot:** `submission.generated_card` stores the card exactly as shown, so history renders correctly even if the problem later changes.
-- **Resetting practice history** deletes `generated-llm` problems but never core or playlist rows.
-- **MCQs and generated exercises are separate on purpose:** they live in `multiple_choice_problem` and `generated_exercise`. A stored item is never edited, so every answer is graded against what was shown.
+- **Questions keep a snapshot:** `recall_question` / `ghost_question` store the card and target exactly as shown, so history renders correctly even if the problem later changes.
+- **Resetting practice history** deletes submissions, their recall and ghost questions, and `generated-llm` problems, but never core or playlist rows.
+- **Questions are separate from `problem` on purpose:** they live in the `*_question` tables (see [Questions](#questions)). A stored question is never edited, so every answer is graded against what was shown.
 - The Python and TypeScript catalogs in code (`backend/app/core/*catalog*.py`, `src/shared/data/`) are seed inputs and offline fallbacks; reads at runtime go through the repositories.
 - **Seeding is skipped when nothing changed:** the seed hashes the code catalogs plus the seeding code and stores the hash in `seed_state` (key `catalog`). A boot with a matching hash writes nothing. To force a reseed, `DELETE FROM seed_state WHERE key = 'catalog'` and restart.
-- **Retired core problems that have submissions are kept:** `submission.problem_slug` is `ON DELETE RESTRICT`, so the seed skips deleting them and logs a warning instead of failing the boot.
+- **Retired core problems that recall or ghost questions were built from are kept:** `recall_question.problem_slug` and `ghost_question.problem_slug` are `ON DELETE RESTRICT`, so the seed skips deleting them and logs a warning instead of failing the boot.
+
+## Questions
+
+Every answer points at the question it answered, in one table per question type. A question row is never edited, so every answer is graded, and shown in history, against exactly what was asked.
+
+| Table | Holds | Written by |
+|---|---|---|
+| `mcq_question` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), the algorithm it was generated for (`algorithm_slug`, when known) and its own `tags`. `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. `legacy_card` keeps the card older clients sent with an answer (before 0020). MCQ grading scopes signals by `algorithm_slug`, falling back to the submission's tags. | Generated during practice |
+| `recall_question`, `ghost_question` | A total-recall or ghost-rep question exactly as asked: a *variant* of a `problem` (a template target, the code with a blank filled, a subset of lines), so it is not the problem itself. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, `tags` the card's own tags. `content_hash` (sha256 of all of it) makes the same question asked twice one row. | `POST /api/attempts`, just before the submission |
+| `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. Exercises have no tags of their own. | Generated during practice |
 
 ## Practice records
 
-`submission` is the only table practice writes to. One row per answer, across every modality.
+`submission` holds one row per answer, across every modality. Practice also writes the recall or ghost question it answered (if not stored yet) in the same transaction.
 
 - `modality` picks the context builder and signal spec the grading pipeline uses (see [grading.md](grading.md)).
-- `problem_slug` links recall-style answers to a catalog problem. `multiple_choice_problem_id` links MCQ answers to their question. `exercise_id` links microdrill and Ladder answers to their stored exercise.
+- It holds only facts about the answer, plus **one foreign key to the question it answered**: `mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`. `submission_one_question_check` requires exactly one, and `submission_question_modality_check` requires it to match `modality`. Every question FK is `ON DELETE RESTRICT`.
+- `card_id` is the deck card being practised (any modality; the coach looks practice up by it).
+- `context_tags` are the tags the practice screen added about *how* the answer was given (`mode-*`, `flow-*`, `source-*`, `template-*`, `target-*`, …). The full list a reader sees as `categoryTags` is the question's tags followed by these; `contracts/question_rows.py` splits them on write, and the split round-trips exactly.
+- Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the old columns by name (`correct_answer`, `generated_card`, `category_tags`, `problem_slug`, `card_title`, `card_key`…), so read models and API shapes did not change.
 - `elapsed_ms`, `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) and `modality_context` (modality facts: line counts, the chosen option…) describe how the answer was given.
 - **`submission_evaluation`** (one row per graded submission) holds the evaluation's facts as columns: verdict, overall score (other score axes in `scores`), who decided correctness and with what label and confidence, answer-key agreement, flags, engine and model, and the spec reference. Feedback, the Jev and LLM traces and the spec snapshot are JSONB documents, read whole. `extra` keeps anything the columns can't express, verbatim, so nothing an old evaluation stored is lost.
 - **`submission_signal`** (one row per signal per graded submission) points at its `signal_definition` and records the `definition_version`, `role` and `weight` it was graded with; its `status` (scored, not applicable or unavailable); its 0–100 `score`; the raw answer in one typed column (`value_text`, `value_number` or `value_boolean`, named by `value_kind`; a check allows at most one); `confidence`, `note` and `evidence`; and who produced it (`source`: `jev`, `deterministic`, `llm-grader` for the retired LLM grader, or `answer-key`) and `model`. The correctness result is a row too (its definition is the modality's `correctness` row). `grade`, `rubric_placement`, `in_results`, `position` and `extra` let the evaluation JSON be rebuilt exactly.
@@ -287,3 +334,8 @@ Static skill statements:
 
 - **`0018`** creates `signal_static` and inserts the 102 sliding-window skill statements from the supplied checklist.
 - **`0019`** replaces those statements with 159 standalone atomic concepts and removes `signal_static.section_intro`.
+
+Question tables:
+
+- **`0020`** renames `multiple_choice_problem` to `mcq_question` (adding `tags` and `legacy_card`), splits `generated_exercise` into `microdrill_question` and `ladder_question`, creates `recall_question` and `ghost_question`, and adds `submission.card_id`, `context_tags` and the five question FKs. It backfills every submission with the app's own `code_question` / `code_question_id`, splitting its tags, then adds the one-question and modality checks.
+- **`0021`** rebuilds every submission's old question columns from its question row and `context_tags`, stops the upgrade on any difference, then drops `submission.correct_answer`, `generated_card`, `generated_card_id`, `category_tags`, `problem_slug`, `multiple_choice_problem_id`, `exercise_id` and the never-set `submission_id`, and drops `generated_exercise`.

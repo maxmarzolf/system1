@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from app.contracts.evaluation import Evaluation
+from app.contracts.question_rows import CodeQuestion
+from app.contracts.submission import SubmissionRecord
 from app.models import AttemptCreate
 from app.services import submission_store
 from app.services.read_models import common as read_common, history, overview
@@ -29,10 +31,12 @@ def test_create_attempt_forwards_multiple_choice_metadata(monkeypatch) -> None:
     })
 
     evaluation = Evaluation.model_validate({"version": 1, "verdict": "needs-work"})
-    result = asyncio.run(submission_store.create_attempt(body, successful=False, evaluation=evaluation))
+    record = SubmissionRecord(user_answer="A. x", mcq_question_id="mcq-1")
+    result = asyncio.run(submission_store.create_attempt(body, successful=False, evaluation=evaluation, record=record))
 
     assert result == {"saved": True, "attemptId": 91}
     assert captured["modality"] == "mcq"
+    assert captured["record"] is record and captured["card_id"] is None
     assert "target_source" not in captured
     # The evaluation is written relationally beside the submission; no flow was sent.
     assert captured["elapsed_ms"] == 875
@@ -55,7 +59,9 @@ def test_create_attempt_normalizes_legacy_activity_format(monkeypatch) -> None:
         "activityFormat": "multiple-choice",
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    result = asyncio.run(submission_store.create_attempt(
+        body, successful=True, evaluation=Evaluation(verdict="sound"), record=SubmissionRecord(user_answer="A", mcq_question_id="mcq-legacy"),
+    ))
 
     assert result == {"saved": True, "attemptId": 92}
     assert captured["session_id"] == "0000"
@@ -90,7 +96,8 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
         },
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    record = SubmissionRecord(user_answer="x", code_question=CodeQuestion(target="x"))
+    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 93}
     assert captured["session_id"] == "flow-1"
@@ -124,7 +131,8 @@ def test_create_attempt_prefers_explicit_session_id_over_flow_signal(monkeypatch
         "signals": {"flow": {"runId": "flow-signal-fallback"}},
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    record = SubmissionRecord(user_answer="x", code_question=CodeQuestion(target="x"))
+    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 94}
     assert captured["session_id"] == "flow-session-explicit"
@@ -487,3 +495,13 @@ def test_competency_terrain_falls_back_to_utc_for_unknown_timezones(monkeypatch)
     assert terrain["overall"] == {"competency": None, "weekChange": None, "trend": None, "days": []}
     assert captured["timezone_name"] == "UTC"
     assert terrain["algorithms"] == [] and terrain["cells"] == []
+
+
+def test_create_attempt_needs_the_question_it_answered() -> None:
+    body = AttemptCreate.model_validate({"cardId": "c", "mode": "main-recall"})
+    try:
+        asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=None))
+    except ValueError as error:
+        assert "question" in str(error)
+    else:  # pragma: no cover - the assertion above is the test
+        raise AssertionError("expected a ValueError")

@@ -4,8 +4,9 @@ import json
 from datetime import date, datetime
 from typing import Any, cast
 
-from app.contracts.catalog_ids import problem_slug_candidates
+from app.contracts.submission import SubmissionRecord
 from app.repositories.base import acquire_connection
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION, link_question
 from app.repositories.submission_signal_repository import attach_signals, definition_refs, insert_evaluation
 from app.repositories.types import (
     AlgorithmRow,
@@ -20,75 +21,47 @@ from app.repositories.types import (
 async def insert_submission_attempt_row(
     *,
     session_id: str,
-    card_id: str,
-    card_title: str,
-    question: str,
+    card_id: str | None,
     category_tags: list[str],
-    correct_answer: str,
-    user_answer: str,
-    mode: str,
+    record: SubmissionRecord,
     successful: bool,
     elapsed_ms: int,
     evaluation: dict[str, Any] | None,
     flow_context: dict[str, Any] | None,
     modality_context: dict[str, Any] | None,
     interaction_id: str,
-    generated_card_id: str | None,
-    generated_card_json: str | None,
     live_coach_used: bool,
     modality: str,
     created_at: datetime,
-    multiple_choice_problem_id: str | None = None,
-    problem_slug: str | None = None,
-    exercise_id: str | None = None,
 ) -> SubmissionInsertResult | None:
-    """Insert a submission with its evaluation (``submission_evaluation``) and one ``submission_signal``
-    row per signal, in one transaction. MCQ rows reference the stored problem the evaluator graded
-    against."""
-    del card_id, card_title, mode, question
-
-    normalized_correct_answer = str(correct_answer or "")
-    normalized_user_answer = str(user_answer or "")
-
+    """Insert a submission pointing at the question it answered (stored first if it is new), with
+    its evaluation (``submission_evaluation``) and one ``submission_signal`` row per signal, in one
+    transaction."""
     async with acquire_connection() as conn, conn.transaction():
-        if problem_slug is None and generated_card_id and modality != "mcq":
-            candidates = problem_slug_candidates([generated_card_id])
-            problem_slug = await conn.fetchval(
-                """
-                SELECT slug FROM problem
-                WHERE slug = ANY($1::text[])
-                ORDER BY array_position($1::text[], slug::text)
-                LIMIT 1
-                """,
-                candidates,
-            )
+        column, question_id, context = await link_question(
+            conn, modality=modality, category_tags=category_tags, record=record,
+        )
         row = await conn.fetchrow(
-            """
+            f"""
             INSERT INTO submission
-                (session_id, multiple_choice_problem_id, answer, category_tags,
-                 correct_answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
-                 generated_card_id, problem_slug, generated_card,
-                 live_coach_used, modality, created_at, exercise_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::text::jsonb,$9::text::jsonb,$10,$11,$12,$13,$14,$15,$16,$17)
+                (session_id, answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
+                 card_id, context_tags, {column}, live_coach_used, modality, created_at)
+            VALUES ($1,$2,$3,$4,$5::text::jsonb,$6::text::jsonb,$7,$8,$9,$10,$11,$12,$13)
             RETURNING id
             """,
             session_id or "0000",
-            multiple_choice_problem_id,
-            normalized_user_answer,
-            category_tags,
-            normalized_correct_answer,
+            str(record.user_answer or ""),
             successful,
             max(int(elapsed_ms or 0), 0),
             json.dumps(flow_context) if flow_context else None,
             json.dumps(modality_context) if modality_context is not None else None,
             interaction_id,
-            generated_card_id,
-            problem_slug,
-            generated_card_json,
+            card_id or None,
+            context,
+            question_id,
             live_coach_used,
             modality,
             created_at,
-            exercise_id,
         )
         if not row:
             return None
@@ -119,14 +92,14 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
             f"""
             SELECT
                 COALESCE(a.generated_card_id, a.multiple_choice_problem_id) AS tracked_card_id,
-                COALESCE(NULLIF(a.generated_card->>'title', ''), q.question_text, a.multiple_choice_problem_id) AS card_title,
+                COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS card_title,
                 a.category_tags AS category_tags,
                 a.successful,
                 a.created_at,
                 a.modality,
                 a.live_coach_used
-            FROM submission a
-            LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+            FROM {SUBMISSION_WITH_QUESTION} a
+            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             WHERE a.category_tags @> ARRAY['skill-map']::text[]
             ORDER BY a.created_at DESC
             """
@@ -146,7 +119,7 @@ attributed AS (
         a.id,
         m.slug AS algorithm,
         (a.created_at AT TIME ZONE $1)::date AS day
-    FROM submission a
+    FROM {SUBMISSION_WITH_QUESTION} a
     CROSS JOIN LATERAL unnest(a.category_tags) WITH ORDINALITY AS t(tag, position)
     JOIN tag_algorithm m ON m.tag = lower(t.tag)
     WHERE a.category_tags @> ARRAY['skill-map']::text[]
@@ -356,13 +329,13 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.modality_context,
                 a.multiple_choice_problem_id,
                 a.problem_slug,
-                COALESCE(NULLIF(a.generated_card->>'title', ''), a.generated_card_id, a.multiple_choice_problem_id) AS title,
+                COALESCE(a.card_title, a.generated_card_id, a.multiple_choice_problem_id) AS title,
                 COALESCE(q.question_text, NULLIF(a.generated_card->>'question', ''), NULLIF(a.generated_card->>'prompt', ''), '') AS question,
                 q.choices AS multiple_choice_choices,
                 q.correct_choice_id AS multiple_choice_correct_choice_id,
                 q.generation_trace AS multiple_choice_generation_trace
-            FROM submission a
-            LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+            FROM {SUBMISSION_WITH_QUESTION} a
+            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             WHERE a.created_at >= $1 AND a.created_at < $2
               AND a.category_tags @> ARRAY['skill-map']::text[]
             ORDER BY a.created_at ASC, a.id ASC

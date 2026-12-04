@@ -85,7 +85,7 @@ async def _seed_problem(problem_id: str) -> None:
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint)
             VALUES ($1, 'Which heap keeps the kth largest at the root?', '[{"id": "A", "text": "Min-heap of size k"}, {"id": "B", "text": "Max-heap of size k"}, {"id": "C", "text": "Min-heap of all n"}, {"id": "D", "text": "A sorted list"}]'::jsonb, 'A', $1)
             """,
             problem_id,
@@ -97,8 +97,8 @@ async def _seed_problem(problem_id: str) -> None:
 async def _cleanup_problem(problem_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = $1", problem_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", problem_id)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = $1", problem_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", problem_id)
     finally:
         await conn.close()
 

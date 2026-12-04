@@ -174,15 +174,16 @@ async def _write_taxonomy(conn: asyncpg.Connection, rows: dict[str, list[tuple[A
         rows["problem"],
     )
 
-    # Core problems dropped from the code catalog. A problem with submissions is
-    # kept (submission.problem_slug is ON DELETE RESTRICT) rather than aborting boot.
+    # Core problems dropped from the code catalog. A problem some recall or ghost question was
+    # built from is kept (those FKs are ON DELETE RESTRICT) rather than aborting boot.
     current_slugs = [row[0] for row in rows["problem"]]
     await conn.execute(
         """
         DELETE FROM problem p
         WHERE p.source_type IN ('core-catalog', 'core-meta')
           AND p.slug <> ALL($1::text[])
-          AND NOT EXISTS (SELECT 1 FROM submission s WHERE s.problem_slug = p.slug)
+          AND NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.slug)
+          AND NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.slug)
         """,
         current_slugs,
     )

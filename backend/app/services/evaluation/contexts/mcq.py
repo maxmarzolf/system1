@@ -1,4 +1,4 @@
-"""MCQ context: the stored ``multiple_choice_problem`` row is the source of truth.
+"""MCQ context: the stored ``mcq_question`` row is the source of truth.
 
 The client only says which row and which choice it picked; the question, choices and answer
 key come from the database. The answer key is the deterministic verdict.
@@ -89,11 +89,7 @@ class McqContextBuilder:
             algorithm_slug=context.algorithm_slug or signal_registry_service.algorithm_for_tags(body.categoryTags),
             state=context.jev_state(),
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(
-                user_answer=_choice_text(context.submitted_answer),
-                correct_answer=_choice_text(context.correct_answer),
-                multiple_choice_problem_id=context.problem_id,
-            ),
+            record=SubmissionRecord(user_answer=_choice_text(context.submitted_answer), mcq_question_id=context.problem_id),
             deterministic_correct=context.answer_key_correct,
             deterministic_is_key=True,
         )

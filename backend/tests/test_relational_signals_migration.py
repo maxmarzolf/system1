@@ -158,7 +158,7 @@ def _run(body: Callable[[str], Awaitable[object]]) -> object:
 
 async def _migrate_and_read(url: str) -> dict:
     ids = await _seed_at_0015(url)
-    await _upgrade(url, "head")
+    await _upgrade(url, "0017")
     conn = await asyncpg.connect(url)
     try:
         signals = [dict(row) for row in await conn.fetch(
@@ -248,7 +248,7 @@ async def _missing_row_stops_the_drop(url: str) -> dict:
     finally:
         await conn.close()
     try:
-        await _upgrade(url, "head")
+        await _upgrade(url, "0017")
         error = None
     except RuntimeError as exc:
         error = str(exc)
