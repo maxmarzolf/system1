@@ -35,8 +35,7 @@ describe('competency display helpers', () => {
     expect(competencyFill(75)).toBe('color-mix(in srgb, var(--hc-accent) 50%, var(--hc-warning))')
     expect(competencyFill(150)).toContain('var(--hc-accent) 100%')
     expect([daysAgo(0), daysAgo(1), daysAgo(9)]).toEqual(['today', 'yesterday', '9 days ago'])
-    expect(practiceHref({ slug: 'heap', kind: 'algorithm' })).toBe('/practice?focusPattern=heap')
-    expect(practiceHref({ slug: 'skeletons', kind: 'playlist' })).toBe('/practice?playlist=skeletons')
+    expect(practiceHref({ slug: 'heap' })).toBe('/practice?focusPattern=heap')
   })
 })
 
@@ -198,7 +197,7 @@ describe('CompetencySection', () => {
       freeFallDays: 10,
       overall: { competency: 50, weekChange: 0, trend: 'maintaining', days: [{ date: '2026-03-01', competency: 50 }] },
       unpractised: [],
-      algorithms: [competencyAlgorithm({ slug: 'heap', name: 'Heap', competency: 50, kind: 'playlist', answers: 1, daysSince: 1 })],
+      algorithms: [competencyAlgorithm({ slug: 'heap', name: 'Heap', competency: 50, answers: 1, daysSince: 1 })],
       days: ['2026-03-01'],
       cells: [competencyCell('heap', '2026-03-01', 50, true)],
     }

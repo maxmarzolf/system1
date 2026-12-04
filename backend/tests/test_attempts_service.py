@@ -257,12 +257,11 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             "count": 1,
         }
     ]
-    # The grid's rows: catalog algorithms in order, then the static playlists.
-    assert overview["algorithms"][:2] == [
+    # The grid's rows: catalog algorithms in order, and nothing else (no playlist rows).
+    assert overview["algorithms"] == [
         {"algorithm": "Sliding Window", "slug": "sliding-window"},
         {"algorithm": "Binary Search", "slug": "binary-search"},
     ]
-    assert {"algorithm": "Google", "slug": "google"} in overview["algorithms"]
     assert "algorithms" not in activity
 
 
@@ -381,7 +380,7 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
             {"algorithm": "heap", "day": date(2026, 1, 2), "observed": False, "answers": 0, "signals": 0,
              "average": None, "competency": 68.6, "last_practised": date(2026, 1, 1),
              "last_average": 70.0, "days_since": 1, "standing": "review", "free_fall": True},
-            {"algorithm": "skeletons", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
+            {"algorithm": "graphs", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
              "average": 40.0, "competency": 40.0, "last_practised": date(2026, 1, 2),
              "last_average": 40.0, "days_since": 0, "standing": "learn", "free_fall": False},
             {"algorithm": "sliding-window", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
@@ -394,6 +393,7 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
             {"algorithm_slug": "sliding-window", "algorithm_name": "Sliding Window"},
             {"algorithm_slug": "trees", "algorithm_name": "Trees"},
             {"algorithm_slug": "heap", "algorithm_name": "Heap"},
+            {"algorithm_slug": "graphs", "algorithm_name": "Graphs"},
         ]
 
     async def _grading():
@@ -431,9 +431,9 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
     assert captured["signals"] == {"timezone_name": "America/New_York", "per_side": history.SIGNALS_PER_SIDE}
     assert terrain["decayPerDay"] == 0.05
     # Catalog order, today's (latest) competency, answers summed.
-    sliding, heap, skeletons = terrain["algorithms"]
+    sliding, heap, graphs = terrain["algorithms"]
     assert sliding == {
-        "slug": "sliding-window", "name": "Sliding Window", "kind": "algorithm", "answers": 1, "competency": 90.0,
+        "slug": "sliding-window", "name": "Sliding Window", "answers": 1, "competency": 90.0,
         "lastPractised": "2026-01-02", "lastAverage": 90.0, "daysSince": 0, "standing": "strong",
         "freeFall": False, "strongestSignals": [], "weakestSignals": [],
     }
@@ -449,11 +449,10 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
         "trend": "regressing",
         "days": [{"date": "2026-01-01", "competency": 70.0}, {"date": "2026-01-02", "competency": 66.2}],
     }
-    # Known but never practised, in catalog order (a static playlist with no answers included).
-    assert terrain["unpractised"][0] == {"slug": "trees", "name": "Trees", "kind": "algorithm"}
-    assert {"slug": "google", "name": "Google", "kind": "playlist"} in terrain["unpractised"]
+    # Known but never practised, in catalog order; playlists are not rows.
+    assert terrain["unpractised"] == [{"slug": "trees", "name": "Trees"}]
     assert (heap["competency"], heap["daysSince"], heap["lastPractised"], heap["standing"]) == (68.6, 1, "2026-01-01", "review")
-    assert (skeletons["kind"], skeletons["name"], skeletons["standing"]) == ("playlist", "Skeletons", "learn")
+    assert (graphs["name"], graphs["standing"]) == ("Graphs", "learn")
     assert terrain["days"] == ["2026-01-01", "2026-01-02"]
     assert terrain["cells"][1] == {
         "algorithm": "heap", "date": "2026-01-02", "competency": 68.6, "observed": False,

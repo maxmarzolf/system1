@@ -943,8 +943,6 @@ export interface components {
             daysSince: number;
             /** Freefall */
             freeFall: boolean;
-            /** Kind */
-            kind: string;
             /** Lastaverage */
             lastAverage: number;
             /** Lastpractised */
@@ -2559,8 +2557,6 @@ export interface components {
         TemplateMode: "algorithm";
         /** UnpractisedAlgorithm */
         UnpractisedAlgorithm: {
-            /** Kind */
-            kind: string;
             /** Name */
             name: string;
             /** Slug */

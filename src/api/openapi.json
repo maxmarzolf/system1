@@ -776,10 +776,6 @@
             "title": "Freefall",
             "type": "boolean"
           },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
           "lastAverage": {
             "title": "Lastaverage",
             "type": "number"
@@ -818,7 +814,6 @@
         "required": [
           "slug",
           "name",
-          "kind",
           "answers",
           "competency",
           "lastPractised",
@@ -3879,10 +3874,6 @@
       "UnpractisedAlgorithm": {
         "additionalProperties": true,
         "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3894,8 +3885,7 @@
         },
         "required": [
           "slug",
-          "name",
-          "kind"
+          "name"
         ],
         "title": "UnpractisedAlgorithm",
         "type": "object"

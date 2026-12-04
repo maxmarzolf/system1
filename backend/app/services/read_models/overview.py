@@ -6,7 +6,6 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone, tzinfo
 
 from app.core import taxonomy
-from app.core.static_playlists import static_playlist_activity_rows
 from app.models import SkillMapNode
 from app.repositories.attempts_repository import (
     fetch_algorithm_rows,
@@ -132,15 +131,12 @@ def build_skill_map_overview(
     history_days: int | None = 42,
     history_tz: tzinfo = timezone.utc,
 ) -> SkillMapOverviewPayload:
-    """The grid's algorithms (catalog order, then static playlists) and its daily work."""
+    """The grid's algorithms (catalog order) and its daily work."""
     names: dict[str, str] = {}
     for row in algorithm_rows:
         name = str(row["algorithm_name"])
         slug = str(row.get("algorithm_slug") or taxonomy.algorithm_slug(name))
         names.setdefault(slug, name)
-    static_playlists = static_playlist_activity_rows()
-    for item in static_playlists:
-        names[str(item["slug"])] = str(item["algorithm"])
     return {
         "algorithms": [{"algorithm": name, "slug": slug} for slug, name in names.items()],
         "ghostRepActivity": _build_ghost_rep_activity(

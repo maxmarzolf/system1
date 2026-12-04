@@ -98,14 +98,11 @@ class CompetencyOverall(ApiModel):
 class UnpractisedAlgorithm(ApiModel):
     slug: str
     name: str
-    kind: str
 
 
 class CompetencyAlgorithm(ApiModel):
     slug: str
     name: str
-    # 'algorithm' (practise with focusPattern) or 'playlist' (practise with playlist).
-    kind: str
     answers: int
     # Today's competency (decayed since the last practice).
     competency: float
