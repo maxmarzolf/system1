@@ -870,7 +870,7 @@ export default function CompetencyTerrain({
             {/* Portaled to <body> so it draws above the pinned nav. */}
             {tooltip ? createPortal(<DotTooltip tooltip={tooltip} />, document.body) : null}
             <p className="signal-hologram-hint" aria-hidden="true">{viewMode === 'activity'
-              ? 'Daily work hologram · week by week · color shows competency · click a bright day for submissions'
+              ? 'Daily work hologram · week by week · color shows submissions · click a bright day for submissions'
               : `Peaks are strong · unpractised days fade ${decayPercent}/day · drag to rotate · ⌘/Ctrl + scroll to zoom · hover for details`}</p>
           </div>
         </>
