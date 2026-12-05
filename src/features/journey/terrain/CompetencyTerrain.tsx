@@ -130,11 +130,13 @@ function mountHologram(
   const accent = cssColor('--hc-accent', '#6fc3df')
   const partial = cssColor('--hc-warning', '#cca700')
   const failing = cssColor('--hc-error', '#f48771')
+  const spectrumColor = (t: number) =>
+    t < 0.5 ? accent.clone().lerp(partial, t / 0.5) : partial.clone().lerp(failing, (t - 0.5) / 0.5)
   // Peaks (high competency) glow in the accent color, falling through warning to error in the valleys.
-  const competencyColor = (competency: number) => {
-    const t = 1 - Math.min(Math.max(competency / 100, 0), 1)
-    return t < 0.5 ? accent.clone().lerp(partial, t / 0.5) : partial.clone().lerp(failing, (t - 0.5) / 0.5)
-  }
+  const competencyColor = (competency: number) => spectrumColor(1 - Math.min(Math.max(competency / 100, 0), 1))
+  // One submission is cool; each additional submission shifts the day toward the warm end.
+  const submissionHeat = (count: number) => 1 - Math.pow(Math.max(count, 1), -0.75)
+  const submissionColor = (count: number) => spectrumColor(submissionHeat(count))
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -271,7 +273,6 @@ function mountHologram(
   const tilePitch = 0.78
   const terrainDates = new Map(terrain.days.map((date, index) => [date, index]))
   const algorithmIndices = new Map(algorithms.map((algorithm, index) => [algorithm.slug, index]))
-  const overallCompetency = new Map(terrain.overall.days.map((day) => [day.date, day.competency]))
   const tiles = Array.from({ length: activityColumns * activityRows }, (_, slot) => {
     const column = Math.floor(slot / activityRows)
     const row = slot % activityRows
@@ -283,12 +284,6 @@ function mountHologram(
       (row - (activityRows - 1) / 2) * tilePitch,
     )
     const dayIndex = day ? terrainDates.get(day.date) : undefined
-    const practiced = day?.segments.filter((segment) => segment.count > 0)
-      .map((segment) => dayIndex === undefined ? null : grid.cells[algorithmIndices.get(segment.slug) ?? -1]?.[dayIndex])
-      .filter((cell): cell is CompetencyCell => Boolean(cell)) ?? []
-    const competency = practiced.length
-      ? practiced.reduce((sum, cell) => sum + cell.competency, 0) / practiced.length
-      : day ? overallCompetency.get(day.date) : undefined
     const algorithmIndex = day?.segments.map((segment) => algorithmIndices.get(segment.slug)).find((index) => index !== undefined)
       ?? slot % Math.max(algorithms.length, 1)
     const origin = new THREE.Vector3(
@@ -296,7 +291,7 @@ function mountHologram(
       dayIndex === undefined ? 0.04 : yOf(heightAt(algorithmIndex, dayIndex)) + 0.04,
       dayIndex === undefined ? -TIME_DEPTH / 2 : zOf(dayIndex),
     )
-    return { day, count, competency, origin, destination }
+    return { day, count, origin, destination }
   })
   const tileGeometry = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
   const tileFrameMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
@@ -312,7 +307,7 @@ function mountHologram(
   const frameColor = cssColor('--hc-fg-dim', '#7c8791').multiplyScalar(0.5)
   const selectedColor = cssColor('--hc-fg', '#ffffff')
   const backgroundColor = cssColor('--hc-bg', '#080b11')
-  // Match the history grid's white hover outline without changing a tile's competency tint.
+  // Match the history grid's white hover outline without changing a tile's submission tint.
   const outlineShape = new THREE.Shape()
   outlineShape.moveTo(-0.5, -0.5)
   outlineShape.lineTo(0.5, -0.5)
@@ -347,14 +342,15 @@ function mountHologram(
     hoverOutline.visible = index !== null && tileFrames.visible
     positionHoverOutline()
   }
-  for (const [index, tile] of tiles.entries()) {
-    const color = tile.competency === undefined ? accent : competencyColor(tile.competency)
-    tileFills.setColorAt(index, backgroundColor.clone().lerp(color, tile.count ? 0.32 : tile.day ? 0.07 : 0.02))
-  }
+  const emptyDayColor = backgroundColor.clone().lerp(accent, 0.07)
+  const fillerColor = backgroundColor.clone().lerp(accent, 0.02)
+  for (const [index, tile] of tiles.entries()) tileFills.setColorAt(index,
+    tile.count ? backgroundColor.clone().lerp(submissionColor(tile.count), 0.32 + 0.16 * submissionHeat(tile.count))
+      : tile.day ? emptyDayColor : fillerColor)
   const setSelectedDate = (date: string | null) => {
     for (const [index, tile] of tiles.entries()) {
       const color = tile.day?.date === date ? selectedColor
-        : tile.count ? competencyColor(tile.competency ?? 100)
+        : tile.count ? submissionColor(tile.count)
         : tile.day ? frameColor : frameColor.clone().multiplyScalar(0.5)
       tileFrames.setColorAt(index, color)
     }
