@@ -15,6 +15,7 @@ class FakeRenderer {
   rendered = 0
   disposed = false
   scene: THREE.Scene | null = null
+  camera: THREE.Camera | null = null
   cameraPosition: THREE.Vector3 | null = null
   cameraUp: THREE.Vector3 | null = null
   constructor() {
@@ -27,6 +28,7 @@ class FakeRenderer {
   render(scene: THREE.Scene, camera: THREE.Camera) {
     this.rendered += 1
     this.scene = scene
+    this.camera = camera
     this.cameraPosition = camera.position.clone()
     this.cameraUp = camera.up.clone()
   }
@@ -105,7 +107,7 @@ const renderTerrain = (props: Parameters<typeof CompetencyTerrain>[0] = {}) =>
   )
 
 describe('CompetencyTerrain', () => {
-  it('morphs the hologram into a square day grid and back without a DOM overlay', async () => {
+  it('morphs the hologram into the weekly day grid and back without a DOM overlay', async () => {
     mockFetch([{ match: '/api/history/competency', body: terrain }])
     const onSelectDate = vi.fn()
     const activity = {
@@ -128,22 +130,22 @@ describe('CompetencyTerrain', () => {
       if (object instanceof THREE.InstancedMesh) tileMeshes.push(object)
     })
     expect(tileMeshes).toHaveLength(2)
-    expect(tileMeshes[0].count).toBe(9)
+    expect(tileMeshes[0].count).toBe(7)
     expect(tileMeshes[0].visible).toBe(true)
     const lastTile = new THREE.Matrix4()
-    tileMeshes[0].getMatrixAt(8, lastTile)
+    tileMeshes[0].getMatrixAt(6, lastTile)
     expect(new THREE.Vector3().setFromMatrixPosition(lastTile).y).toBeCloseTo(0.04)
     expect(renderers[0].cameraPosition?.x).toBeCloseTo(0)
     expect(renderers[0].cameraPosition!.y).toBeGreaterThan(original.y)
     expect(renderers[0].cameraUp?.z).toBeCloseTo(-1)
     const canvas = renderers[0].domElement
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
-    tileHits = [{ instanceId: 5 }] // three leading slots, then Mar 1, Mar 2, Mar 3
+    tileHits = [{ instanceId: 2 }] // Sunday Mar 1, Monday Mar 2, Tuesday Mar 3
     fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
     expect(await screen.findByRole('status')).toHaveTextContent('Mar 3')
     fireEvent.click(canvas, { clientX: 400, clientY: 300 })
     expect(onSelectDate).toHaveBeenCalledWith('2026-03-03')
-    const stage = screen.getByRole('button', { name: /Square daily work hologram/ })
+    const stage = screen.getByRole('button', { name: /Daily work calendar hologram/ })
     fireEvent.focus(stage)
     fireEvent.keyDown(stage, { key: 'ArrowLeft' })
     expect(stage).toHaveAccessibleName(expect.stringContaining('Focused Mar 1'))
@@ -155,6 +157,57 @@ describe('CompetencyTerrain', () => {
     expect(tileMeshes[0].visible).toBe(false)
     expect(renderers).toHaveLength(1)
     expect(renderers[0].cameraPosition?.x).toBeCloseTo(original.x)
+  })
+
+  it('fits a wide year-style calendar with square cells and terrain-colored active days', async () => {
+    mockFetch([{ match: '/api/history/competency', body: terrain }])
+    const activity = {
+      windowEnd: '2026-04-25',
+      days: Array.from({ length: 56 }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
+        segments: index === 0 || index === 2 ? [{ slug: 'heap', count: 1 }] : [],
+      })),
+    }
+    renderTerrain({ activity, onSelectDate: vi.fn() })
+    await screen.findByRole('img', { name: /3D terrain of competency/ })
+    runFrames()
+    await userEvent.click(screen.getByRole('button', { name: 'Daily work' }))
+    runFrames(performance.now() + 2000)
+
+    const meshes: THREE.InstancedMesh[] = []
+    renderers[0].scene?.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) meshes.push(object)
+    })
+    const frames = meshes[0]
+    expect(frames.count).toBe(70) // eight real weeks plus two filler weeks, seven days each
+    const first = new THREE.Matrix4()
+    const bottom = new THREE.Matrix4()
+    const last = new THREE.Matrix4()
+    frames.getMatrixAt(0, first)
+    frames.getMatrixAt(6, bottom)
+    frames.getMatrixAt(69, last)
+    const firstPosition = new THREE.Vector3().setFromMatrixPosition(first)
+    const bottomPosition = new THREE.Vector3().setFromMatrixPosition(bottom)
+    const lastPosition = new THREE.Vector3().setFromMatrixPosition(last)
+    expect(lastPosition.x - firstPosition.x).toBeGreaterThan(bottomPosition.z - firstPosition.z)
+    const camera = renderers[0].camera!
+    camera.updateMatrixWorld()
+    expect(Math.abs(firstPosition.project(camera).x)).toBeLessThan(0.9)
+    expect(Math.abs(lastPosition.project(camera).x)).toBeLessThan(0.9)
+    const scale = new THREE.Vector3()
+    first.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale)
+    expect(scale.x).toBeCloseTo(scale.z)
+
+    const pointCloud = renderers[0].scene?.getObjectByProperty('type', 'Points') as THREE.Points
+    const pointColor = pointCloud.geometry.getAttribute('color')
+    const terrainHeapColor = new THREE.Color(pointColor.getX(0), pointColor.getY(0), pointColor.getZ(0))
+    const dayColor = new THREE.Color()
+    frames.getColorAt(0, dayColor)
+    expect(dayColor.r).toBeCloseTo(terrainHeapColor.r)
+    expect(dayColor.g).toBeCloseTo(terrainHeapColor.g)
+    expect(dayColor.b).toBeCloseTo(terrainHeapColor.b)
+    frames.getColorAt(2, dayColor)
+    expect(dayColor.r).not.toBeCloseTo(terrainHeapColor.r)
   })
 
   it('summarizes the history and builds the scene', async () => {

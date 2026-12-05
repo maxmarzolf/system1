@@ -15,6 +15,9 @@ export function activityWeeks(days: DailyWorkDay[]): (DailyWorkDay | null)[][] {
   return Array.from({ length: slots.length / 7 }, (_, index) => slots.slice(index * 7, index * 7 + 7))
 }
 
+/** Decorative weeks after the last day, shared by the history grid and hologram. */
+export const activityFillerWeeks = (weekCount: number) => Math.round(weekCount / 4)
+
 /** A label for each week that starts a new month (the first week only if a full label fits). */
 export function monthLabels(weeks: (DailyWorkDay | null)[][]): { week: number; label: string }[] {
   const labels: { week: number; label: string }[] = []

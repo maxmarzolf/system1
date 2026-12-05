@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatCalendarDate, formatCalendarWeekday } from '@/shared/lib/dailyWork'
 import SubmissionDetail from './SubmissionDetail'
-import { activityWeeks, dayWork, monthLabels } from './activityGrid'
+import { activityFillerWeeks, activityWeeks, dayWork, monthLabels } from './activityGrid'
 
 export type DailyWorkSegment = {
   slug: string
@@ -57,7 +57,7 @@ export default function DailyWorkHistory({
   // The hovered (or focused) day reads out in the header; a tooltip would widen the scrolling grid.
   const [hovered, setHovered] = useState<string | null>(null)
   const weeks = useMemo(() => activityWeeks(activity?.days ?? []), [activity])
-  const fillerWeeks = Math.round(weeks.length / 4)
+  const fillerWeeks = activityFillerWeeks(weeks.length)
   const months = useMemo(() => monthLabels(weeks), [weeks])
   const work = useMemo(() => new Map((activity?.days ?? []).map((day) => [day.date, dayWork(day)])), [activity])
   const names = useMemo(() => new Map(algorithmOrder.map((algorithm) => [algorithm.slug, algorithm.algorithm])), [algorithmOrder])

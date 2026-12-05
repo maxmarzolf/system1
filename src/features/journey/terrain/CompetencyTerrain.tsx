@@ -8,6 +8,7 @@ import { formatCalendarDate } from '@/shared/lib/dailyWork'
 import { dayTicks, nearestCell, terrainGrid, type CompetencyCell, type CompetencyTerrainData } from './terrainLayout'
 import { useTheme } from '@/app/theme'
 import type { DailyWorkActivity } from '../DailyWorkHistory'
+import { activityFillerWeeks, activityWeeks } from '../activityGrid'
 
 type Tooltip =
   | { kind: 'terrain'; x: number; y: number; cell: CompetencyCell; algorithm: string }
@@ -142,7 +143,7 @@ function mountHologram(
   container.appendChild(renderer.domElement)
 
   const scene = new THREE.Scene()
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200)
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300)
   const algorithms = terrain.algorithms
   const grid = terrainGrid(terrain)
   const dayCount = terrain.days.length
@@ -261,25 +262,33 @@ function mountHologram(
   const pointCloud = new THREE.Points(pointGeometry, pointMaterial)
   terrainShape.add(pointCloud)
 
-  // The same hologram becomes a square calendar. Every tile starts inside the terrain at its
-  // day (and, when possible, its practised algorithm), then travels to a flat day matrix.
+  // The same hologram becomes the history's week-by-week calendar. Every tile starts inside
+  // the terrain at its day (and, when possible, its practised algorithm).
   const activityDays = activity?.days ?? []
-  const activitySide = Math.max(Math.ceil(Math.sqrt(activityDays.length)), 1)
-  const leadingSlots = activitySide * activitySide - activityDays.length
+  const weeks = activityWeeks(activityDays)
+  const activityColumns = Math.max(weeks.length + activityFillerWeeks(weeks.length), 1)
+  const activityRows = 7
   const tilePitch = 0.78
   const terrainDates = new Map(terrain.days.map((date, index) => [date, index]))
   const algorithmIndices = new Map(algorithms.map((algorithm, index) => [algorithm.slug, index]))
-  const tiles = Array.from({ length: activitySide * activitySide }, (_, slot) => {
-    const day = activityDays[slot - leadingSlots]
+  const overallCompetency = new Map(terrain.overall.days.map((day) => [day.date, day.competency]))
+  const tiles = Array.from({ length: activityColumns * activityRows }, (_, slot) => {
+    const column = Math.floor(slot / activityRows)
+    const row = slot % activityRows
+    const day = weeks[column]?.[row] ?? null
     const count = day?.segments.reduce((total, segment) => total + segment.count, 0) ?? 0
-    const column = slot % activitySide
-    const row = Math.floor(slot / activitySide)
     const destination = new THREE.Vector3(
-      (column - (activitySide - 1) / 2) * tilePitch,
+      (column - (activityColumns - 1) / 2) * tilePitch,
       0.04,
-      (row - (activitySide - 1) / 2) * tilePitch,
+      (row - (activityRows - 1) / 2) * tilePitch,
     )
     const dayIndex = day ? terrainDates.get(day.date) : undefined
+    const practiced = day?.segments.filter((segment) => segment.count > 0)
+      .map((segment) => dayIndex === undefined ? null : grid.cells[algorithmIndices.get(segment.slug) ?? -1]?.[dayIndex])
+      .filter((cell): cell is CompetencyCell => Boolean(cell)) ?? []
+    const competency = practiced.length
+      ? practiced.reduce((sum, cell) => sum + cell.competency, 0) / practiced.length
+      : day ? overallCompetency.get(day.date) : undefined
     const algorithmIndex = day?.segments.map((segment) => algorithmIndices.get(segment.slug)).find((index) => index !== undefined)
       ?? slot % Math.max(algorithms.length, 1)
     const origin = new THREE.Vector3(
@@ -287,7 +296,7 @@ function mountHologram(
       dayIndex === undefined ? 0.04 : yOf(heightAt(algorithmIndex, dayIndex)) + 0.04,
       dayIndex === undefined ? -TIME_DEPTH / 2 : zOf(dayIndex),
     )
-    return { day, count, origin, destination }
+    return { day, count, competency, origin, destination }
   })
   const tileGeometry = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
   const tileFrameMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
@@ -302,11 +311,16 @@ function mountHologram(
   tileFills.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   const frameColor = cssColor('--hc-fg-dim', '#7c8791').multiplyScalar(0.5)
   const selectedColor = cssColor('--hc-fg', '#ffffff')
-  const emptyColor = cssColor('--hc-bg', '#080b11').lerp(frameColor, 0.04)
-  for (const [index, tile] of tiles.entries()) tileFills.setColorAt(index, tile.count ? accent : emptyColor)
+  const backgroundColor = cssColor('--hc-bg', '#080b11')
+  for (const [index, tile] of tiles.entries()) {
+    const color = tile.competency === undefined ? accent : competencyColor(tile.competency)
+    tileFills.setColorAt(index, backgroundColor.clone().lerp(color, tile.count ? 0.32 : tile.day ? 0.07 : 0.02))
+  }
   const setSelectedDate = (date: string | null) => {
     for (const [index, tile] of tiles.entries()) {
-      const color = tile.day?.date === date ? selectedColor : tile.day ? frameColor : frameColor.clone().multiplyScalar(0.5)
+      const color = tile.day?.date === date ? selectedColor
+        : tile.count ? competencyColor(tile.competency ?? 100)
+        : tile.day ? frameColor : frameColor.clone().multiplyScalar(0.5)
       tileFrames.setColorAt(index, color)
     }
     if (tileFrames.instanceColor) tileFrames.instanceColor.needsUpdate = true
@@ -430,7 +444,8 @@ function mountHologram(
   let fittedDistance = 20
   let dolly = reduceMotion ? 0 : REVEAL_DOLLY
   const placeCamera = () => camera.position.copy(target).addScaledVector(viewDirection, fittedDistance * (1 + dolly))
-  const overheadPosition = () => target.clone().add(new THREE.Vector3(0, fittedDistance * 1.25, 0.001))
+  let activityDistance = 20
+  const overheadPosition = () => target.clone().add(new THREE.Vector3(0, activityDistance, 0.001))
   const resize = () => {
     const { clientWidth, clientHeight } = container
     if (!clientWidth || !clientHeight) return
@@ -441,6 +456,11 @@ function mountHologram(
     const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2)
     const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect)
     fittedDistance = (sceneRadius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov))) * 0.8
+    const historyWidth = document.querySelector<HTMLElement>('.daily-work-history .activity-grid-weeks')?.getBoundingClientRect().width ?? 0
+    const availableWidth = Math.min(historyWidth || clientWidth * 0.9, clientWidth * 0.9)
+    const widthDistance = activityColumns * tilePitch * clientHeight / (2 * Math.tan(verticalHalfFov) * availableWidth)
+    const depthDistance = (activityRows * tilePitch / 2 + Math.abs(target.z)) / Math.tan(verticalHalfFov) * 1.12
+    activityDistance = Math.max(widthDistance, depthDistance)
     if (viewMode === 'activity') {
       if (cameraTransition) cameraTransition.destination.copy(overheadPosition())
       else {
@@ -804,13 +824,13 @@ export default function CompetencyTerrain({
             }}
             onKeyDown={onActivityKeyDown}
             aria-label={viewMode === 'activity'
-              ? `Square daily work hologram: ${activity?.days.length ?? 0} days, oldest to newest. ${keyboardDate ? `Focused ${formatCalendarDate(keyboardDate)}. ` : ''}Use arrow keys to move between practised days and Enter to see submissions.`
+              ? `Daily work calendar hologram: ${activity?.days.length ?? 0} days in weekly columns, oldest to newest. ${keyboardDate ? `Focused ${formatCalendarDate(keyboardDate)}. ` : ''}Use arrow keys to move between practised days and Enter to see submissions.`
               : `3D terrain of competency per algorithm per day; peaks are strong, and days without practice decay ${decayPercent} per day. Today: ${summary}. Drag to rotate; pinch or hold Ctrl or Command and scroll to zoom.`}
           >
             {/* Portaled to <body> so it draws above the pinned nav. */}
             {tooltip ? createPortal(<DotTooltip tooltip={tooltip} />, document.body) : null}
             <p className="signal-hologram-hint" aria-hidden="true">{viewMode === 'activity'
-              ? 'Daily work hologram · oldest to newest · click a bright day for submissions'
+              ? 'Daily work hologram · week by week · color shows competency · click a bright day for submissions'
               : `Peaks are strong · unpractised days fade ${decayPercent}/day · drag to rotate · ⌘/Ctrl + scroll to zoom · hover for details`}</p>
           </div>
         </>
