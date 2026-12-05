@@ -124,3 +124,7 @@ Each answer's time was stored twice: in `submission.elapsed_ms` and as the value
 ## 15. Modalities and algorithms can be switched off
 
 Going straight to practice could produce any modality for any algorithm; the only way to narrow it was to target one algorithm from Journey. There was no way to turn a modality or algorithm off, for testing or because it was broken. The practice settings on /admin now list every modality and algorithm with a switch. One server guard (`practice_availability`) enforces them: a switched-off one is left out of decks and skipped by the adaptive flow, and asking for it directly (generating, grading, its own deck) is refused with a 409. The practice page, Tune's Flow editor and Journey hide or disable it too. Nothing is deleted; past answers still show.
+
+## 16. Signal versions count content changes and can be restored
+
+Signal versions skipped numbers: archiving and restoring a signal bumped its version without changing what it grades with, so ghost-rep `completionTime` went 1, 2, 3 with the same content, and nothing kept each version's content to go back to. Now a version is a content change. Archive, restore and a save that changes nothing keep the number, and `signal_definition_version` stores every version's content. Migration 0027 rebuilt the versions from the revision log and renumbered `completionTime` (and the 7 answers graded with it) to v1. Admin's Versions panel lists each version with what it changed and how many answers it graded, and restores any older one as a new version, the correctness question included.

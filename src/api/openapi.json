@@ -3202,6 +3202,72 @@
         "title": "SignalTryResult",
         "type": "object"
       },
+      "SignalVersion": {
+        "additionalProperties": true,
+        "description": "One version of a signal: its content (API field names), how it was made, and how many graded rows used it.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "content": {
+            "additionalProperties": true,
+            "title": "Content",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "graded": {
+            "title": "Graded",
+            "type": "integer"
+          },
+          "restoredFrom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restoredfrom"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "content",
+          "action",
+          "createdAt",
+          "graded"
+        ],
+        "title": "SignalVersion",
+        "type": "object"
+      },
+      "SignalVersionRestored": {
+        "additionalProperties": true,
+        "properties": {
+          "restoredFrom": {
+            "title": "Restoredfrom",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "restoredFrom"
+        ],
+        "title": "SignalVersionRestored",
+        "type": "object"
+      },
       "SkeletonApplicability": {
         "properties": {
           "applicationAbstraction": {
@@ -4550,6 +4616,133 @@
           }
         },
         "summary": "Restore Signal",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/signals/{modality}/{key}/versions": {
+      "get": {
+        "description": "Every version of a signal, newest first; ``directive`` (or ``correctness``) for the correctness question.",
+        "operationId": "signal_versions_api_admin_signals__modality___key__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modality",
+            "required": true,
+            "schema": {
+              "title": "Modality",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SignalVersion"
+                  },
+                  "title": "Response Signal Versions Api Admin Signals  Modality   Key  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signal Versions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/signals/{modality}/{key}/versions/{version}/restore": {
+      "post": {
+        "description": "Make an older version's content the signal's next version. ``body.version`` is the version loaded.",
+        "operationId": "restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modality",
+            "required": true,
+            "schema": {
+              "title": "Modality",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalVersionRestored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Signal Version",
         "tags": [
           "admin"
         ]

@@ -188,7 +188,10 @@ via `core/signals/defaults.py`:
 | Ladder | Jev (0.6) | completeness, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | — |
 
 Edits made on the Admin page are stored rows, and the next grading uses them. Each change is
-recorded as a revision. The spec reference stored with every evaluation (algorithm, modality,
+recorded as a revision. A signal's version counts content changes (archiving and restoring keep
+it), each version's content is kept, and every signal row records the version it was graded
+with. Admin's Versions panel lists them with how many answers each graded, and restores any
+older one as the next version. The spec reference stored with every evaluation (algorithm, modality,
 version, hash), together with the full snapshot, records exactly what an answer was graded with.
 
 ## Written feedback

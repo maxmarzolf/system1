@@ -113,7 +113,7 @@ Every `core/llm` call logs its provider, model, latency and tokens at INFO. Insi
 
 ### Editing signals and settings: `/api/admin/signals/{modality}…`, `/api/admin/settings`
 
-`signal_admin_service` validates every write with `domain/signal_definition_rules.py` (422 with per-field errors). It writes through `signal_definition_repository`, which checks the row's `version` (409 if stale) and appends a `signal_definition_revision`.
+`signal_admin_service` validates every write with `domain/signal_definition_rules.py` (422 with per-field errors). It writes through `signal_definition_repository`, which checks the row's `version` (409 if stale) and appends a `signal_definition_revision`. A content change also bumps `version` and stores the new version's content in `signal_definition_version`; archive, restore and a save that changes nothing keep the number. `GET …/{key}/versions` lists them and `POST …/{key}/versions/{n}/restore` makes version n's content the next version (`directive` names the correctness question).
 
 "Try it" grades one stored item of the modality with the unsaved draft (one Jev call) and saves nothing. Settings are saved per section (`grading`, `generation`, `practice`) in `app_setting`, versioned the same way (409 if stale). There is no admin token for now.
 

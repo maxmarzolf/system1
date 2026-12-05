@@ -32,6 +32,7 @@ erDiagram
     algorithm |o--o{ mcq_question : "algorithm_slug"
     algorithm |o..o{ signal_definition : "scope (or 'general')"
     signal_definition ||..o{ signal_definition_revision : "subject = key"
+    signal_definition ||--|{ signal_definition_version : "definition_id"
     submission ||--o| submission_evaluation : "submission_id"
     submission ||--o{ submission_signal : "submission_id"
     signal_definition ||--o{ submission_signal : "signal_definition_id"
@@ -198,9 +199,17 @@ erDiagram
     signal_definition_revision {
         bigserial id PK
         varchar subject
-        varchar action "seed | create | update | archive | restore"
+        varchar action "seed | create | update | archive | restore | revert"
         jsonb before
         jsonb after
+        timestamptz created_at
+    }
+    signal_definition_version {
+        bigint definition_id PK, FK
+        int version PK "counts content changes"
+        jsonb content "the writable columns"
+        varchar action "seed | create | update | revert"
+        int restored_from "for a revert, nullable"
         timestamptz created_at
     }
     app_setting {
@@ -268,7 +277,8 @@ The registry tables make grading data-driven for every modality. See [backend-ar
   - Every write must send the current `version`. A stale version is a 409.
   - Each modality's **correctness question** is its `correctness` row (role `correctness`): wording, weight and `source` (`jev`, or `deterministic` to let the modality's exact check decide) are editable through Admin's correctness editor; its labels are always `"1"` and `"0"`. It never appears in the signal lists.
   - Signal keys found in old evaluations with no definition (the retired LLM grader's `syntax`) have **archived** definitions, so every stored signal points at one.
-- **`signal_definition_revision`:** an append-only log of every seed, create, update, archive and restore, with before and after snapshots. `subject` is `<modality>:<key>`, so the correctness question's history is `<modality>:correctness`.
+- **`signal_definition_revision`:** an append-only log of every seed, create, update, archive, restore and revert, with before and after snapshots. `subject` is `<modality>:<key>`, so the correctness question's history is `<modality>:correctness`.
+- **`signal_definition_version`:** every version of every definition, the correctness question included, with its content (the writable columns). **A version is a content change:** an edit or a restored older version makes the next one; archiving, restoring the status and a save that changes nothing keep the number. `submission_signal.definition_version` names the version an answer was graded with, so its content is always here. Restoring version N (`POST /api/admin/signals/{modality}/{key}/versions/{N}/restore`) writes N's content as a new version with `action = 'revert'` and `restored_from = N`; the status is kept.
 
 - **`app_setting`:** one JSON document per settings section (`grading`, `generation`, `practice`), validated by `services/app_settings_service.py` and versioned like signals (409 if stale). A missing section uses the defaults. `practice` also holds `disabledModalities` and `disabledAlgorithms`, the modalities and algorithms switched off for practice (see [backend-architecture.md](backend-architecture.md#switching-modalities-and-algorithms-off)).
 
@@ -345,4 +355,5 @@ Elapsed time and submission columns:
 
 - **`0024`** restores any archived `completionTime` definition, checks every timing row that holds a value against `submission.elapsed_ms` (it stops the upgrade on a mismatch), fills the value of rubric-only timing rows that had none, gives every other measured answer a timing row outside its grade, checks every time reads back from the signal rows, then drops `submission.elapsed_ms`. Stored evaluations read back unchanged.
 - **`0025`** checks every submission's `modality` matches its question FK (it stops the upgrade on a mismatch), then drops `submission_question_modality_check`, `submission_modality_check`, and the `modality`, `session_id` and `interaction_id` columns.
+- **`0027`** creates `signal_definition_version` and allows `revert` in the revision log. It rebuilds each definition's versions from its revision log, newest first (the live row, then each update's `before` over the version after it), stopping if an update's `after` disagrees with the version it made or an answer was graded with a version the log can't place. Archive and restore no longer count, so versions are renumbered, with `submission_signal.definition_version` and the revision log's version numbers (ghost-rep `completionTime` went from 3 to 1).
 - **`0026`** stops if any `modality_context` still holds 0021's legacy copies. It adds `card_id` (indexed) to the recall, ghost, microdrill and ladder question tables and fills it from their answers, stopping if a question was answered from different cards or if any answer's card key would change. Answers that carried `missedLineCount` get a `missedLines` signal row outside their grade holding that count (creating the definition from frozen defaults if needed). It then drops `idx_submission_card_id_created_at` and `submission.modality_context` and `card_id`.
