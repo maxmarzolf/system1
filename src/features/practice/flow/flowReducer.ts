@@ -67,6 +67,12 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
 export type FlowMove = { flow: PracticeFlowState }
 
 /** Begin a flow with its first local step or the backend's adaptive recommendation. */
+/** A new flow run's id (saved with each answer in the flow context). */
+export const createRunId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `run-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+
 export function planFlowStart(config: FlowConfig, card: Flashcard, recommendation: FlowRecommendation | null, runId: string, random = Math.random): FlowMove {
   if (config.mode === 'adaptive' && !recommendation) throw new Error('Adaptive recommendation is required')
   const first = config.mode === 'adaptive' ? recommendation! : nextFlowStep(config, 0, random)

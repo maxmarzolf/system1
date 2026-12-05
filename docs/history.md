@@ -112,3 +112,7 @@ Journey, Competency and the coach used to credit each answer to the first of its
 ## 12. Elapsed time is a signal
 
 Each answer's time was stored twice: in `submission.elapsed_ms` and as the value of its `completionTime` signal row. Now it lives only in the signal row, and migration 0024 moved every measured time there (older answers that the timing signal hadn't graded got a row outside their grade) and dropped the column. Signals that need the app to measure something, like speed, declare the measurement they read; without it they are unavailable rather than scored, which fixed unmeasured answers scoring 100 for speed. The timing signal can no longer be archived, only reweighted.
+
+## 13. Submissions lose modality, session and interaction ids
+
+`submission.modality` restated which question FK an answer has (each modality has its own question table), so readers now derive it from the FK. `session_id` was never a session (a copy of the interaction id or the flow's run id, then `'0000'` once nothing sent one), and `interaction_id` was a per-answer id the browser minted that nothing read. Migration 0025 checked every modality against its question and dropped the three columns. The practice screen stopped minting interaction ids, and `/api/coach/history` entries no longer carry `sessionId` or `interactionId`.

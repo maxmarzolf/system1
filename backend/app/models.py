@@ -54,9 +54,6 @@ class AttemptCreate(BaseModel):
     userAnswer: str | None = None
     mode: GameMode
     elapsedMs: int = Field(default=0, ge=0)
-    sessionId: str | None = Field(default=None, max_length=80)
-    flowRunId: str | None = Field(default=None, max_length=80)
-    interactionId: str | None = None
     generatedCardId: str | None = None
     generatedCard: dict[str, Any] | None = None
     multipleChoiceProblemId: str | None = Field(default=None, max_length=80)
@@ -87,17 +84,6 @@ class AttemptCreate(BaseModel):
         if isinstance(modality_signals, dict) and modality_signals.get("kind") == "ghost-rep":
             return SubmissionModality.ghost_rep
         return SubmissionModality.total_recall
-
-    def resolved_session_id(self) -> str:
-        for value in (self.sessionId, self.flowRunId):
-            if value and value.strip():
-                return value.strip()
-        flow_signals = self.signals.get("flow") if isinstance(self.signals, dict) else None
-        if isinstance(flow_signals, dict):
-            run_id = flow_signals.get("runId")
-            if isinstance(run_id, str) and run_id.strip():
-                return run_id.strip()[:80]
-        return "0000"
 
 
 # ─── Response schemas ───
@@ -181,8 +167,6 @@ class CoachPracticeHistoryRequest(BaseModel):
 
 class CoachPracticeHistoryEntry(BaseModel):
     attemptId: int
-    sessionId: str = ""
-    interactionId: str = ""
     cardId: str = ""
     cardTitle: str = ""
     question: str = ""

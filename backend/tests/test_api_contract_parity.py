@@ -66,7 +66,6 @@ def test_coach_history_endpoint_contract(monkeypatch) -> None:
             "entries": [
                 {
                     "attemptId": 42,
-                    "interactionId": "interaction-42",
                     "cardId": "card-42",
                     "cardTitle": "Card Title",
                     "question": "What is X?",

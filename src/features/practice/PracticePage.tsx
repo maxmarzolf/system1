@@ -307,10 +307,9 @@ function PracticePage() {
   const submitMultipleChoice = async () => {
     const mcqCard = activeMultipleChoiceCard
     if (currentPracticeMode !== 'multiple-choice' || !mcqCard || !hasDeck || hasAnsweredCurrent || (!isFlowActive && session.finished)) return
-    const interactionId = recall.ensureInteractionId()
     await mcq.submit(
       mcqCard,
-      (selectedChoice, elapsedMs) => submit(mcqDraft(mcqCard, selectedChoice.id, { elapsedMs, interactionId })),
+      (selectedChoice, elapsedMs) => submit(mcqDraft(mcqCard, selectedChoice.id, { elapsedMs })),
       (saved, elapsedMs) => {
         if (!isFlowActive) completeCardInSession(saved.successful, elapsedMs)
       },
@@ -450,8 +449,8 @@ function PracticePage() {
       provider={requestLlmProvider}
       theme={theme}
       onClose={panels.closeLadder}
-      onSave={(question, answer, elapsedMs, interactionId, rungIndex, rep) => submit(
-        ladderDraft(question, answer, { elapsedMs, interactionId }, { technique: ladderTechnique, rungIndex, rep }, cardContext),
+      onSave={(question, answer, elapsedMs, rungIndex, rep) => submit(
+        ladderDraft(question, answer, { elapsedMs }, { technique: ladderTechnique, rungIndex, rep }, cardContext),
         { inFlow: false },
       )}
     />
@@ -465,7 +464,7 @@ function PracticePage() {
       actionKey={flowMicroDrillActionKey}
       primaryActionRef={flowMicroDrillPrimaryActionRef}
       onPrimaryActionStateChange={flowState.setMicroDrillAction}
-      onSave={(drill, answer, elapsedMs, interactionId) => submit(microdrillDraft(drill, answer, { elapsedMs, interactionId }, cardContext))}
+      onSave={(drill, answer, elapsedMs) => submit(microdrillDraft(drill, answer, { elapsedMs }, cardContext))}
     />
   ) : (
     <div className="card-grid">

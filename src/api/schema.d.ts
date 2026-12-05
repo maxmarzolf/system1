@@ -709,16 +709,12 @@ export interface components {
             elapsedMs?: number;
             /** Exerciseid */
             exerciseId?: string | null;
-            /** Flowrunid */
-            flowRunId?: string | null;
             /** Generatedcard */
             generatedCard?: {
                 [key: string]: unknown;
             } | null;
             /** Generatedcardid */
             generatedCardId?: string | null;
-            /** Interactionid */
-            interactionId?: string | null;
             /**
              * Livecoachused
              * @default false
@@ -737,8 +733,6 @@ export interface components {
             question?: string | null;
             /** Selectedchoiceid */
             selectedChoiceId?: string | null;
-            /** Sessionid */
-            sessionId?: string | null;
             /** Signals */
             signals?: {
                 [key: string]: unknown;
@@ -796,11 +790,6 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * Interactionid
-             * @default
-             */
-            interactionId?: string;
-            /**
              * Livecoachused
              * @default false
              */
@@ -815,11 +804,6 @@ export interface components {
              * @default
              */
             question?: string;
-            /**
-             * Sessionid
-             * @default
-             */
-            sessionId?: string;
             signals?: components["schemas"]["SubmissionSignals"];
             /**
              * Successful

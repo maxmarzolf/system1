@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/api/client'
 import { mockFetch } from '@/test/fetch'
-import { buildAttemptBody, createInteractionId, rejectionReason, submissionFailureMessage, submitAnswer, type SubmissionDraft } from './submission'
+import { createRunId } from '../flow/flowReducer'
+import { buildAttemptBody, rejectionReason, submissionFailureMessage, submitAnswer, type SubmissionDraft } from './submission'
 
 const draft = (overrides: Partial<SubmissionDraft> = {}): SubmissionDraft => ({
   modality: 'total-recall',
@@ -10,7 +11,6 @@ const draft = (overrides: Partial<SubmissionDraft> = {}): SubmissionDraft => ({
   answer: 'def f(): return 1',
   reference: 'def f(): return 1',
   elapsedMs: 1200,
-  interactionId: 'i-1',
   llmProvider: 'openai',
   ...overrides,
 })
@@ -25,7 +25,6 @@ describe('buildAttemptBody', () => {
       generatedCardId: 'card-1',
       generatedCard: { id: 'card-1', prompt: 'Write it' },
       selectedChoiceId: undefined,
-      sessionId: 'run-9',
       liveCoachUsed: false,
       modality: 'total-recall',
       signals: { flow: { runId: 'run-9', stage: 'recall' }, modality: { exact: true, kind: 'total-recall' } },
@@ -33,8 +32,10 @@ describe('buildAttemptBody', () => {
   })
 
   it('sends MCQ as the selected choice and the stored problem, with no code fields', () => {
-    const body = buildAttemptBody(draft({ modality: 'mcq', answer: 'B', multipleChoiceProblemId: 'mcq-1', sessionId: 's-1', flowSignals: null }))
-    expect(body).toMatchObject({ selectedChoiceId: 'B', multipleChoiceProblemId: 'mcq-1', sessionId: 's-1', modality: 'mcq' })
+    const body = buildAttemptBody(draft({ modality: 'mcq', answer: 'B', multipleChoiceProblemId: 'mcq-1', flowSignals: null }))
+    expect(body).toMatchObject({ selectedChoiceId: 'B', multipleChoiceProblemId: 'mcq-1', modality: 'mcq' })
+    expect(body).not.toHaveProperty('sessionId')
+    expect(body).not.toHaveProperty('interactionId')
     expect(body.userAnswer).toBeUndefined()
     expect(body.correctAnswer).toBeUndefined()
     expect(body.generatedCard).toBeUndefined()
@@ -69,13 +70,13 @@ describe('submitAnswer', () => {
   })
 })
 
-describe('createInteractionId', () => {
+describe('createRunId', () => {
   it('mints unique ids, with or without crypto.randomUUID', () => {
-    expect(createInteractionId()).not.toBe(createInteractionId())
+    expect(createRunId()).not.toBe(createRunId())
     const original = crypto.randomUUID
     Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
     try {
-      expect(createInteractionId()).toMatch(/^interaction-\d+-/)
+      expect(createRunId()).toMatch(/^run-\d+-/)
     } finally {
       Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true })
     }

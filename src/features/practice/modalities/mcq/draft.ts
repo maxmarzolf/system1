@@ -5,7 +5,7 @@ import type { MultipleChoiceCard } from '@/features/practice/lib/types'
 export const mcqDraft = (
   card: MultipleChoiceCard,
   choiceId: string,
-  timing: { elapsedMs: number; interactionId: string },
+  timing: { elapsedMs: number },
 ): ModalityDraft => ({
   modality: 'mcq',
   card,

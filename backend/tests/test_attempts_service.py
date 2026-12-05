@@ -64,7 +64,6 @@ def test_create_attempt_normalizes_legacy_activity_format(monkeypatch) -> None:
     ))
 
     assert result == {"saved": True, "attemptId": 92}
-    assert captured["session_id"] == "0000"
     assert captured["modality"] == "mcq"
 
 
@@ -103,7 +102,6 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
     result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 93}
-    assert captured["session_id"] == "flow-1"
     assert captured["modality"] == "ghost-rep"
     assert "elapsed_ms" not in captured
     assert captured["evaluation"] == Evaluation(verdict="sound").to_stored()
@@ -118,7 +116,7 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
     assert captured["modality_context"] == {"kind": "ghost-rep", "missedLineCount": 2}
 
 
-def test_create_attempt_prefers_explicit_session_id_over_flow_signal(monkeypatch) -> None:
+def test_create_attempt_ignores_the_ids_older_clients_send(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
     async def _insert(**kwargs):
@@ -131,6 +129,7 @@ def test_create_attempt_prefers_explicit_session_id_over_flow_signal(monkeypatch
         "mode": "main-recall",
         "sessionId": "flow-session-explicit",
         "flowRunId": "flow-run-fallback",
+        "interactionId": "interaction-1",
         "signals": {"flow": {"runId": "flow-signal-fallback"}},
     })
 
@@ -138,7 +137,8 @@ def test_create_attempt_prefers_explicit_session_id_over_flow_signal(monkeypatch
     result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 94}
-    assert captured["session_id"] == "flow-session-explicit"
+    assert not {"session_id", "interaction_id"} & set(captured)
+    assert captured["flow_context"] == {"runId": "flow-signal-fallback"}  # the run id is kept with the flow
 
 
 def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:

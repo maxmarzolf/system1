@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { RecallCodeEditorHandle } from '@/features/practice/editor/RecallCodeEditor'
 import { normalizeTyping } from '@/features/practice/lib/inlineNotes'
 import type { Evaluation } from '@/shared/evaluation/evaluation'
-import { createInteractionId } from '@/features/practice/submission/submission'
 import { computeLineReview, extractFlowGhostFocusedInput, firstIncompleteGhostLineNumber, nextGhostLineNumber, summarizeRecallAttempt } from '@/features/practice/lib/lineReview'
 import { rejectionReason } from '@/features/practice/submission/submission'
 import type { AttemptPayload, MultipleChoiceSpecimenFocus, RecallAttemptSnapshot, SubmissionFailureModalState, SubmissionSaveResponse, SupportLayer, TemplateMode } from '@/features/practice/lib/types'
@@ -55,7 +54,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   const [closeEnough, setCloseEnough] = useState(false)
   const [inlineTaskProgress, setInlineTaskProgress] = useState(0)
   const [minHeight, setMinHeight] = useState<number | undefined>(undefined)
-  const [interactionId, setInteractionId] = useState('')
   const [aiCompletionShown, setAiCompletionShown] = useState(false)
   const [aiCompletionStatus, setAiCompletionStatus] = useState('')
   const [historyByKey, setHistoryByKey] = useState<Record<string, RecallAttemptSnapshot[]>>({})
@@ -77,13 +75,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   const feedback = evaluation?.feedback && Object.keys(evaluation.feedback).length > 0 ? evaluation.feedback as object : null
   const latest = phase === 'submitted' ? history[history.length - 1] ?? null : null
 
-  /** The interaction this answer belongs to, minting one if typing never started it. */
-  const ensureInteractionId = () => {
-    const id = interactionId || createInteractionId()
-    if (!interactionId) setInteractionId(id)
-    return id
-  }
-
   const reset = () => {
     setPhase('preview')
     setMinHeight(undefined)
@@ -91,7 +82,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setInlineTaskProgress(0)
     setStartedAt(null)
     setCloseEnough(false)
-    setInteractionId('')
     setAiCompletionShown(false)
     setEvaluating(false)
     setError('')
@@ -114,7 +104,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       setInput('')
       pendingGhostLine.current = null
     }
-    setInteractionId(createInteractionId())
   }
 
   const start = () => {
@@ -140,7 +129,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setPhase('typing')
     setInlineTaskProgress((current) => Math.max(current, input.split('\n').filter((line) => line.trim().length > 0).length))
     setStartedAt(Date.now())
-    setInteractionId(createInteractionId())
   }
 
   const change = (nextValue: string, context: { cursorLineNumber: number }) => {
@@ -168,7 +156,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   const submit = async () => {
     if (!options.active || blocked || phase !== 'typing' || pending.current) return
     const { target, supportLayer } = options
-    const id = ensureInteractionId()
     const elapsedMs = Math.max(Date.now() - (startedAt ?? Date.now()), 1)
     const inputLines = submissionInput.split('\n')
     const isGhostRep = supportLayer === 'ghost-reps'
@@ -189,7 +176,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       correctAnswer: target,
       userAnswer: submissionInput,
       elapsedMs,
-      interactionId: id,
       templateMode: options.templateMode,
       supportLayer,
       // AI assistance is persisted through the existing readiness signal.
@@ -274,7 +260,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     failure,
     editorRef,
     previewRef,
-    ensureInteractionId,
     reset,
     resetHistory: () => { setHistoryByKey({}); setEvaluationByKey({}) },
     start,

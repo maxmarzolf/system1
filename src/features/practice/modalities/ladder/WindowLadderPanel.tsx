@@ -5,7 +5,6 @@ import { LADDER_REPS_PER_RUNG, LADDER_RUNGS, type SlidingWindowTechnique } from 
 import type { AppTheme } from '@/app/theme'
 import EvaluationResult from '@/shared/evaluation/EvaluationResult'
 import { feedbackText, type SubmitResponse } from '@/shared/evaluation/evaluation'
-import { createInteractionId } from '@/features/practice/submission/submission'
 import { useSubmission } from '@/features/practice/submission/useSubmission'
 import { matchesHotkey } from '@/shared/lib/hotkeys'
 
@@ -76,7 +75,7 @@ export default function SlidingWindowLadder({
   technique: SlidingWindowTechnique
   provider: string
   theme: AppTheme
-  onSave: (question: LadderQuestion, answer: string, elapsedMs: number, interaction: string, rungIndex: number, rep: number) => Promise<SubmitResponse | null>
+  onSave: (question: LadderQuestion, answer: string, elapsedMs: number, rungIndex: number, rep: number) => Promise<SubmitResponse | null>
   onClose: () => void
 }) {
   const storageKey = `system1-ladder-v1:${cardId}:${technique}`
@@ -92,7 +91,6 @@ export default function SlidingWindowLadder({
   const [loading, setLoading] = useState(true)
   const [complete, setComplete] = useState(initialProgress.complete)
   const startedAt = useRef(Date.now())
-  const questionInteraction = useRef(createInteractionId())
 
   useEffect(() => {
     const counted = Boolean(result?.successful)
@@ -132,7 +130,6 @@ export default function SlidingWindowLadder({
         setQuestion(next)
         setAnswer(next.starterCode)
         startedAt.current = Date.now()
-        questionInteraction.current = createInteractionId()
       } catch (caught) {
         if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to generate a Ladder question.')
       } finally {
@@ -148,7 +145,7 @@ export default function SlidingWindowLadder({
     setError('')
     await submission.submit(
       question, answer, Math.max(1, Date.now() - startedAt.current),
-      questionInteraction.current, request.rungIndex, request.rep,
+      request.rungIndex, request.rep,
     )
   }
 

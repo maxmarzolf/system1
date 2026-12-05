@@ -4,7 +4,6 @@ import { api, unwrap } from '@/api/client'
 import type { AppTheme } from '@/app/theme'
 import EvaluationResult from '@/shared/evaluation/EvaluationResult'
 import type { SubmitResponse } from '@/shared/evaluation/evaluation'
-import { createInteractionId } from '@/features/practice/submission/submission'
 import { useSubmission } from '@/features/practice/submission/useSubmission'
 import { MicroDrillBlankEditor, MicroDrillInstructions } from './MicroDrillEditor'
 import type { FlowMicroDrill, FlowMicroDrillPrimaryActionState } from '@/features/practice/lib/types'
@@ -17,7 +16,7 @@ export default function MicroDrillCard({ title, prompt, target, tags, focus, rep
   context: FlowGenerationContext
   theme: AppTheme; syntaxTheme: Record<string, CSSProperties>
   actionKey: string
-  onSave: (drill: FlowMicroDrill, answer: string, elapsedMs: number, interactionId: string) => Promise<SubmitResponse | null>
+  onSave: (drill: FlowMicroDrill, answer: string, elapsedMs: number) => Promise<SubmitResponse | null>
   primaryActionRef: { current: () => void }
   onPrimaryActionStateChange: (state: FlowMicroDrillPrimaryActionState) => void
 }) {
@@ -29,7 +28,6 @@ export default function MicroDrillCard({ title, prompt, target, tags, focus, rep
   const { result, saving } = submission
   const error = generationError || submission.error
   const startedAt = useRef(0)
-  const interactionId = useRef(createInteractionId())
   // Generated once per card: later context changes don't regenerate the drill.
   const [generationContext] = useState(context)
   useEffect(() => {
@@ -57,7 +55,7 @@ export default function MicroDrillCard({ title, prompt, target, tags, focus, rep
 
   const submit = async () => {
     if (!drill || !answer.complete || result) return
-    await submission.submit(drill, answer.code, Math.max(1, Date.now() - startedAt.current), interactionId.current)
+    await submission.submit(drill, answer.code, Math.max(1, Date.now() - startedAt.current))
   }
 
   useEffect(() => {

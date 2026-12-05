@@ -6,8 +6,6 @@ from typing import Any, TypedDict
 
 class PracticeHistoryRow(TypedDict):
     attemptId: int
-    sessionId: str
-    interactionId: str
     cardId: str
     cardTitle: str
     question: str
@@ -24,8 +22,6 @@ class PracticeHistoryRow(TypedDict):
 
 class PracticeHistoryEntry(TypedDict):
     attemptId: int
-    sessionId: str
-    interactionId: str
     cardId: str
     cardTitle: str
     question: str

@@ -20,8 +20,8 @@ relevant part of this page.
 | Microdrill | `microdrill` | Fills the blanks in a template | `microdrill_question` row written when the drill was generated |
 | Ladder | `ladder` | Writes one rung of a graded problem ladder | `ladder_question` row written when the rung was generated |
 
-The ids are shared by the backend (`signal_definition.modality`, `submission.modality`) and the
-frontend (`src/shared/modality.ts`).
+The ids are shared by the backend (`signal_definition.modality`; a submission's modality is the
+table of the question it answered) and the frontend (`src/shared/modality.ts`).
 
 If the stored item can't be found (an old card, or an exercise generated before items were
 stored), code modalities fall back to the reference the browser sent. The evaluation is then
@@ -266,8 +266,10 @@ The one disagreement was an answer with no `return` that Jev called correct, whi
 
 ## Adding a modality
 
-1. Add the id to `MODALITIES` (`core/signals/defaults.py`, `src/shared/modality.ts`) and to the
-   database check constraints (a migration).
+1. Add the id to `MODALITIES` (`core/signals/defaults.py`, `src/shared/modality.ts`), give it a
+   question table and a `submission` FK to it (a migration: add the FK to
+   `submission_one_question_check`), and add a branch for it to the derived `modality` in
+   `question_repository.SUBMISSION_WITH_QUESTION`.
 2. Write its defaults module in `core/signals/`: a directive, signals and state fields.
 3. Write a `ContextBuilder` in `services/evaluation/contexts/` and register it in
    `register_default_context_builders`.

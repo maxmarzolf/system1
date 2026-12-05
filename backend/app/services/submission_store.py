@@ -45,14 +45,12 @@ async def create_attempt(
     modality = body.resolved_modality().value
     flow_context, modality_context = _contexts(body, modality=modality)
     row = await insert_submission_attempt_row(
-        session_id=body.resolved_session_id(),
         card_id=body.generatedCardId,
         record=record,
         successful=successful,
         evaluation=evaluation.to_stored(),
         flow_context=flow_context,
         modality_context=modality_context,
-        interaction_id=body.interactionId,
         live_coach_used=body.liveCoachUsed,
         modality=modality,
         created_at=now,

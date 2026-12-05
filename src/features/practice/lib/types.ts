@@ -108,8 +108,6 @@ export type AttemptPayload = {
   correctAnswer: string
   userAnswer: string
   elapsedMs: number
-  sessionId?: string
-  interactionId: string
   templateMode: TemplateMode
   supportLayer: SupportLayer
   // Ladder rungs are practised outside a flow, so they are not a flow modality.
