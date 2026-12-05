@@ -24,7 +24,6 @@ async def insert_submission_attempt_row(
     card_id: str | None,
     record: SubmissionRecord,
     successful: bool,
-    elapsed_ms: int,
     evaluation: dict[str, Any] | None,
     flow_context: dict[str, Any] | None,
     modality_context: dict[str, Any] | None,
@@ -41,15 +40,14 @@ async def insert_submission_attempt_row(
         row = await conn.fetchrow(
             f"""
             INSERT INTO submission
-                (session_id, answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
+                (session_id, answer, successful, flow_context, modality_context, interaction_id,
                  card_id, {column}, live_coach_used, modality, created_at)
-            VALUES ($1,$2,$3,$4,$5::text::jsonb,$6::text::jsonb,$7,$8,$9,$10,$11,$12)
+            VALUES ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8,$9,$10,$11)
             RETURNING id
             """,
             session_id or "0000",
             str(record.user_answer or ""),
             successful,
-            max(int(elapsed_ms or 0), 0),
             json.dumps(flow_context) if flow_context else None,
             json.dumps(modality_context) if modality_context is not None else None,
             interaction_id,

@@ -140,6 +140,23 @@ keyed by `(modality, key)`:
 - **Weight**, **applies to** (correct, incorrect or both), and **needs correctness** (asked in
   pass 2).
 
+**Signals that need the app to measure something.** Jev only sees the answer, so some signals
+need a value the practice screen measures while the learner answers (today: `elapsedMs`, the time
+from showing the question to submitting it). Those are deterministic implementations that declare
+the measurements they read (`DeterministicSignal.requires`); the measurements are listed in
+`core/signals/measurements.py`. Context builders pass what the answer arrived with
+(`SignalContext.measurements`; a value of 0 or less was never measured and is left out). When a
+required measurement is missing, the signal is recorded as **unavailable**, with no score, so it
+leaves the weighted score instead of being scored from a made-up value. Admin shows "Needs:
+elapsedMs" on those signals. To add one: register the measurement, write the implementation with
+`requires`, add its definition; it reads as unavailable until the frontend sends the value, so the
+backend can ship first.
+
+**The timing signal is required.** Every modality keeps `completionTime` (implemented by
+`completionTime` for MCQ, `codeCompletionTime` for code): it can't be archived, but its weight
+is editable (0 leaves it out of the score). Its `submission_signal` row is where an answer's
+elapsed time is stored (`value_number`, in ms); there is no `submission.elapsed_ms`.
+
 Each modality also has one **correctness question**: its `correctness` definition row (role
 `correctness`), with the question, its criteria, its weight, and its source (`jev` or
 `deterministic`). Admin edits it in the correctness editor; it never shows as an ordinary signal.
@@ -153,7 +170,7 @@ graded by its key) or `llm-grader` (answers graded by the retired LLM grader bef
 
 Shared keys mean the same thing in every modality:
 - `nearMiss`: how close a wrong answer was;
-- `completionTime` / `codeCompletionTime`: speed, deterministic;
+- `completionTime` / `codeCompletionTime`: speed, deterministic; needs `elapsedMs`, required;
 - `syntaxValid`: parses as Python;
 - `structuralMatch`: AST match with the reference;
 - `blankAccuracy`: share of microdrill blanks filled correctly.
@@ -214,7 +231,7 @@ preferences.
 
 - **Modality rail** (MCQ, Total Recall, Ghost, Microdrill, Ladder): for each modality you can:
   - edit the correctness question (including its source);
-  - create, edit and archive signals by scope;
+  - create, edit and archive signals by scope (except the required `completionTime`);
   - see the exact Jev question the server will send;
   - view each change's history;
   - **try** an unsaved draft against a stored item (one Jev call, nothing stored).

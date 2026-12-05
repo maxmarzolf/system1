@@ -4,7 +4,8 @@ A deterministic ``signal_definition`` row names one of these by ``implementation
 sets the key, label, role, axis and weight. The same implementation means the same thing in
 every modality. State keys read here:
 
-- every modality: ``elapsed_ms`` comes from the context, not the state;
+- every modality: the timing signals read the ``elapsedMs`` measurement (``context.measurements``),
+  which only the app can supply; without it they are unavailable (``requires``);
 - code modalities: ``submittedAnswer`` and ``referenceSolution``;
 - microdrill: ``template`` and ``expectedBlanks`` as well.
 """
@@ -15,6 +16,7 @@ from collections.abc import Sequence
 
 from app.core import code_checks
 from app.core.signals.base import DeterministicSignal, SignalContext
+from app.core.signals.measurements import ELAPSED_MS
 from app.core.signals.registry import register_implementation
 
 
@@ -23,9 +25,14 @@ def _linear_speed(elapsed_ms: int, fast_ms: int, slow_ms: int) -> float:
     return 100.0 * (1 - min(max(fraction, 0.0), 1.0))
 
 
+def _elapsed_ms(context: SignalContext) -> int:
+    return max(int(context.measurements[ELAPSED_MS]), 0)
+
+
 def _completion_time(context: SignalContext, successful: bool) -> tuple[int, float, str]:
     del successful
-    return max(context.elapsed_ms, 0), _linear_speed(context.elapsed_ms, 10_000, 90_000), ""
+    elapsed = _elapsed_ms(context)
+    return elapsed, _linear_speed(elapsed, 10_000, 90_000), ""
 
 
 def code_speed_window(reference: str) -> tuple[int, int]:
@@ -38,7 +45,8 @@ def code_speed_window(reference: str) -> tuple[int, int]:
 def _code_completion_time(context: SignalContext, successful: bool) -> tuple[int, float, str]:
     del successful
     fast, slow = code_speed_window(str(context.state.get("referenceSolution") or ""))
-    return max(context.elapsed_ms, 0), _linear_speed(context.elapsed_ms, fast, slow), f"fast ≤ {fast // 1000}s, slow ≥ {slow // 1000}s"
+    elapsed = _elapsed_ms(context)
+    return elapsed, _linear_speed(elapsed, fast, slow), f"fast ≤ {fast // 1000}s, slow ≥ {slow // 1000}s"
 
 
 def _syntax_valid(context: SignalContext, successful: bool) -> tuple[bool, float, str]:
@@ -77,6 +85,7 @@ COMPLETION_TIME = register_implementation(DeterministicSignal(
     compute=_completion_time,
     role="modifier",
     axis="fluency",
+    requires=(ELAPSED_MS,),
 ))
 CODE_COMPLETION_TIME = register_implementation(DeterministicSignal(
     key="codeCompletionTime",
@@ -85,6 +94,7 @@ CODE_COMPLETION_TIME = register_implementation(DeterministicSignal(
     compute=_code_completion_time,
     role="modifier",
     axis="fluency",
+    requires=(ELAPSED_MS,),
 ))
 SYNTAX_VALID = register_implementation(DeterministicSignal(
     key="syntaxValid",

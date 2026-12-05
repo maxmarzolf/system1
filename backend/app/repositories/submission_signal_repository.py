@@ -110,7 +110,8 @@ async def fetch_evaluations(conn: Any, submission_ids: Iterable[int]) -> dict[in
 async def attach_signals(conn: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Give each submission row its ``signals`` dict, shaped as ``submission.signals`` used to be.
 
-    Rows need ``id``, ``elapsed_ms``, ``flow_context`` and ``modality_context``. Readers that took
+    Rows need ``id``, ``elapsed_ms`` (from ``SUBMISSION_WITH_QUESTION``, which reads it from the
+    ``completionTime`` signal row), ``flow_context`` and ``modality_context``. Readers that took
     ``row["signals"]`` keep working unchanged: ``elapsed_ms``, ``evaluation`` (when graded),
     ``flow`` and ``modality``.
     """

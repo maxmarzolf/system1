@@ -31,7 +31,6 @@ class SubmissionContext:
     algorithm_slug: str
     # Everything Jev is asked about this submission; every question reads the same state.
     state: dict[str, Any]
-    elapsed_ms: int
     record: SubmissionRecord
     # The modality's own verdict: an answer key (MCQ), an exact match (ghost, code fallback).
     deterministic_correct: bool
@@ -41,9 +40,11 @@ class SubmissionContext:
     overrides: tuple[str, ...] = ()
     # Facts about how the context was built, e.g. reference_from_client.
     flags: tuple[str, ...] = field(default_factory=tuple)
+    # What the app measured while the learner answered (measurements.MEASUREMENTS keys).
+    measurements: dict[str, float] = field(default_factory=dict)
 
     def signal_context(self) -> SignalContext:
-        return SignalContext(modality=self.modality, state=self.state, elapsed_ms=self.elapsed_ms)
+        return SignalContext(modality=self.modality, state=self.state, measurements=self.measurements)
 
 
 class ContextBuilder(Protocol):

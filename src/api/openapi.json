@@ -1136,6 +1136,14 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "requires": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Requires",
+            "type": "array"
           }
         },
         "required": [

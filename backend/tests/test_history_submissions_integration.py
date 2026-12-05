@@ -18,7 +18,11 @@ CREATED_AT = datetime(2026, 1, 15, 3, 30, tzinfo=timezone.utc)
 EVALUATION = {
     "verdict": "sound",
     "score": {"overall": 92.0},
-    "signalResults": {"conceptRecognition": {"key": "conceptRecognition", "status": "scored", "score": 90.0}},
+    "signalResults": {
+        "conceptRecognition": {"key": "conceptRecognition", "status": "scored", "score": 90.0},
+        # The elapsed time is read back from this row.
+        "completionTime": {"key": "completionTime", "role": "modifier", "status": "scored", "raw": 4200, "score": 100.0},
+    },
 }
 
 
@@ -41,8 +45,8 @@ async def _insert_submission(problem_id: str) -> int:
         async with conn.transaction():
             submission_id = await conn.fetchval(
                 """
-                INSERT INTO submission (mcq_question_id, answer, successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'A. While invalid', TRUE, 4200, 'mcq', $2)
+                INSERT INTO submission (mcq_question_id, answer, successful, modality, created_at)
+                VALUES ($1, 'A. While invalid', TRUE, 'mcq', $2)
                 RETURNING id
                 """,
                 problem_id,
@@ -63,8 +67,8 @@ async def _insert_recent(problem_id: str) -> tuple[int, int]:
         for question_id in (problem_id, f"{problem_id}-heap"):
             ids.append(await conn.fetchval(
                 """
-                INSERT INTO submission (mcq_question_id, answer, successful, elapsed_ms, modality, created_at)
-                VALUES ($1, 'x', FALSE, 1, 'mcq', $2)
+                INSERT INTO submission (mcq_question_id, answer, successful, modality, created_at)
+                VALUES ($1, 'x', FALSE, 'mcq', $2)
                 RETURNING id
                 """,
                 question_id, datetime.now(timezone.utc) - timedelta(hours=1),

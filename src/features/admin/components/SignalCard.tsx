@@ -4,7 +4,7 @@ import type { AdminSignal, SignalAdminCatalog, SignalDraft } from '../api'
 import { RevisionHistory } from './RevisionHistory'
 import { SignalEditor } from './SignalEditor'
 import { TryPanel } from './TryPanel'
-import { APPLIES_LABELS, describeResponse, errorMessage, signalSummaryText, type FieldErrors } from '../lib'
+import { APPLIES_LABELS, describeResponse, errorMessage, isRequiredSignal, signalRequires, signalSummaryText, type FieldErrors } from '../lib'
 
 export function SignalCard({
   signal,
@@ -24,6 +24,8 @@ export function SignalCard({
   const [busy, setBusy] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(original)
   const archived = signal.status === 'archived'
+  const required = isRequiredSignal(signal)
+  const requires = signalRequires(signal, catalog)
 
   useEffect(() => {
     setDraft(original)
@@ -63,6 +65,7 @@ export function SignalCard({
           </span>
           <span className="admin-signal-primitive">
             {signal.source === 'deterministic' ? 'Computed' : describeResponse(signal)}
+            {requires.length ? <span> · Needs: {requires.join(', ')}</span> : null}
           </span>
         </span>
         <span className="admin-signal-instructions">{signalSummaryText(signal, catalog)}</span>
@@ -91,6 +94,9 @@ export function SignalCard({
             </button>
             <button type="button" className="secondary" disabled={!dirty || busy} onClick={() => setDraft(original)}>Discard</button>
             <span className="admin-actions-spacer" />
+            {required && !archived ? (
+              <span className="admin-hint">Required: set its weight to 0 to leave it out of the score.</span>
+            ) : (
             <button type="button" className="secondary" disabled={busy || dirty}
               title={dirty ? 'Save or discard changes first' : undefined}
               onClick={() => handle(
@@ -99,6 +105,7 @@ export function SignalCard({
               )}>
               {archived ? 'Restore' : 'Archive'}
             </button>
+            )}
           </div>
           <TryPanel modality={catalog.modality} draft={draft} />
           <RevisionHistory modality={catalog.modality} subject={signal.key} />

@@ -39,7 +39,7 @@ def test_create_attempt_forwards_multiple_choice_metadata(monkeypatch) -> None:
     assert captured["record"] is record and captured["card_id"] is None
     assert "target_source" not in captured
     # The evaluation is written relationally beside the submission; no flow was sent.
-    assert captured["elapsed_ms"] == 875
+    assert "elapsed_ms" not in captured  # stored only as the completionTime signal row
     assert captured["evaluation"] == evaluation.to_stored()
     assert captured["flow_context"] is None
     assert captured["modality_context"] == {"kind": "mcq"}
@@ -105,7 +105,7 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
     assert result == {"saved": True, "attemptId": 93}
     assert captured["session_id"] == "flow-1"
     assert captured["modality"] == "ghost-rep"
-    assert captured["elapsed_ms"] == 1500
+    assert "elapsed_ms" not in captured
     assert captured["evaluation"] == Evaluation(verdict="sound").to_stored()
     assert captured["flow_context"] == {
         "runId": "flow-1",

@@ -17,6 +17,7 @@ from app.core.signals import DETERMINISTIC_IMPLEMENTATIONS, SignalContext, appli
 from app.core.signals.defaults import MODALITIES, MODALITY_DEFAULTS
 from app.domain.signal_definition_rules import (
     GENERAL_SCOPE,
+    REQUIRED_SIGNAL_KEYS,
     normalize_definition,
     normalize_directive,
     validate_definition,
@@ -130,7 +131,12 @@ async def list_signals(modality: str) -> dict[str, Any]:
         ],
         "algorithms": algorithms,
         "implementations": [
-            {"name": name, "label": implementation.label, "description": implementation.description}
+            {
+                "name": name,
+                "label": implementation.label,
+                "description": implementation.description,
+                "requires": list(implementation.requires),
+            }
             for name, implementation in sorted(DETERMINISTIC_IMPLEMENTATIONS.items())
         ],
     }
@@ -182,6 +188,10 @@ async def update_signal(modality: str, key: str, draft: SignalDefinitionDraft, v
 
 async def set_signal_status(modality: str, key: str, archived: bool, version: int) -> dict[str, Any]:
     _require_modality(modality)
+    if archived and key in REQUIRED_SIGNAL_KEYS:
+        raise SignalValidationError(
+            {"status": f"{key!r} is required in every modality. Set its weight to 0 to leave it out of the score."}
+        )
     try:
         updated = await signal_definition_repository.set_definition_status(
             modality, key, "archived" if archived else "active", version
@@ -286,7 +296,7 @@ async def try_signal(
     state: dict[str, Any] = dict(context.state)
     if definition["needs_correctness"]:
         state["answeredCorrectly"] = 1 if successful else 0
-    signal_context = SignalContext(modality=modality, state=state, elapsed_ms=context.elapsed_ms)
+    signal_context = SignalContext(modality=modality, state=state, measurements=context.measurements)
     plugin = definition_to_plugin(definition)
     question = plugin.question(signal_context)
     base = {"state": state, "answeredCorrectly": successful, "applies": applies(plugin, successful), "question": question}

@@ -63,7 +63,8 @@ export type SignalAdminCatalog = {
   directive: CorrectnessDirective
   signals: AdminSignal[]
   algorithms: { slug: string; name: string }[]
-  implementations: { name: string; label: string; description: string }[]
+  /** requires: the app measurements the code reads; without them the signal is unavailable. */
+  implementations: { name: string; label: string; description: string; requires: string[] }[]
 }
 
 export type SignalRevision = {

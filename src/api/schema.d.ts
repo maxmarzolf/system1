@@ -1072,6 +1072,11 @@ export interface components {
             label: string;
             /** Name */
             name: string;
+            /**
+             * Requires
+             * @default []
+             */
+            requires?: string[];
         } & {
             [key: string]: unknown;
         };

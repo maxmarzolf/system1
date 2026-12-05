@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from app.core.jev import JevQuestion, choice, noul, score
+from app.core.signals.measurements import missing
 
 SignalRole = Literal["dimension", "modifier", "diagnostic"]
 SignalAxis = Literal["fidelity", "executable", "fluency"]
@@ -23,11 +24,12 @@ JevPrimitive = Literal["choice", "score", "noul"]
 
 @dataclass(frozen=True)
 class SignalContext:
-    """What a signal sees: the Jev state for the submission plus raw facts."""
+    """What a signal sees: the Jev state for the submission, plus what the app measured while the
+    learner answered (``measurements``, keyed as in ``measurements.MEASUREMENTS``)."""
 
     modality: str
     state: Mapping[str, Any]
-    elapsed_ms: int = 0
+    measurements: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -162,7 +164,11 @@ class JevSignal:
 
 @dataclass(frozen=True)
 class DeterministicSignal:
-    """A signal computed locally; ``compute`` returns ``(raw, score_0_100, note)``."""
+    """A signal computed locally; ``compute`` returns ``(raw, score_0_100, note)``.
+
+    ``requires`` names the measurements it reads (``measurements.MEASUREMENTS``); without them it
+    is recorded as unavailable and ``compute`` is not called.
+    """
 
     key: str
     label: str
@@ -172,6 +178,7 @@ class DeterministicSignal:
     axis: SignalAxis | None = None
     applies_when: AppliesWhen = "always"
     needs_correctness: bool = False
+    requires: tuple[str, ...] = ()
 
     def question(self, context: SignalContext) -> None:
         del context
@@ -179,6 +186,12 @@ class DeterministicSignal:
 
     def interpret(self, answer: Mapping[str, Any] | None, context: SignalContext, successful: bool) -> SignalResult:
         del answer
+        absent = missing(self.requires, context.measurements)
+        if absent:
+            return SignalResult(
+                key=self.key, label=self.label, role=self.role, status="unavailable",
+                note=f"Needs the app to measure {', '.join(absent)}.",
+            )
         raw, value, note = self.compute(context, successful)
         return SignalResult(
             key=self.key,
@@ -200,4 +213,5 @@ class DeterministicSignal:
             "axis": self.axis,
             "appliesWhen": self.applies_when,
             "needsCorrectness": self.needs_correctness,
+            "requires": list(self.requires),
         }
