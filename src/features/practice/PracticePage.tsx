@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { vs, vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { loadFlowConfig, type FlowStage } from './flow/practiceFlow'
+import { FLOW_STAGES, applyAvailability, disabledStages, loadFlowConfig, type FlowStage } from './flow/practiceFlow'
 import RelatedLeetCodeDrawer from './components/RelatedLeetCodeDrawer'
 import { resolveRelatedLeetCodeSet } from '@/shared/data/related-leetcode'
 import { loadStoredCodeEditorTuning, saveStoredCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
@@ -37,7 +37,7 @@ import { resolvePrimaryAction, type PrimaryActionKind } from './lib/primaryActio
 import { derivePracticeTargets } from './lib/targets'
 import { focusMicroDrillInput } from './lib/markdownText'
 import { describeCard } from './lib/cardMeta'
-import { questionTypeLabel, questionTypeOf, type QuestionType } from './lib/questionType'
+import { QUESTION_TYPES, questionTypeEnabled, questionTypeLabel, questionTypeOf, type QuestionType } from './lib/questionType'
 import { useDoubleTapArrows } from '@/shared/lib/useDoubleTapArrows'
 import { INLINE_FEEDBACK_ENABLED, emptySkillMapCard, EMPTY_FLOW_MICRODRILL_ACTION_STATE, type MultipleChoiceSpecimenContext, type PracticeMode, type SupportLayer, type TemplateMode } from './lib/types'
 
@@ -67,6 +67,11 @@ function PracticePage() {
   // MCQ set size and order, and playlist order, are server settings (/admin).
   const practiceSettings = usePracticeSettings().data ?? DEFAULT_PRACTICE_SETTINGS
   const multipleChoiceQuestionCount = practiceSettings.mcqQuestionCount
+  // Modalities switched off on /admin are never offered: not as a question type, a Flow stage or the ladder.
+  const disabledModalities = practiceSettings.disabledModalities
+  const offStages = useMemo(() => disabledStages(disabledModalities), [disabledModalities])
+  const availableFlowConfig = useMemo(() => applyAvailability(flowConfig, offStages), [flowConfig, offStages])
+  const enabledQuestionTypes = QUESTION_TYPES.filter((type) => questionTypeEnabled(type, disabledModalities))
   const flowStageContentRef = useRef<HTMLDivElement | null>(null)
   const { focusedCardPending, focusedCardNotFound, requestedQuestionType } = practiceFocus
   const recallDeck = useRecallDeck(practiceFocus, practiceSettings.playlistOrder, requestLlmProvider)
@@ -191,10 +196,10 @@ function PracticePage() {
   const mcq = isFlowActive ? flowMcq : sessionMcq
   const mcqView = mcq.viewOf(activeMultipleChoiceCard)
   const flowControls = usePracticeFlowControls(flowState, {
-    config: flowConfig,
+    config: availableFlowConfig,
     card,
     deck: filteredDeck,
-    canStart: hasRecallDeck,
+    canStart: hasRecallDeck && offStages.length < FLOW_STAGES.length,
     onChange: (change) => handleFlowChange(change),
   })
   useEffect(() => {
@@ -217,7 +222,7 @@ function PracticePage() {
   const panels = usePracticePanels({
     relatedKey: `${card.id}:${relatedLeetCodeSet?.heading ?? ''}`,
   })
-  const ladderActive = panels.ladderCardId === card.id && ladderTechnique !== null
+  const ladderActive = panels.ladderCardId === card.id && ladderTechnique !== null && !disabledModalities.includes('ladder')
 
   const completeCardInSession = (isCorrect: boolean, elapsedMs?: number) => session.complete(activeCardId, isCorrect, elapsedMs)
 
@@ -414,6 +419,7 @@ function PracticePage() {
   const questionType = questionTypeOf(currentPracticeMode, effectiveSupportLayer)
   /** Switch to a question type; false when it is not available yet (MCQ needs a loaded deck). */
   const selectQuestionType = (next: QuestionType) => {
+    if (!questionTypeEnabled(next, disabledModalities)) return false
     if (next === 'mcq') {
       if (skillMapLoading || filteredDeck.length === 0) return false
       setSupportLayer('none')
@@ -430,6 +436,7 @@ function PracticePage() {
       : key === 'ArrowLeft' ? 'microdrill'
         : key === 'ArrowRight' ? 'ghost'
           : 'multiple-choice'
+    if (offStages.includes(stage)) return
     if (isFlowActive || ladderActive || stage === 'microdrill') {
       void flowControls.activateStage(stage)
       return
@@ -437,6 +444,14 @@ function PracticePage() {
     const next: QuestionType = stage === 'multiple-choice' ? 'mcq' : stage
     selectQuestionType(next)
   })
+  // The current question type was switched off: move to the first one still on.
+  useEffect(() => {
+    if (isFlowActive || questionTypeEnabled(questionType, disabledModalities)) return
+    const next = enabledQuestionTypes.find((type) => type !== 'mcq' || filteredDeck.length > 0)
+    if (next) selectQuestionType(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFlowActive, questionType, disabledModalities, filteredDeck.length])
+  const everyQuestionTypeOff = !isFlowActive && !ladderActive && enabledQuestionTypes.length === 0
 
   const stage = ladderActive && ladderTechnique ? (
     <SlidingWindowLadder
@@ -454,6 +469,10 @@ function PracticePage() {
         { inFlow: false },
       )}
     />
+  ) : everyQuestionTypeOff ? (
+    <p className="flow-submit-error" role="status">
+      Total recall, ghost reps and multiple choice are switched off in /admin.
+    </p>
   ) : practiceFlow?.stage === 'microdrill' ? (
     <MicroDrillCard
       key={flowMicroDrillActionKey}

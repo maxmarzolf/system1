@@ -21,6 +21,8 @@ from app.api_schemas import (
     SignalAdminCatalog,
     SignalPreview,
     SignalRevision,
+    SignalVersion,
+    SignalVersionRestored,
     SignalSample,
     SignalTryResult,
 )
@@ -112,6 +114,18 @@ async def signal_samples(modality: str):
 @router.get("/signals/{modality}/revisions/{subject}", response_model=list[SignalRevision])
 async def signal_revisions(modality: str, subject: str):
     return await _signal_call(signal_admin_service.signal_revisions(modality, subject))
+
+
+@router.get("/signals/{modality}/{key}/versions", response_model=list[SignalVersion])
+async def signal_versions(modality: str, key: str):
+    """Every version of a signal, newest first; ``directive`` (or ``correctness``) for the correctness question."""
+    return await _signal_call(signal_admin_service.signal_versions(modality, key))
+
+
+@router.post("/signals/{modality}/{key}/versions/{version}/restore", response_model=SignalVersionRestored)
+async def restore_signal_version(modality: str, key: str, version: int, body: SignalStatusChange):
+    """Make an older version's content the signal's next version. ``body.version`` is the version loaded."""
+    return await _signal_call(signal_admin_service.restore_signal_version(modality, key, version, body.version))
 
 
 @router.put("/signals/{modality}/{key}", response_model=AdminSignal)

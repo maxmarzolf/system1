@@ -209,6 +209,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/signals/{modality}/{key}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signal Versions
+         * @description Every version of a signal, newest first; ``directive`` (or ``correctness``) for the correctness question.
+         */
+        get: operations["signal_versions_api_admin_signals__modality___key__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/signals/{modality}/{key}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Signal Version
+         * @description Make an older version's content the signal's next version. ``body.version`` is the version loaded.
+         */
+        post: operations["restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attempts": {
         parameters: {
             query?: never;
@@ -1711,6 +1751,16 @@ export interface components {
         };
         /** PracticeSettings */
         PracticeSettings: {
+            /**
+             * Disabledalgorithms
+             * @default []
+             */
+            disabledAlgorithms?: string[];
+            /**
+             * Disabledmodalities
+             * @default []
+             */
+            disabledModalities?: string[];
             /** Mcqflowmode */
             mcqFlowMode: string;
             /** Mcqquestioncount */
@@ -2158,6 +2208,37 @@ export interface components {
             usage?: {
                 [key: string]: unknown;
             } | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SignalVersion
+         * @description One version of a signal: its content (API field names), how it was made, and how many graded rows used it.
+         */
+        SignalVersion: {
+            /** Action */
+            action: string;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            };
+            /** Createdat */
+            createdAt: string;
+            /** Graded */
+            graded: number;
+            /** Restoredfrom */
+            restoredFrom?: number | null;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SignalVersionRestored */
+        SignalVersionRestored: {
+            /** Restoredfrom */
+            restoredFrom: number;
+            /** Version */
+            version: number;
         } & {
             [key: string]: unknown;
         };
@@ -2986,6 +3067,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSignal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signal_versions_api_admin_signals__modality___key__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modality: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalVersion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modality: string;
+                key: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalVersionRestored"];
                 };
             };
             /** @description Validation Error */

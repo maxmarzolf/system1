@@ -119,7 +119,7 @@ def catalog(monkeypatch):
     calls: list[tuple] = []
 
     def rows(name):
-        async def fetch(*args):
+        async def fetch(*args, **_kwargs):
             calls.append((name, args))
             return [{"slug": f"{name}-row"}]
 

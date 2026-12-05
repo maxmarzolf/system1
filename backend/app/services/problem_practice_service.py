@@ -10,6 +10,7 @@ from app.repositories.problems_repository import (
     fetch_random_problem_practice_rows,
 )
 from app.repositories.unified_catalog_repository import fetch_static_playlist_drills
+from app.services import practice_availability
 
 
 def _json_object(value):
@@ -26,7 +27,8 @@ def _json_object(value):
 
 async def random_problem_drills(count: int):
     safe_count = max(1, min(int(count or 10), 30))
-    rows = await fetch_random_problem_practice_rows(safe_count)
+    available = await practice_availability.availability()
+    rows = await fetch_random_problem_practice_rows(safe_count, exclude_algorithms=sorted(available.disabled_algorithms))
     return {
         "drills": [build_core_algorithm_drill(row) for row in rows],
         "llmUsed": False,
@@ -34,13 +36,15 @@ async def random_problem_drills(count: int):
 
 async def problem_drills_for_tag(tag: str, count: int):
     safe_count = max(1, min(int(count or 10), 30))
-    rows = await fetch_problem_practice_rows_by_tag(tag, safe_count)
+    available = await practice_availability.availability()
+    rows = await fetch_problem_practice_rows_by_tag(tag, safe_count, exclude_algorithms=sorted(available.disabled_algorithms))
     return {
         "drills": [build_core_algorithm_drill(row) for row in rows],
         "llmUsed": False,
     }
 
 async def problem_drills_for_algorithm(algorithm_slug: str):
+    await practice_availability.require(algorithm_slug=algorithm_slug)
     rows = await fetch_problem_practice_rows(algorithm_slug)
     return {
         "drills": [build_core_algorithm_drill(row) for row in rows],
@@ -48,6 +52,12 @@ async def problem_drills_for_algorithm(algorithm_slug: str):
     }
 
 async def static_playlist_drills(playlist_slug: str, order: str = "curated"):
+    available = await practice_availability.availability()
+    result = await _static_playlist_drills(playlist_slug, order)
+    return {**result, "drills": available.drills(result["drills"])}
+
+
+async def _static_playlist_drills(playlist_slug: str, order: str):
     normalized_slug = normalize_static_playlist_slug(playlist_slug)
     try:
         rows = await fetch_static_playlist_drills(normalized_slug, order)

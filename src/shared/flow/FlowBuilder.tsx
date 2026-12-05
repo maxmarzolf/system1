@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { FLOW_LABELS, FLOW_STAGES, expandFlow, type FlowConfig } from './flowConfig'
+import { FLOW_LABELS, FLOW_STAGES, expandFlow, type FlowConfig, type FlowStage } from './flowConfig'
 import Icon from '@/shared/components/Icon'
 
 const FLOW_TILE_COLUMNS = 160
@@ -43,8 +43,12 @@ function RecallFlagsScene() {
   )
 }
 
-export default function FlowBuilder({ config, onChange, disabled }: {
+const OFF_LABEL = 'off in /admin'
+
+export default function FlowBuilder({ config, onChange, disabled, offStages = [] }: {
   config: FlowConfig; onChange: (config: FlowConfig) => void; disabled: boolean
+  /** Stages whose modality is switched off on /admin; a Flow skips them. */
+  offStages?: readonly FlowStage[]
 }) {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
@@ -160,7 +164,11 @@ export default function FlowBuilder({ config, onChange, disabled }: {
               <div className="flow-block-fields">
                 <div className="flow-block-field">
                   <select aria-label={`Modality for block ${index + 1}`} value={block.stage} onChange={event => updateBlock(index, { stage: event.target.value as typeof block.stage })}>
-                    {FLOW_STAGES.map(stage => <option key={stage} value={stage}>{FLOW_LABELS[stage]}</option>)}
+                    {FLOW_STAGES.map(stage => (
+                      <option key={stage} value={stage} disabled={offStages.includes(stage)}>
+                        {offStages.includes(stage) ? `${FLOW_LABELS[stage]} (${OFF_LABEL})` : FLOW_LABELS[stage]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <label className="flow-block-field flow-block-count"><input aria-label={`Reps for block ${index + 1}`} type="number" min={1} max={20} value={block.count} onChange={event => updateBlock(index, { count: Math.min(20, Math.max(1, Math.floor(Number(event.target.value) || 1))) })} /><span>reps</span></label>
@@ -181,8 +189,8 @@ export default function FlowBuilder({ config, onChange, disabled }: {
         <p className="flow-builder-help">Each next rep is a surprise. Repeats are allowed; choose which modalities can appear.</p>
         <div className="flow-random-options">
           {FLOW_STAGES.map(stage => <label key={stage}>
-            <input type="checkbox" checked={config.randomStages.includes(stage)} disabled={disabled || (config.randomStages.length === 1 && config.randomStages.includes(stage))} onChange={event => onChange({ ...config, randomStages: event.target.checked ? [...config.randomStages, stage] : config.randomStages.filter(item => item !== stage) })} />
-            {FLOW_LABELS[stage]}
+            <input type="checkbox" checked={config.randomStages.includes(stage)} disabled={disabled || offStages.includes(stage) || (config.randomStages.length === 1 && config.randomStages.includes(stage))} onChange={event => onChange({ ...config, randomStages: event.target.checked ? [...config.randomStages, stage] : config.randomStages.filter(item => item !== stage) })} />
+            {FLOW_LABELS[stage]}{offStages.includes(stage) ? ` (${OFF_LABEL})` : ''}
           </label>)}
         </div>
       </>}

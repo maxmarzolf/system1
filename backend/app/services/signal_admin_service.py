@@ -233,6 +233,36 @@ async def signal_revisions(modality: str, subject: str) -> list[dict[str, Any]]:
     return await signal_definition_repository.fetch_revisions(full_subject)
 
 
+async def signal_versions(modality: str, key: str) -> list[dict[str, Any]]:
+    """Every version of a signal (``directive`` or ``correctness`` for the correctness question), newest first."""
+    _require_modality(modality)
+    key = signal_definition_repository.CORRECTNESS_KEY if key == "directive" else key
+    versions = await signal_definition_repository.fetch_versions(modality, key)
+    if versions is None:
+        raise SignalNotFoundError(f"Unknown {modality} signal {key!r}.")
+    return [{**version, "content": _to_api(version["content"])} for version in versions]
+
+
+async def restore_signal_version(modality: str, key: str, version: int, expected_version: int) -> dict[str, Any]:
+    """Make an older version's content the signal's next version (the correctness question too)."""
+    _require_modality(modality)
+    key = signal_definition_repository.CORRECTNESS_KEY if key == "directive" else key
+    content = await signal_definition_repository.fetch_version_content(modality, key, version)
+    if content is None:
+        raise SignalNotFoundError(f"{modality} signal {key!r} has no version {version}.")
+    if content.get("source") == "deterministic" and content.get("implementation") and content["implementation"] not in DETERMINISTIC_IMPLEMENTATIONS:
+        raise SignalValidationError(
+            {"implementation": f"Version {version} uses {content['implementation']!r}, which no longer exists; it can't be restored."}
+        )
+    try:
+        restored = await signal_definition_repository.restore_version(modality, key, version, expected_version)
+    except SignalVersionConflict as error:
+        raise SignalConflictError(str(error)) from error
+    if restored is None:
+        raise SignalNotFoundError(f"{modality} signal {key!r} has no version {version}.")
+    return {"version": restored["version"], "restoredFrom": version}
+
+
 # ─── Samples and try ───
 
 

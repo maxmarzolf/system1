@@ -42,7 +42,9 @@ async def test_never_saved_sections_use_their_defaults(stored) -> None:
     assert everything["grading"]["value"] == {
         "feedbackModalities": ["total-recall", "microdrill", "ladder"], "nearMissThreshold": 75.0, "lowConfidenceThreshold": 0.6, "competencyDecayPerDay": 0.02, "competencyFreeFallDays": 10,
     }
-    assert everything["practice"]["value"] == {"mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery"}
+    assert everything["practice"]["value"] == {
+        "mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery", "disabledModalities": [], "disabledAlgorithms": [],
+    }
     assert everything["generation"]["value"]["mcqModels"]["claude"] == app_config.coach_mcq_anthropic_model
 
 
@@ -90,7 +92,9 @@ def test_settings_endpoints(stored) -> None:
         invalid = client.put("/api/admin/settings/practice", json={"value": {"mcqFlowMode": "chaos"}, "version": 1})
         after = client.get("/api/catalog/practice-settings")
 
-    assert practice.json() == {"mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery"}
+    assert practice.json() == {
+        "mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery", "disabledModalities": [], "disabledAlgorithms": [],
+    }
     assert set(everything.json()) == {"grading", "generation", "practice"}
     assert saved.status_code == 200 and saved.json()["version"] == 1
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "conflict"
