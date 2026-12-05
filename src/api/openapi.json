@@ -2382,6 +2382,22 @@
       "PracticeSettings": {
         "additionalProperties": true,
         "properties": {
+          "disabledAlgorithms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Disabledalgorithms",
+            "type": "array"
+          },
+          "disabledModalities": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Disabledmodalities",
+            "type": "array"
+          },
           "mcqFlowMode": {
             "title": "Mcqflowmode",
             "type": "string"

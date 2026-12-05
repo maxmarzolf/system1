@@ -9,6 +9,7 @@ from app.core.llm import call_llm_json, capture_llm_exchanges, llm_provider_avai
 from app.core.taxonomy import algorithm_slug_for_tags
 from app.models import FlowMicroDrillRequest, FlowMicroDrillResponse
 from app.repositories import exercise_repository
+from app.services import practice_availability
 
 PersistItem = Callable[..., Awaitable[exercise_repository.StoredExercise]]
 
@@ -22,6 +23,7 @@ async def generate_flow_micro_drill(
     persist: PersistItem | None = None,
 ) -> FlowMicroDrillResponse:
     """Generate a fill-in-the-blank drill and store it, so the answer is graded against the stored copy."""
+    await practice_availability.require("microdrill", algorithm_slug_for_tags(body.tags))
     provider = resolve_available_llm_provider(body.llmProvider)
     if not llm_provider_available(provider):
         raise MicroDrillGenerationError("Configure a model provider to generate microdrills.")

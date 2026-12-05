@@ -80,7 +80,7 @@ const SETTINGS = {
     value: { specimen: { typeHints: 'omit', comments: 'omit', variableNames: 'readable' }, mcqModels: { claude: 'claude-haiku-4-5', openai: '', gemma: '' } },
     version: 2,
   },
-  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery' }, version: 0 },
+  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
 }
 
 function routes(overrides: { catalogStatus?: number; write?: { status: number; body: unknown } } = {}) {
@@ -521,9 +521,15 @@ describe('AdminPage: code modalities and settings', () => {
 
     const practice = screen.getByText('What practice asks for').closest('section') as HTMLElement
     await userEvent.selectOptions(within(practice).getByLabelText('MCQ order'), 'progressive')
+    // Switches: every modality and algorithm starts on; unticking one switches it off.
+    expect(within(practice).getByRole('checkbox', { name: 'Ghost' })).toBeChecked()
+    await userEvent.click(within(practice).getByRole('checkbox', { name: 'Ghost' }))
+    await userEvent.click(await within(practice).findByRole('checkbox', { name: 'Heap' }))
     await userEvent.click(within(practice).getByRole('button', { name: 'Save practice' }))
     await within(practice).findByText('Saved. Applies from the next request.')
-    expect(sent.at(-1)?.body).toMatchObject({ value: { mcqFlowMode: 'progressive' } })
+    expect(sent.at(-1)?.body).toMatchObject({
+      value: { mcqFlowMode: 'progressive', disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
+    })
   })
 
   it('reports settings conflicts and load failures', async () => {

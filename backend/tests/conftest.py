@@ -32,6 +32,22 @@ def integration_schema(request):
 
 
 @pytest.fixture(autouse=True)
+def everything_switched_on(request, monkeypatch):
+    """Unit tests have no settings table: practice treats every modality and algorithm as on.
+
+    Integration tests read the real practice settings.
+    """
+    if request.node.get_closest_marker("integration"):
+        return
+    from app.services import practice_availability
+
+    async def all_on() -> practice_availability.Availability:
+        return practice_availability.Availability()
+
+    monkeypatch.setattr(practice_availability, "availability", all_on)
+
+
+@pytest.fixture(autouse=True)
 def default_context_builders():
     """Register context builders the way the app factory does, and undo test overrides afterwards."""
     saved = dict(CONTEXT_BUILDERS)

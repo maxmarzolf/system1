@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from app.core.llm import call_llm_json, capture_llm_exchanges, llm_provider_available, resolve_available_llm_provider
 from app.models import SlidingWindowLadderRequest, SlidingWindowLadderResponse
 from app.repositories import exercise_repository
+from app.services import practice_availability
 
 PersistItem = Callable[..., Awaitable[exercise_repository.StoredExercise]]
 
@@ -76,6 +77,7 @@ async def generate_ladder_question(
     persist: PersistItem | None = None,
 ) -> SlidingWindowLadderResponse:
     """Generate one rung and store it, so the answer is graded against the stored copy."""
+    await practice_availability.require("ladder", "sliding-window")
     provider = resolve_available_llm_provider(body.llmProvider)
     if not llm_provider_available(provider):
         raise LadderGenerationError("Configure a model provider to generate Ladder questions.")

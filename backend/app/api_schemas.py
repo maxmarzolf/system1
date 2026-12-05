@@ -279,6 +279,8 @@ class PracticeSettings(ApiModel):
     mcqQuestionCount: int
     mcqFlowMode: str
     playlistOrder: str
+    disabledModalities: list[str] = []
+    disabledAlgorithms: list[str] = []
 
 
 class SignalResultJson(ApiModel):

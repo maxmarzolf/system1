@@ -1711,6 +1711,16 @@ export interface components {
         };
         /** PracticeSettings */
         PracticeSettings: {
+            /**
+             * Disabledalgorithms
+             * @default []
+             */
+            disabledAlgorithms?: string[];
+            /**
+             * Disabledmodalities
+             * @default []
+             */
+            disabledModalities?: string[];
             /** Mcqflowmode */
             mcqFlowMode: string;
             /** Mcqquestioncount */

@@ -117,6 +117,16 @@ Every `core/llm` call logs its provider, model, latency and tokens at INFO. Insi
 
 "Try it" grades one stored item of the modality with the unsaved draft (one Jev call) and saves nothing. Settings are saved per section (`grading`, `generation`, `practice`) in `app_setting`, versioned the same way (409 if stale). There is no admin token for now.
 
+### Switching modalities and algorithms off
+
+The `practice` section's `disabledModalities` and `disabledAlgorithms` switch a modality (any of the five) or an algorithm off. `services/practice_availability.py` reads them and is the one guard:
+
+- **Refused (409, `modality_disabled` / `algorithm_disabled`, raised as `contracts.errors.PracticeDisabledError`):** grading an answer (`pipeline.evaluate`, after the context names the algorithm), generating an MCQ set, microdrill or ladder rung, and an algorithm's own deck (`/coach/problem-drills/{slug}`, or a skill-map request whose every node is off).
+- **Left out:** random, tag, playlist and skill-map decks drop switched-off algorithms; the adaptive flow (`flow_control.next_stage`) passes a switched-off stage to the one after it, and never asks to prove an untested modality that is off.
+- **The browser** reads the same settings (`/api/catalog/practice-settings`): the practice page skips switched-off question types and hotkeys and leaves the ladder closed, custom and random Flows drop switched-off stages (`flowConfig.applyAvailability`), Tune marks them "off in /admin", and Journey disables Practise for a switched-off algorithm.
+
+Nothing is deleted: past answers still show in history and Journey. Unit tests run with everything on (`tests/conftest.py`); integration tests read the real settings.
+
 ### Reads for Journey
 
 - `GET /api/skill-map-overview?historyDays=&tz=` → `read_models/overview.get_skill_map_overview`: the daily work grid's algorithms (catalog order) and its work per algorithm per day.

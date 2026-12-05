@@ -270,7 +270,7 @@ The registry tables make grading data-driven for every modality. See [backend-ar
   - Signal keys found in old evaluations with no definition (the retired LLM grader's `syntax`) have **archived** definitions, so every stored signal points at one.
 - **`signal_definition_revision`:** an append-only log of every seed, create, update, archive and restore, with before and after snapshots. `subject` is `<modality>:<key>`, so the correctness question's history is `<modality>:correctness`.
 
-- **`app_setting`:** one JSON document per settings section (`grading`, `generation`, `practice`), validated by `services/app_settings_service.py` and versioned like signals (409 if stale). A missing section uses the defaults.
+- **`app_setting`:** one JSON document per settings section (`grading`, `generation`, `practice`), validated by `services/app_settings_service.py` and versioned like signals (409 if stale). A missing section uses the defaults. `practice` also holds `disabledModalities` and `disabledAlgorithms`, the modalities and algorithms switched off for practice (see [backend-architecture.md](backend-architecture.md#switching-modalities-and-algorithms-off)).
 
 The pipeline reads the active definitions and settings on every submission, so an edit in `/admin` applies to the next answer without a restart.
 
