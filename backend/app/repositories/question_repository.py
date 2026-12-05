@@ -5,7 +5,8 @@ Writes run on the submission's connection, inside its transaction. Readers selec
 the question facts under the names the readers used before questions had their own tables
 (``correct_answer``, ``generated_card``, ``generated_card_id``, ``problem_slug``,
 ``multiple_choice_problem_id``, ``exercise_id``), ``algorithm_slug`` (the algorithm the question
-practises, which the answer counts toward), ``elapsed_ms`` (the time the app measured, read from the
+practises, which the answer counts toward), ``modality`` (from which question FK is set; each
+modality has its own question table), ``elapsed_ms`` (the time the app measured, read from the
 answer's ``completionTime`` signal row; 0 when it was never measured), ``card_title`` (the card's title; for a microdrill or
 ladder rung, the title of the card it was generated for) and ``card_key``, the id the coach looks
 practice up by (indexed).
@@ -31,6 +32,13 @@ SUBMISSION_WITH_QUESTION = """(
     SELECT
         s.*,
         s.card_id AS generated_card_id,
+        CASE
+            WHEN s.mcq_question_id IS NOT NULL THEN 'mcq'
+            WHEN s.recall_question_id IS NOT NULL THEN 'total-recall'
+            WHEN s.ghost_question_id IS NOT NULL THEN 'ghost-rep'
+            WHEN s.microdrill_question_id IS NOT NULL THEN 'microdrill'
+            ELSE 'ladder'
+        END AS modality,
         COALESCE((
             SELECT round(ss.value_number)::int
             FROM submission_signal ss

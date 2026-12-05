@@ -5,7 +5,7 @@ import type { FlowMicroDrill } from '@/features/practice/lib/types'
 export const microdrillDraft = (
   drill: FlowMicroDrill,
   answer: string,
-  timing: { elapsedMs: number; interactionId: string },
+  timing: { elapsedMs: number },
   context: DraftCardContext,
 ): ModalityDraft => ({
   modality: 'microdrill',

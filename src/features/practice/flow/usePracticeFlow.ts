@@ -2,6 +2,7 @@ import { useCallback, useReducer, useRef } from 'react'
 import { api, unwrap } from '@/api/client'
 import { saveFlowConfig, type FlowConfig, type FlowGenerationContext, type FlowRecommendation, type FlowStage } from './practiceFlow'
 import {
+  createRunId,
   flowReducer,
   flowStatusText,
   initialFlowState,
@@ -11,7 +12,6 @@ import {
   planStageJump,
   type FlowMove,
 } from './flowReducer'
-import { createInteractionId } from '../submission/submission'
 import { type Flashcard, type FlowMicroDrillPrimaryActionState, type MultipleChoiceSpecimenFocus } from '../lib/types'
 
 const EMPTY_GENERATION_CONTEXT: FlowGenerationContext = {
@@ -98,7 +98,7 @@ export function usePracticeFlowControls(
     if (versionRef.current !== started) return
     loaded(recommendation)
     if (config.mode === 'adaptive' && !recommendation) return
-    apply(planFlowStart(config, card, recommendation, createInteractionId()), 'start')
+    apply(planFlowStart(config, card, recommendation, createRunId()), 'start')
   }
 
   const stop = () => {
@@ -130,7 +130,7 @@ export function usePracticeFlowControls(
     const recommendation = await loadRecommendation(card.id, 0, 0, deck, [])
     if (versionRef.current !== activated) return
     loaded(recommendation)
-    apply(planFlowAtStage(config, card, stage, createInteractionId()), 'start')
+    apply(planFlowAtStage(config, card, stage, createRunId()), 'start')
   }
 
   return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.recommendationLoading, flowState.recommendationError) }

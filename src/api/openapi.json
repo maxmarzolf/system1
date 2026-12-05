@@ -332,18 +332,6 @@
             ],
             "title": "Exerciseid"
           },
-          "flowRunId": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flowrunid"
-          },
           "generatedCard": {
             "anyOf": [
               {
@@ -366,17 +354,6 @@
               }
             ],
             "title": "Generatedcardid"
-          },
-          "interactionId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interactionid"
           },
           "liveCoachUsed": {
             "default": false,
@@ -435,18 +412,6 @@
               }
             ],
             "title": "Selectedchoiceid"
-          },
-          "sessionId": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sessionid"
           },
           "signals": {
             "additionalProperties": true,
@@ -561,11 +526,6 @@
             "title": "Generatedcard",
             "type": "object"
           },
-          "interactionId": {
-            "default": "",
-            "title": "Interactionid",
-            "type": "string"
-          },
           "liveCoachUsed": {
             "default": false,
             "title": "Livecoachused",
@@ -579,11 +539,6 @@
           "question": {
             "default": "",
             "title": "Question",
-            "type": "string"
-          },
-          "sessionId": {
-            "default": "",
-            "title": "Sessionid",
             "type": "string"
           },
           "signals": {

@@ -9,7 +9,7 @@ import type { SlidingWindowTechnique } from './windowLadderPlan'
 export const ladderDraft = (
   question: LadderQuestion,
   answer: string,
-  timing: { elapsedMs: number; interactionId: string },
+  timing: { elapsedMs: number },
   rung: { technique: SlidingWindowTechnique; rungIndex: number; rep: number },
   context: DraftCardContext,
 ): ModalityDraft => ({

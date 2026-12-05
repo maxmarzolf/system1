@@ -18,9 +18,9 @@ from app.repositories.submission_signal_repository import definition_refs, inser
 
 ALGO = "zz-algo"
 OTHER = "zz-other"
-INTERACTION = "competency-terrain-test"
+FIXTURE = "competency-terrain-test"
 # The MCQ question each answer points at, by the algorithm it practises (None: no algorithm).
-QUESTIONS = {ALGO: f"{INTERACTION}-algo", OTHER: f"{INTERACTION}-other", None: f"{INTERACTION}-none"}
+QUESTIONS = {ALGO: f"{FIXTURE}-algo", OTHER: f"{FIXTURE}-other", None: f"{FIXTURE}-none"}
 
 
 def _evaluation(dimensions: dict, modifiers: dict | None = None) -> dict:
@@ -66,9 +66,9 @@ async def _insert(conn: asyncpg.Connection) -> None:
         )
     for created_at, algorithm, evaluation in SUBMISSIONS:
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, mcq_question_id, created_at, interaction_id, modality)
-               VALUES ('a', $1, $2, $3, 'mcq') RETURNING id""",
-            QUESTIONS[algorithm], created_at, INTERACTION,
+            """INSERT INTO submission (answer, mcq_question_id, created_at, card_id)
+               VALUES ('a', $1, $2, $3) RETURNING id""",
+            QUESTIONS[algorithm], created_at, FIXTURE,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
 
@@ -101,7 +101,7 @@ async def _run(strong_at: float = 70.0) -> tuple[list[dict], list[dict], list[di
         finally:
             await disconnect()
     finally:
-        await conn.execute("DELETE FROM submission WHERE interaction_id = $1", INTERACTION)
+        await conn.execute("DELETE FROM submission WHERE card_id = $1", FIXTURE)
         await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", list(QUESTIONS.values()))
         await conn.execute("DELETE FROM algorithm WHERE slug = ANY($1::text[])", [ALGO, OTHER])
         await conn.close()

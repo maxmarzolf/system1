@@ -17,6 +17,7 @@ from app.core.signals.defaults import MODALITY_DEFAULTS
 from app.core.signals.mcq import DEFAULT_MCQ_DEFINITIONS
 from app.core.taxonomy_catalog import ALGORITHMS
 from app.migrations import runner
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from app.repositories.submission_signal_repository import fetch_evaluations
 
 BASELINE_SQL = runner.MIGRATIONS_DIR / "versions" / "0001_baseline.sql"
@@ -178,11 +179,11 @@ def test_submission_context_cleanup_keeps_legacy_mcqs_identifiable() -> None:
         columns = await _fetch(
             "SELECT column_name FROM information_schema.columns "
             "WHERE table_name = 'submission' AND column_name = ANY($1::text[])",
-            ["question_type", "template_mode", "support_layer"],
+            ["question_type", "template_mode", "support_layer", "modality", "session_id", "interaction_id"],
         )
         misclassified = await _fetch(
-            "SELECT COUNT(*) AS count FROM submission "
-            "WHERE mcq_question_id IS NOT NULL AND modality <> 'mcq'"
+            f"SELECT COUNT(*) AS count FROM {SUBMISSION_WITH_QUESTION} a "
+            "WHERE a.multiple_choice_problem_id IS NOT NULL AND a.modality <> 'mcq'"
         )
         return {row["column_name"] for row in columns}, misclassified[0]["count"]
 
@@ -251,7 +252,7 @@ async def _retire_core_problems() -> tuple[bool, bool]:
                 kept_slug.ljust(64, "0"),
             )
             submission_id = await conn.fetchval(
-                "INSERT INTO submission (answer, modality, recall_question_id) VALUES ('fx-retired', 'total-recall', $1) RETURNING id",
+                "INSERT INTO submission (answer, recall_question_id) VALUES ('fx-retired', $1) RETURNING id",
                 question_id,
             )
         await database._seed_taxonomy(pool)

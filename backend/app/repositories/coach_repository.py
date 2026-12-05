@@ -19,8 +19,6 @@ from app.repositories.types import PracticeHistoryEntry, PracticeHistoryRow
 _PRACTICE_HISTORY_SELECT = f"""
     SELECT
         a.id AS "attemptId",
-        COALESCE(a.session_id, '') AS "sessionId",
-        COALESCE(a.interaction_id, '') AS "interactionId",
         a.card_key AS "cardId",
         COALESCE(a.card_title, q.question_text, a.card_key, '') AS "cardTitle",
         COALESCE(q.question_text, NULLIF(a.generated_card->>'prompt', ''), '') AS question,
@@ -129,8 +127,6 @@ async def fetch_practice_history_entries(
         evaluation = _parse_json_field(stored_signals.get("evaluation"), {})
         history.append({
             "attemptId": int(row["attemptId"]),
-            "sessionId": str(row["sessionId"] or ""),
-            "interactionId": str(row["interactionId"] or ""),
             "cardId": row["cardId"],
             "cardTitle": row["cardTitle"],
             "question": row["question"] or "",

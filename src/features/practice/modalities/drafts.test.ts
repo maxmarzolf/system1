@@ -7,20 +7,20 @@ import { ladderDraft } from './ladder/draft'
 
 const card = { id: 'card-1', title: 'Window', tags: ['sliding-window', 'arrays'] }
 const naming = { card }
-const timing = { elapsedMs: 900, interactionId: 'i-1' }
+const timing = { elapsedMs: 900 }
 
 describe('modality drafts', () => {
   it('describes an MCQ answer as the chosen option of the stored question', () => {
     const mcq = { id: 'mcq-1', question: 'Which?', choices: [] } as unknown as MultipleChoiceCard
     expect(mcqDraft(mcq, 'C', timing)).toEqual({
       modality: 'mcq', card: mcq, question: 'Which?', answer: 'C',
-      elapsedMs: 900, interactionId: 'i-1', multipleChoiceProblemId: 'mcq-1', modalitySignals: { selectedChoiceId: 'C' },
+      elapsedMs: 900, multipleChoiceProblemId: 'mcq-1', modalitySignals: { selectedChoiceId: 'C' },
     })
   })
 
   it('describes a recall answer from the attempt payload, falling back to the card prompt', () => {
     const payload = {
-      modality: 'ghost-rep', userAnswer: 'code', correctAnswer: 'ref', elapsedMs: 5, interactionId: 'i-2',
+      modality: 'ghost-rep', userAnswer: 'code', correctAnswer: 'ref', elapsedMs: 5,
       supportLayer: 'ghost-reps', liveCoachUsed: true, signals: { modality: { exact: false } },
     } as unknown as AttemptPayload
     expect(recallDraft(payload, { ...naming, question: 'Prompt' })).toMatchObject({

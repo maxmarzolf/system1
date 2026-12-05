@@ -116,9 +116,6 @@ erDiagram
     }
     submission {
         bigserial id PK
-        varchar session_id
-        varchar interaction_id
-        varchar modality "mcq | total-recall | ghost-rep | microdrill | ladder"
         varchar card_id "deck card practised, nullable"
         varchar mcq_question_id FK "exactly one question FK is set"
         bigint recall_question_id FK
@@ -246,8 +243,9 @@ Every answer points at the question it answered, in one table per question type.
 
 `submission` holds one row per answer, across every modality. Practice also writes the recall or ghost question it answered (if not stored yet) in the same transaction.
 
-- `modality` picks the context builder and signal spec the grading pipeline uses (see [grading.md](grading.md)).
-- It holds only facts about the answer, plus **one foreign key to the question it answered**: `mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`. `submission_one_question_check` requires exactly one, and `submission_question_modality_check` requires it to match `modality`. Every question FK is `ON DELETE RESTRICT`.
+- It holds only facts about the answer, plus **one foreign key to the question it answered**: `mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`. `submission_one_question_check` requires exactly one. Every question FK is `ON DELETE RESTRICT`.
+- **The modality is the question's table** (mcq, total-recall, ghost-rep, microdrill, ladder); it isn't stored. Readers get it as `modality` from `SUBMISSION_WITH_QUESTION`. The request's `modality` still picks the context builder and signal spec the grading pipeline uses (see [grading.md](grading.md)).
+- Answers aren't grouped by session or interaction: the browser's per-answer id and the session id were never read and are not stored. A flow's run id is kept in `flow_context`.
 - `card_id` is the deck card being practised (any modality; the coach looks practice up by it).
 - Legacy `categoryTags`, or the submitted card's tags when that field is absent, can scope grading when the question has no stored algorithm. These tags are not stored on new submissions.
 - Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the question facts by their old names (`correct_answer`, `generated_card`, `problem_slug`, `card_title`, `card_key`…) plus `algorithm_slug`, the algorithm the answer counts toward, and `elapsed_ms`, read from the answer's `completionTime` signal row (0 when the time was never measured).
@@ -341,6 +339,7 @@ Question tables:
 - **`0022`** checks that each old question fact can be rebuilt from the question row or its preserved legacy context, then drops the old question columns from `submission` and drops `generated_exercise`.
 - **`0023`** gives `recall_question` and `ghost_question` an `algorithm_slug` (the source problem's), gives questions still without one the algorithm their retained card tags name, rehashes recall and ghost questions without tags and merges duplicates, then drops question and submission tag columns. Answers now count toward their question's algorithm.
 
-Elapsed time:
+Elapsed time and submission columns:
 
 - **`0024`** restores any archived `completionTime` definition, checks every timing row that holds a value against `submission.elapsed_ms` (it stops the upgrade on a mismatch), fills the value of rubric-only timing rows that had none, gives every other measured answer a timing row outside its grade, checks every time reads back from the signal rows, then drops `submission.elapsed_ms`. Stored evaluations read back unchanged.
+- **`0025`** checks every submission's `modality` matches its question FK (it stops the upgrade on a mismatch), then drops `submission_question_modality_check`, `submission_modality_check`, and the `modality`, `session_id` and `interaction_id` columns.

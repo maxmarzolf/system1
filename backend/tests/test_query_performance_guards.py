@@ -26,25 +26,19 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
         """
         INSERT INTO submission (
             id,
-            session_id,
             mcq_question_id,
             answer,
             successful,
-            interaction_id,
             card_id,
-            modality,
             live_coach_used,
             created_at
         )
         SELECT
             920000 + s,
-            'fx-perf-session-' || s::text,
             'mcq-fx-perf-q',
             'user-answer-' || s::text,
             s % 5 = 0,
-            'fx-perf-interaction-' || s::text,
             CASE WHEN s % 5 = 0 THEN 'fx-perf-card-target' ELSE 'fx-perf-card-' || (s % 17)::text END,
-            'mcq',
             FALSE,
             NOW() - ((s % 720)::text || ' minutes')::interval
         FROM generate_series(1, 800) AS s

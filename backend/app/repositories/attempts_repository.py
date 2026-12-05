@@ -20,14 +20,12 @@ from app.repositories.types import (
 
 async def insert_submission_attempt_row(
     *,
-    session_id: str,
     card_id: str | None,
     record: SubmissionRecord,
     successful: bool,
     evaluation: dict[str, Any] | None,
     flow_context: dict[str, Any] | None,
     modality_context: dict[str, Any] | None,
-    interaction_id: str,
     live_coach_used: bool,
     modality: str,
     created_at: datetime,
@@ -40,21 +38,17 @@ async def insert_submission_attempt_row(
         row = await conn.fetchrow(
             f"""
             INSERT INTO submission
-                (session_id, answer, successful, flow_context, modality_context, interaction_id,
-                 card_id, {column}, live_coach_used, modality, created_at)
-            VALUES ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8,$9,$10,$11)
+                (answer, successful, flow_context, modality_context, card_id, {column}, live_coach_used, created_at)
+            VALUES ($1,$2,$3::text::jsonb,$4::text::jsonb,$5,$6,$7,$8)
             RETURNING id
             """,
-            session_id or "0000",
             str(record.user_answer or ""),
             successful,
             json.dumps(flow_context) if flow_context else None,
             json.dumps(modality_context) if modality_context is not None else None,
-            interaction_id,
             card_id or None,
             question_id,
             live_coach_used,
-            modality,
             created_at,
         )
         if not row:

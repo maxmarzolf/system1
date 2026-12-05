@@ -55,18 +55,18 @@ async def _read(interaction: str) -> dict:
     try:
         rows = [dict(row) for row in await conn.fetch(
             """
-            SELECT s.id, s.modality, s.card_id, s.recall_question_id, s.microdrill_question_id,
+            SELECT s.id, s.card_id, s.recall_question_id, s.microdrill_question_id,
                    s.mcq_question_id, r.algorithm_slug AS recall_algorithm, r.target AS recall_target,
                    r.prompt AS recall_prompt, r.problem_slug, r.target_kind, m.prompt AS drill_prompt,
                    m.reference AS drill_reference, m.metadata AS drill_metadata, m.algorithm_slug AS drill_algorithm
             FROM submission s
             LEFT JOIN recall_question r ON r.id = s.recall_question_id
             LEFT JOIN microdrill_question m ON m.id = s.microdrill_question_id
-            WHERE s.interaction_id LIKE $1 ORDER BY s.id
+            WHERE s.flow_context->>'runId' LIKE $1 ORDER BY s.id
             """,
             f"{interaction}%",
         )]
-        await conn.execute("DELETE FROM submission WHERE interaction_id LIKE $1", f"{interaction}%")
+        await conn.execute("DELETE FROM submission WHERE flow_context->>'runId' LIKE $1", f"{interaction}%")
         recall_ids = [row["recall_question_id"] for row in rows if row["recall_question_id"]]
         drill_ids = [row["microdrill_question_id"] for row in rows if row["microdrill_question_id"]]
         await conn.execute(
@@ -125,10 +125,10 @@ def test_the_same_recall_question_is_stored_once_and_a_new_variant_again() -> No
     try:
         with TestClient(create_app()) as client:
             for index in range(2):
-                _post(client, {**base, "question": "Recall it.", "generatedCard": card, "interactionId": f"{interaction}-{index}"})
+                _post(client, {**base, "question": "Recall it.", "generatedCard": card, "signals": {"flow": {"runId": f"{interaction}-{index}"}}})
             _post(client, {
                 **base, "question": "Recall it again.", "generatedCard": {**card, "prompt": "Recall it again."},
-                "interactionId": f"{interaction}-2",
+                "signals": {"flow": {"runId": f"{interaction}-2"}},
             })
     finally:
         result = asyncio.run(_read(interaction))
@@ -151,7 +151,7 @@ def test_a_microdrill_without_a_stored_exercise_stores_the_browsers_copy() -> No
                 "cardId": "card-x", "generatedCardId": "card-x", "modality": "microdrill", "question": "Return the length.",
                 "correctAnswer": solution, "userAnswer": solution,
                 "generatedCard": {"id": "card-x", "tags": ["skill-map", "sliding-window"]},
-                "interactionId": interaction,
+                "signals": {"flow": {"runId": interaction}},
             })
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
@@ -177,7 +177,7 @@ def test_an_mcq_answer_counts_toward_its_questions_algorithm() -> None:
                 "cardId": question_id, "modality": "mcq", "multipleChoiceProblemId": question_id, "selectedChoiceId": "A",
                 # The tags name another algorithm; the stored question's wins.
                 "categoryTags": ["skill-map", "heap-priority-queue", "mode-multiple-choice"],
-                "interactionId": interaction,
+                "signals": {"flow": {"runId": interaction}},
             })
             history = client.post("/api/coach/history", json={"cardId": question_id, "limit": 5}).json()
         rows = asyncio.run(_read(interaction))["rows"]

@@ -9,8 +9,6 @@ export const recallDraft = (payload: AttemptPayload, context: DraftCardContext &
   answer: payload.userAnswer,
   reference: payload.correctAnswer,
   elapsedMs: payload.elapsedMs,
-  interactionId: payload.interactionId,
-  sessionId: payload.sessionId,
   supportLayer: payload.supportLayer,
   liveCoachUsed: payload.liveCoachUsed,
   modalitySignals: payload.signals?.modality,

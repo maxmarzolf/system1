@@ -3,8 +3,8 @@
  *
  *   draft (what was answered) → buildAttemptBody → POST /api/attempts → graded result
  *
- * A modality only describes its answer as a :type:`SubmissionDraft`; the body shape, the
- * interaction ids and the error wording are the same for all of them. The server grades every
+ * A modality only describes its answer as a :type:`SubmissionDraft`; the body shape and the
+ * error wording are the same for all of them. The server grades every
  * draft through the same pipeline and returns the same evaluation shape.
  */
 import { ApiError, api, unwrap } from '@/api/client'
@@ -25,8 +25,6 @@ export type SubmissionDraft = {
   /** The browser's copy of the expected answer: only a fallback, the server grades against its stored item. */
   reference?: string
   elapsedMs: number
-  interactionId: string
-  sessionId?: string
   multipleChoiceProblemId?: string
   exerciseId?: string
   supportLayer?: SupportLayer
@@ -49,11 +47,6 @@ export type DraftCardContext = {
   card: SubmissionDraft['card']
 }
 
-export const createInteractionId = () =>
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `interaction-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-
 /** The `/api/attempts` body for any modality's draft. */
 export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
   const mcq = draft.modality === 'mcq'
@@ -65,8 +58,6 @@ export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
     userAnswer: mcq ? undefined : draft.answer,
     mode: 'main-recall',
     elapsedMs: draft.elapsedMs,
-    sessionId: draft.sessionId ?? (draft.flowSignals?.runId as string | undefined),
-    interactionId: draft.interactionId,
     generatedCardId: mcq ? undefined : draft.card.id,
     generatedCard: mcq ? undefined : { ...draft.card, prompt: draft.question },
     multipleChoiceProblemId: draft.multipleChoiceProblemId,

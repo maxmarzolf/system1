@@ -86,8 +86,6 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
         submission = await conn.fetchrow(
             f"""
             SELECT
-                session_id,
-                interaction_id,
                 multiple_choice_problem_id,
                 modality,
                 successful,
@@ -166,8 +164,6 @@ def test_mcq_attempt_is_graded_against_the_stored_answer_key(fake_jev, seeded_pr
                     correctAnswer="B. Current value",
                     userAnswer="C. Best prefix result",
                     elapsedMs=725,
-                    sessionId="flow-session-itest",
-                    interactionId="interaction-itest",
                     targetSource="skill-map",
                     targetControl="user",
                     formatControl="user",
@@ -182,8 +178,6 @@ def test_mcq_attempt_is_graded_against_the_stored_answer_key(fake_jev, seeded_pr
     attempt_id = int(response.json()["attemptId"])
     submission = asyncio.run(_read_and_cleanup(attempt_id, question_id))
 
-    assert submission["session_id"] == "flow-session-itest"
-    assert submission["interaction_id"] == "interaction-itest"
     assert submission["multiple_choice_problem_id"] == question_id
     assert submission["modality"] == "mcq"
     assert submission["modality_signal_kind"] == "mcq"
