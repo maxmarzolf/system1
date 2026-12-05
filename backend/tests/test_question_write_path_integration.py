@@ -55,7 +55,7 @@ async def _read(interaction: str) -> dict:
     try:
         rows = [dict(row) for row in await conn.fetch(
             """
-            SELECT s.id, s.card_id, s.recall_question_id, s.microdrill_question_id,
+            SELECT s.id, COALESCE(r.card_id, m.card_id) AS card_id, s.recall_question_id, s.microdrill_question_id,
                    s.mcq_question_id, r.algorithm_slug AS recall_algorithm, r.target AS recall_target,
                    r.prompt AS recall_prompt, r.problem_slug, r.target_kind, m.prompt AS drill_prompt,
                    m.reference AS drill_reference, m.metadata AS drill_metadata, m.algorithm_slug AS drill_algorithm
@@ -160,6 +160,7 @@ def test_a_microdrill_without_a_stored_exercise_stores_the_browsers_copy() -> No
 
     (row,) = result["rows"]
     assert (row["drill_prompt"], row["drill_reference"]) == ("Return the length.", solution)
+    assert row["card_id"] == "card-x"  # the deck card is recorded on the drill
     metadata = row["drill_metadata"]
     assert (json.loads(metadata) if isinstance(metadata, str) else metadata) == {"fromClient": True}
     # Current clients omit categoryTags; the card snapshot still names the algorithm.

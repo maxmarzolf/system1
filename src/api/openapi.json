@@ -3811,17 +3811,16 @@
             ],
             "title": "Flow"
           },
-          "modality": {
+          "missedLines": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Modality"
+            "title": "Missedlines"
           }
         },
         "title": "SubmissionSignals",

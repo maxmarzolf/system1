@@ -17,7 +17,7 @@ const draft = (overrides: Partial<SubmissionDraft> = {}): SubmissionDraft => ({
 
 describe('buildAttemptBody', () => {
   it('sends code modalities with the answer, the reference and a generated card', () => {
-    const body = buildAttemptBody(draft({ modalitySignals: { exact: true }, flowSignals: { runId: 'run-9', stage: 'recall' } }))
+    const body = buildAttemptBody(draft({ flowSignals: { runId: 'run-9', stage: 'recall' } }))
     expect(body).toMatchObject({
       cardId: 'card-1',
       userAnswer: 'def f(): return 1',
@@ -27,8 +27,9 @@ describe('buildAttemptBody', () => {
       selectedChoiceId: undefined,
       liveCoachUsed: false,
       modality: 'total-recall',
-      signals: { flow: { runId: 'run-9', stage: 'recall' }, modality: { exact: true, kind: 'total-recall' } },
+      signals: { flow: { runId: 'run-9', stage: 'recall' } },
     })
+    expect(body.signals).not.toHaveProperty('modality')  // the server derives the answer's facts
   })
 
   it('sends MCQ as the selected choice and the stored problem, with no code fields', () => {
@@ -39,7 +40,7 @@ describe('buildAttemptBody', () => {
     expect(body.userAnswer).toBeUndefined()
     expect(body.correctAnswer).toBeUndefined()
     expect(body.generatedCard).toBeUndefined()
-    expect(body.signals).toEqual({ modality: { kind: 'mcq' } })
+    expect(body.signals).toEqual({})
   })
 
   it('carries the stored exercise id for microdrills and ladder rungs', () => {
