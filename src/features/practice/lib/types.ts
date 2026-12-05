@@ -98,7 +98,6 @@ export type InlineLens = 'pattern' | 'plainEnglish' | 'why' | 'transfer' | 'debu
 
 export type AttemptRequestSignals = {
   flow?: Record<string, unknown>
-  modality?: Record<string, unknown>
 }
 
 export type AttemptPayload = {

@@ -449,8 +449,8 @@ function PracticePage() {
       provider={requestLlmProvider}
       theme={theme}
       onClose={panels.closeLadder}
-      onSave={(question, answer, elapsedMs, rungIndex, rep) => submit(
-        ladderDraft(question, answer, { elapsedMs }, { technique: ladderTechnique, rungIndex, rep }, cardContext),
+      onSave={(question, answer, elapsedMs) => submit(
+        ladderDraft(question, answer, { elapsedMs }, cardContext),
         { inFlow: false },
       )}
     />

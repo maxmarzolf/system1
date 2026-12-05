@@ -85,8 +85,7 @@ def _attempt(row: PracticeHistoryEntry) -> FlowAttempt | None:
         return None
     signals = row.get("signals") or {}
     evaluation = Evaluation.from_stored(signals.get("evaluation"))
-    modality_signals = signals.get("modality") or {}
-    missed = _missed_lines(modality_signals.get("missedLineCount"))
+    missed = _missed_lines(signals.get("missedLines"))
     feedback = evaluation.feedback if evaluation else {}
     tags = feedback.get("errorTags")
     primary = evaluation.primaryFailure if evaluation else None

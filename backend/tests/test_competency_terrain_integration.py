@@ -66,9 +66,9 @@ async def _insert(conn: asyncpg.Connection) -> None:
         )
     for created_at, algorithm, evaluation in SUBMISSIONS:
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, mcq_question_id, created_at, card_id)
-               VALUES ('a', $1, $2, $3) RETURNING id""",
-            QUESTIONS[algorithm], created_at, FIXTURE,
+            """INSERT INTO submission (answer, mcq_question_id, created_at)
+               VALUES ('a', $1, $2) RETURNING id""",
+            QUESTIONS[algorithm], created_at,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
 
@@ -101,7 +101,7 @@ async def _run(strong_at: float = 70.0) -> tuple[list[dict], list[dict], list[di
         finally:
             await disconnect()
     finally:
-        await conn.execute("DELETE FROM submission WHERE card_id = $1", FIXTURE)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = ANY($1::text[])", list(QUESTIONS.values()))
         await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", list(QUESTIONS.values()))
         await conn.execute("DELETE FROM algorithm WHERE slug = ANY($1::text[])", [ALGO, OTHER])
         await conn.close()

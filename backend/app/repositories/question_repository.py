@@ -9,7 +9,9 @@ practises, which the answer counts toward), ``modality`` (from which question FK
 modality has its own question table), ``elapsed_ms`` (the time the app measured, read from the
 answer's ``completionTime`` signal row; 0 when it was never measured), ``card_title`` (the card's title; for a microdrill or
 ladder rung, the title of the card it was generated for) and ``card_key``, the id the coach looks
-practice up by (indexed).
+practice up by: the deck card the question was made from (``card_id`` on recall, ghost, microdrill
+and ladder questions), else the MCQ, drill or rung id. Look answers up by card with
+:func:`answers_for_card_sql`, which uses the indexes.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from app.repositories.exercise_repository import insert_exercise_row
 SUBMISSION_WITH_QUESTION = """(
     SELECT
         s.*,
-        s.card_id AS generated_card_id,
+        COALESCE(sq_recall.card_id, sq_ghost.card_id, sq_microdrill.card_id, sq_ladder.card_id) AS generated_card_id,
         CASE
             WHEN s.mcq_question_id IS NOT NULL THEN 'mcq'
             WHEN s.recall_question_id IS NOT NULL THEN 'total-recall'
@@ -48,18 +50,15 @@ SUBMISSION_WITH_QUESTION = """(
         ), 0) AS elapsed_ms,
         s.mcq_question_id AS multiple_choice_problem_id,
         COALESCE(s.microdrill_question_id, s.ladder_question_id) AS exercise_id,
-        COALESCE(s.card_id, s.mcq_question_id, s.microdrill_question_id, s.ladder_question_id) AS card_key,
-        COALESCE(sq_recall.problem_slug, sq_ghost.problem_slug, s.modality_context->>'legacyProblemSlug') AS problem_slug,
-        COALESCE(sq_recall.card, sq_ghost.card,
-            CASE WHEN s.modality_context ? 'legacyCard'
-                THEN NULLIF(s.modality_context->'legacyCard', 'null'::jsonb)
-                ELSE sq_mcq.legacy_card END) AS generated_card,
+        COALESCE(
+            sq_recall.card_id, sq_ghost.card_id, sq_microdrill.card_id, sq_ladder.card_id,
+            s.mcq_question_id, s.microdrill_question_id, s.ladder_question_id
+        ) AS card_key,
+        COALESCE(sq_recall.problem_slug, sq_ghost.problem_slug) AS problem_slug,
+        COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card) AS generated_card,
         -- The card's title, or for an exercise the title of the card it was generated for.
         COALESCE(
-            NULLIF(COALESCE(sq_recall.card, sq_ghost.card,
-                CASE WHEN s.modality_context ? 'legacyCard'
-                    THEN NULLIF(s.modality_context->'legacyCard', 'null'::jsonb)
-                    ELSE sq_mcq.legacy_card END)->>'title', ''),
+            NULLIF(COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card)->>'title', ''),
             NULLIF(COALESCE(sq_microdrill.metadata, sq_ladder.metadata)->>'cardTitle', '')
         ) AS card_title,
         COALESCE(
@@ -85,6 +84,20 @@ SUBMISSION_WITH_QUESTION = """(
     LEFT JOIN microdrill_question sq_microdrill ON sq_microdrill.id = s.microdrill_question_id
     LEFT JOIN ladder_question sq_ladder ON sq_ladder.id = s.ladder_question_id
 )"""
+
+def answers_for_card_sql(param: str, alias: str = "a") -> str:
+    """A WHERE condition for answers to card ``param`` (a placeholder such as ``$1``): its questions
+    (by their ``card_id``) or an MCQ, drill or rung with that id. Each branch uses an index."""
+    return f"""{alias}.id IN (
+        SELECT s.id FROM submission s WHERE s.recall_question_id IN (SELECT id FROM recall_question WHERE card_id = {param})
+        UNION ALL SELECT s.id FROM submission s WHERE s.ghost_question_id IN (SELECT id FROM ghost_question WHERE card_id = {param})
+        UNION ALL SELECT s.id FROM submission s WHERE s.microdrill_question_id IN (SELECT id FROM microdrill_question WHERE card_id = {param})
+        UNION ALL SELECT s.id FROM submission s WHERE s.ladder_question_id IN (SELECT id FROM ladder_question WHERE card_id = {param})
+        UNION ALL SELECT s.id FROM submission s WHERE s.mcq_question_id = {param}
+        UNION ALL SELECT s.id FROM submission s WHERE s.microdrill_question_id = {param}
+        UNION ALL SELECT s.id FROM submission s WHERE s.ladder_question_id = {param}
+    )"""
+
 
 _CODE_COLUMNS = ("problem_slug", "algorithm_slug", "title", "prompt", "target", "target_kind", "card", "content_hash")
 
@@ -116,9 +129,21 @@ async def code_question_id(conn: Any, modality: str, question: CodeQuestion) -> 
     ))
 
 
-async def link_question(conn: Any, *, modality: str, record: SubmissionRecord) -> tuple[str, Any]:
+async def link_question(
+    conn: Any, *, modality: str, record: SubmissionRecord, card_id: str | None = None
+) -> tuple[str, Any]:
     """The submission column naming the question ``record`` answered, and its value (storing the
-    question if it is new)."""
+    question if it is new). ``card_id``, the deck card practised, is recorded on a recall, ghost,
+    microdrill or ladder question that doesn't name its card yet."""
+    column, question_id = await _question(conn, modality=modality, record=record)
+    if card_id and modality != "mcq":
+        await conn.execute(
+            f"UPDATE {QUESTION_TABLES[modality]} SET card_id = $2 WHERE id = $1 AND card_id IS NULL", question_id, card_id
+        )
+    return column, question_id
+
+
+async def _question(conn: Any, *, modality: str, record: SubmissionRecord) -> tuple[str, Any]:
     column = QUESTION_COLUMNS.get(modality)
     if column is None:
         raise ValueError(f"Unknown modality {modality!r}")

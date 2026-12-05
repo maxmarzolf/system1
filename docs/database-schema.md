@@ -89,12 +89,14 @@ erDiagram
         text target "exact text graded against"
         varchar target_kind "full | algorithm | pseudo | …, nullable"
         jsonb card "card as shown, nullable"
+        varchar card_id "deck card it was made from, nullable; not hashed"
         char content_hash UK "sha256 of all of the above"
         timestamptz created_at
     }
     ghost_question {
         bigserial id PK
         varchar problem_slug FK "same shape as recall_question"
+        varchar card_id
         text target
         char content_hash UK
     }
@@ -104,6 +106,7 @@ erDiagram
         text prompt
         text reference "the correct solution"
         jsonb metadata "template, answers, cardTitle…"
+        varchar card_id "deck card it was generated for, nullable"
         jsonb generation_trace
         timestamptz created_at
     }
@@ -113,10 +116,10 @@ erDiagram
         text prompt
         text reference
         jsonb metadata "starterCode, rungIndex…"
+        varchar card_id
     }
     submission {
         bigserial id PK
-        varchar card_id "deck card practised, nullable"
         varchar mcq_question_id FK "exactly one question FK is set"
         bigint recall_question_id FK
         bigint ghost_question_id FK
@@ -126,7 +129,6 @@ erDiagram
         bool successful
         bool live_coach_used
         jsonb flow_context "flow bookkeeping (anchorCardId…), nullable"
-        jsonb modality_context "modality facts (kind, line counts…)"
         timestamptz created_at
     }
     signal_definition {
@@ -246,10 +248,10 @@ Every answer points at the question it answered, in one table per question type.
 - It holds only facts about the answer, plus **one foreign key to the question it answered**: `mcq_question_id`, `recall_question_id`, `ghost_question_id`, `microdrill_question_id` or `ladder_question_id`. `submission_one_question_check` requires exactly one. Every question FK is `ON DELETE RESTRICT`.
 - **The modality is the question's table** (mcq, total-recall, ghost-rep, microdrill, ladder); it isn't stored. Readers get it as `modality` from `SUBMISSION_WITH_QUESTION`. The request's `modality` still picks the context builder and signal spec the grading pipeline uses (see [grading.md](grading.md)).
 - Answers aren't grouped by session or interaction: the browser's per-answer id and the session id were never read and are not stored. A flow's run id is kept in `flow_context`.
-- `card_id` is the deck card being practised (any modality; the coach looks practice up by it).
+- The deck card practised is a fact about the question, so it is stored there: `card_id` on `recall_question`, `ghost_question`, `microdrill_question` and `ladder_question` (each indexed), set when the question row is written and filled on an existing row that has none. Readers get `card_key`: the question's `card_id`, else the MCQ, drill or rung id. The coach looks practice up by card with `question_repository.answers_for_card_sql`, which goes through those indexes.
 - Legacy `categoryTags`, or the submitted card's tags when that field is absent, can scope grading when the question has no stored algorithm. These tags are not stored on new submissions.
 - Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the question facts by their old names (`correct_answer`, `generated_card`, `problem_slug`, `card_title`, `card_key`…) plus `algorithm_slug`, the algorithm the answer counts toward, and `elapsed_ms`, read from the answer's `completionTime` signal row (0 when the time was never measured).
-- `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) and `modality_context` (modality facts: line counts, the chosen option…) describe how the answer was given.
+- `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) describes how the answer was given. Facts the client used to send alongside the answer (`modality_context`) repeated the modality, the answer, the question or `live_coach_used`; the one anything read, the missed-line count, is now the `missedLines` signal.
 - **`submission_evaluation`** (one row per graded submission) holds the evaluation's facts as columns: verdict, overall score (other score axes in `scores`), who decided correctness and with what label and confidence, answer-key agreement, flags, engine and model, and the spec reference. Feedback, the Jev and LLM traces and the spec snapshot are JSONB documents, read whole. `extra` keeps anything the columns can't express, verbatim, so nothing an old evaluation stored is lost.
 - **`submission_signal`** (one row per signal per graded submission) points at its `signal_definition` and records the `definition_version`, `role` and `weight` it was graded with; its `status` (scored, not applicable or unavailable); its 0–100 `score`; the raw answer in one typed column (`value_text`, `value_number` or `value_boolean`, named by `value_kind`; a check allows at most one); `confidence`, `note` and `evidence`; and who produced it (`source`: `jev`, `deterministic`, `llm-grader` for the retired LLM grader, or `answer-key`) and `model`. The correctness result is a row too (its definition is the modality's `correctness` row). The `completionTime` row holds the answer's elapsed time in `value_number` (ms); answers measured before the timing signal graded them have one outside the grade (`not_applicable`, `in_results` false, no score). `grade`, `rubric_placement`, `in_results`, `position` and `extra` let the evaluation JSON be rebuilt exactly.
 - Readers never assemble the JSON themselves: `submission_signal_repository.fetch_evaluations` / `attach_signals` rebuild it with `contracts/evaluation_rows.join_evaluation`, and writes split it with `split_evaluation`. Evaluations stored before the pipeline (LLM-assessed recall) are rows like any other, with `source = 'llm-grader'`.
@@ -343,3 +345,4 @@ Elapsed time and submission columns:
 
 - **`0024`** restores any archived `completionTime` definition, checks every timing row that holds a value against `submission.elapsed_ms` (it stops the upgrade on a mismatch), fills the value of rubric-only timing rows that had none, gives every other measured answer a timing row outside its grade, checks every time reads back from the signal rows, then drops `submission.elapsed_ms`. Stored evaluations read back unchanged.
 - **`0025`** checks every submission's `modality` matches its question FK (it stops the upgrade on a mismatch), then drops `submission_question_modality_check`, `submission_modality_check`, and the `modality`, `session_id` and `interaction_id` columns.
+- **`0026`** stops if any `modality_context` still holds 0021's legacy copies. It adds `card_id` (indexed) to the recall, ghost, microdrill and ladder question tables and fills it from their answers, stopping if a question was answered from different cards or if any answer's card key would change. Answers that carried `missedLineCount` get a `missedLines` signal row outside their grade holding that count (creating the definition from frozen defaults if needed). It then drops `idx_submission_card_id_created_at` and `submission.modality_context` and `card_id`.
