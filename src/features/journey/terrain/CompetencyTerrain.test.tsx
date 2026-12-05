@@ -143,6 +143,11 @@ describe('CompetencyTerrain', () => {
     tileHits = [{ instanceId: 2 }] // Sunday Mar 1, Monday Mar 2, Tuesday Mar 3
     fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
     expect(await screen.findByRole('status')).toHaveTextContent('Mar 3')
+    const hoverOutline = renderers[0].scene?.getObjectByName('daily-work-hover-outline') as THREE.Mesh
+    expect(hoverOutline.visible).toBe(true)
+    const hoveredTile = new THREE.Matrix4()
+    tileMeshes[0].getMatrixAt(2, hoveredTile)
+    expect(hoverOutline.position.x).toBeCloseTo(new THREE.Vector3().setFromMatrixPosition(hoveredTile).x)
     fireEvent.click(canvas, { clientX: 400, clientY: 300 })
     expect(onSelectDate).toHaveBeenCalledWith('2026-03-03')
     const stage = screen.getByRole('button', { name: /Daily work calendar hologram/ })
@@ -151,6 +156,18 @@ describe('CompetencyTerrain', () => {
     expect(stage).toHaveAccessibleName(expect.stringContaining('Focused Mar 1'))
     fireEvent.keyDown(stage, { key: 'Enter' })
     expect(onSelectDate).toHaveBeenLastCalledWith('2026-03-01')
+
+    tileHits = [{ instanceId: 1 }] // a real day without submissions
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.getByRole('status')).toHaveTextContent('Mar 2')
+    tileHits = [{ instanceId: 6 }] // blank Saturday after the last real day
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.queryByRole('status')).toBeNull()
+    tileHits = []
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(false)
 
     await userEvent.click(screen.getByRole('button', { name: 'Terrain' }))
     runFrames(performance.now() + 2000)
@@ -208,6 +225,11 @@ describe('CompetencyTerrain', () => {
     expect(dayColor.b).toBeCloseTo(terrainHeapColor.b)
     frames.getColorAt(2, dayColor)
     expect(dayColor.r).not.toBeCloseTo(terrainHeapColor.r)
+    tileHits = [{ instanceId: 69 }] // decorative week beyond the last day
+    fireEvent.pointerMove(renderers[0].domElement, { clientX: 400, clientY: 300 })
+    const hoverOutline = renderers[0].scene?.getObjectByName('daily-work-hover-outline') as THREE.Mesh
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('raycasts the latest day after the tiles spread beyond their terrain origins', async () => {

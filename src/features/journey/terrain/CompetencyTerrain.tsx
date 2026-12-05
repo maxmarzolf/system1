@@ -312,6 +312,41 @@ function mountHologram(
   const frameColor = cssColor('--hc-fg-dim', '#7c8791').multiplyScalar(0.5)
   const selectedColor = cssColor('--hc-fg', '#ffffff')
   const backgroundColor = cssColor('--hc-bg', '#080b11')
+  // Match the history grid's white hover outline without changing a tile's competency tint.
+  const outlineShape = new THREE.Shape()
+  outlineShape.moveTo(-0.5, -0.5)
+  outlineShape.lineTo(0.5, -0.5)
+  outlineShape.lineTo(0.5, 0.5)
+  outlineShape.lineTo(-0.5, 0.5)
+  outlineShape.closePath()
+  const outlineHole = new THREE.Path()
+  outlineHole.moveTo(-0.38, -0.38)
+  outlineHole.lineTo(-0.38, 0.38)
+  outlineHole.lineTo(0.38, 0.38)
+  outlineHole.lineTo(0.38, -0.38)
+  outlineHole.closePath()
+  outlineShape.holes.push(outlineHole)
+  const hoverMaterial = new THREE.MeshBasicMaterial({ color: selectedColor, transparent: true, opacity: 0, side: THREE.DoubleSide, depthTest: false, depthWrite: false })
+  const hoverOutline = new THREE.Mesh(new THREE.ShapeGeometry(outlineShape).rotateX(-Math.PI / 2), hoverMaterial)
+  hoverOutline.name = 'daily-work-hover-outline'
+  hoverOutline.renderOrder = 3
+  hoverOutline.visible = false
+  let hoveredTileIndex: number | null = null
+  const hoverMatrix = new THREE.Matrix4()
+  const positionHoverOutline = () => {
+    if (hoveredTileIndex === null) return
+    tileFrames.getMatrixAt(hoveredTileIndex, hoverMatrix)
+    hoverMatrix.decompose(hoverOutline.position, hoverOutline.quaternion, hoverOutline.scale)
+    hoverOutline.position.y += 0.008
+    hoverOutline.scale.x *= 1.08
+    hoverOutline.scale.z *= 1.08
+  }
+  const setHoveredTile = (index: number | null) => {
+    if (hoveredTileIndex === index) return
+    hoveredTileIndex = index
+    hoverOutline.visible = index !== null && tileFrames.visible
+    positionHoverOutline()
+  }
   for (const [index, tile] of tiles.entries()) {
     const color = tile.competency === undefined ? accent : competencyColor(tile.competency)
     tileFills.setColorAt(index, backgroundColor.clone().lerp(color, tile.count ? 0.32 : tile.day ? 0.07 : 0.02))
@@ -346,9 +381,10 @@ function mountHologram(
     // InstancedMesh raycasts against a cached bounding sphere. The calendar spreads far beyond
     // its terrain origins, so the old sphere would make the latest weeks impossible to hover.
     tileFills.boundingSphere = null
+    positionHoverOutline()
   }
   placeTiles(0, 1)
-  hologram.add(tileFrames, tileFills)
+  hologram.add(tileFrames, tileFills, hoverOutline)
 
   // Labels: algorithms (with today's competency) along the front, days down the side. They sit
   // outside the rising group so they never squash during the reveal.
@@ -390,6 +426,8 @@ function mountHologram(
     tileFrames.visible = tileFills.visible = tileStrength > 0.001
     tileFrameMaterial.opacity = 0.55 * tileStrength
     tileFillMaterial.opacity = 0.95 * tileStrength
+    hoverOutline.visible = hoveredTileIndex !== null && tileStrength > 0.001
+    hoverMaterial.opacity = 0.95 * tileStrength
     if (tileSpread !== spread || tileHeight !== height) {
       placeTiles(spread, height)
       tileSpread = spread
@@ -485,6 +523,7 @@ function mountHologram(
     controls.autoRotate = false
     controls.enabled = false
     setTooltip(null)
+    setHoveredTile(null)
     const destination = mode === 'activity'
       ? overheadPosition()
       : savedCamera?.position.clone() ?? target.clone().addScaledVector(viewDirection, fittedDistance)
@@ -531,6 +570,7 @@ function mountHologram(
     if (viewMode === 'activity') {
       const hit = raycaster.intersectObject(tileFills)[0]
       const tile = hit?.instanceId === undefined ? undefined : tiles[hit.instanceId]
+      setHoveredTile(tile ? hit.instanceId ?? null : null)
       renderer.domElement.style.cursor = tile?.count ? 'pointer' : 'default'
       setTooltip(tile?.day ? { kind: 'activity', x: event.clientX, y: event.clientY, date: tile.day.date, count: tile.count } : null)
       return
@@ -549,6 +589,7 @@ function mountHologram(
   }
   const onPointerLeave = () => {
     setTooltip(null)
+    setHoveredTile(null)
     renderer.domElement.style.cursor = ''
     controls.autoRotate = resumeRotation()
   }
