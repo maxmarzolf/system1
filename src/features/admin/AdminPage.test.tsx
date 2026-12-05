@@ -64,7 +64,7 @@ const catalog = (): SignalAdminCatalog => ({
     signal({ key: 'heapOrder', label: 'Heap order', scope: 'heap', instructions: '' }),
   ],
   algorithms: [{ slug: 'heap', name: 'Heap' }, { slug: 'graphs', name: 'Graphs' }],
-  implementations: [{ name: 'completionTime', label: 'Completion time', description: 'Faster is better.' }],
+  implementations: [{ name: 'completionTime', label: 'Completion time', description: 'Faster is better.', requires: ['elapsedMs'] }],
 })
 
 type Sent = { url: string; method: string; body: Record<string, unknown> }
@@ -144,6 +144,7 @@ describe('AdminPage: browsing', () => {
     expect(within(card('Near miss')).getByText('Score 0–2')).toBeInTheDocument()
     expect(within(card('Distractor')).getByText('Choice (2 labels)')).toBeInTheDocument()
     expect(within(card('Speed')).getByText('Computed in code: Faster is better.')).toBeInTheDocument()
+    expect(within(card('Speed')).getByText(/Needs: elapsedMs/)).toBeInTheDocument()
     expect(within(card('Heap order')).getByText('No instructions yet.')).toBeInTheDocument()
     expect(within(card('Concept recognition')).getByText('Weight: 15%')).toBeInTheDocument()
   })
@@ -240,6 +241,12 @@ describe('AdminPage: editing', () => {
     await userEvent.click(within(concept).getByRole('button', { name: /Concept recognition/ }))
     await userEvent.click(within(concept).getByRole('button', { name: 'Archive' }))
     await within(concept).findByText('Archived. No longer sent to Jev.')
+
+    // The timing signal is required: it can be reweighted but not archived.
+    const speed = card('Speed')
+    await userEvent.click(within(speed).getByRole('button', { name: /Speed/ }))
+    expect(within(speed).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+    expect(within(speed).getByText(/Required: set its weight to 0/)).toBeInTheDocument()
   })
 
   it('edits every criteria type and the shared fields', async () => {

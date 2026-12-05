@@ -49,7 +49,6 @@ async def create_attempt(
         card_id=body.generatedCardId,
         record=record,
         successful=successful,
-        elapsed_ms=body.elapsedMs,
         evaluation=evaluation.to_stored(),
         flow_context=flow_context,
         modality_context=modality_context,

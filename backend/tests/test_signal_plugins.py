@@ -6,11 +6,12 @@ from dataclasses import replace
 
 from app.core.signals import SignalContext, applies, definition_to_plugin, register_implementation
 from app.core.signals.base import DeterministicSignal, JevSignal
+from app.core.signals.measurements import MEASUREMENTS, measured
 from app.core.signals.mcq import COMPLETION_TIME, DEFAULT_MCQ_DEFINITIONS, default_mcq_spec
 from app.core.taxonomy import algorithm_slug_for_tags
 from app.domain.feedback_builder import rubric_from_signal_results
 
-CONTEXT = SignalContext(modality="mcq", state={"question": "q"}, elapsed_ms=10_000)
+CONTEXT = SignalContext(modality="mcq", state={"question": "q"}, measurements={"elapsedMs": 10_000})
 
 
 def test_noul_signal_scores_the_yes_probability() -> None:
@@ -59,8 +60,22 @@ def test_missing_answer_is_unavailable() -> None:
 def test_completion_time_is_deterministic() -> None:
     assert COMPLETION_TIME.question(CONTEXT) is None
     assert COMPLETION_TIME.interpret(None, CONTEXT, True).score == 100.0
-    slow = SignalContext(modality="mcq", state={}, elapsed_ms=50_000)
+    slow = SignalContext(modality="mcq", state={}, measurements={"elapsedMs": 50_000})
     assert COMPLETION_TIME.interpret(None, slow, True).score == 50.0
+
+
+def test_a_signal_without_its_measurement_is_unavailable() -> None:
+    assert COMPLETION_TIME.requires == ("elapsedMs",)
+    unmeasured = COMPLETION_TIME.interpret(None, SignalContext(modality="mcq", state={}), True)
+    assert (unmeasured.status, unmeasured.score, unmeasured.raw) == ("unavailable", None, None)
+    assert "elapsedMs" in unmeasured.note
+    assert COMPLETION_TIME.describe()["requires"] == ["elapsedMs"]
+
+
+def test_measured_drops_values_that_were_never_measured() -> None:
+    assert measured(elapsed_ms=1200) == {"elapsedMs": 1200.0}
+    assert measured(elapsed_ms=0) == {} and measured(elapsed_ms=None) == {}
+    assert set(MEASUREMENTS) >= {"elapsedMs"}
 
 
 def test_applies_when_filters_by_correctness() -> None:

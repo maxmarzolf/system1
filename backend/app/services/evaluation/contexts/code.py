@@ -26,6 +26,7 @@ from typing import Any
 from app.contracts.question_rows import code_question, target_kind
 from app.contracts.submission import ExerciseCopy, SubmissionRecord
 from app.core import code_checks
+from app.core.signals.measurements import measured
 from app.models import AttemptCreate
 from app.repositories import exercise_repository, unified_catalog_repository
 from app.services import signal_registry_service
@@ -95,7 +96,7 @@ class TotalRecallContextBuilder:
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
-            elapsed_ms=body.elapsedMs,
+            measurements=measured(elapsed_ms=body.elapsedMs),
             record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem, algorithm)),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
@@ -118,7 +119,7 @@ class GhostRepContextBuilder:
             modality=self.modality,
             algorithm_slug=algorithm,
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
-            elapsed_ms=body.elapsedMs,
+            measurements=measured(elapsed_ms=body.elapsedMs),
             record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem, algorithm)),
             deterministic_correct=code_checks.typed_exactly(target, submitted),
         )
@@ -159,7 +160,7 @@ class MicrodrillContextBuilder:
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
-            elapsed_ms=body.elapsedMs,
+            measurements=measured(elapsed_ms=body.elapsedMs),
             record=_exercise_record(submitted, item, body, reference, algorithm=_algorithm(None, body)),
             deterministic_correct=not overrides and (blanks_right or code_checks.structural_match(reference, submitted)),
             overrides=overrides,
@@ -186,7 +187,7 @@ class LadderContextBuilder:
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
-            elapsed_ms=body.elapsedMs,
+            measurements=measured(elapsed_ms=body.elapsedMs),
             record=_exercise_record(submitted, item, body, reference, algorithm="sliding-window"),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,

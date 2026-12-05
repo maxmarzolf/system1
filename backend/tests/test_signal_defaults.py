@@ -9,6 +9,7 @@ import pytest
 from app.core.signals import DETERMINISTIC_IMPLEMENTATIONS, SignalContext, definition_to_plugin
 from app.core.signals.defaults import MODALITIES, MODALITY_DEFAULTS, default_spec
 from app.core.signals.deterministic import code_speed_window
+from app.core.signals.measurements import measured
 from app.services import signal_registry_service
 
 CODE_MODALITIES = ("total-recall", "microdrill", "ladder")
@@ -84,7 +85,7 @@ def _run(implementation: str, state: dict, elapsed_ms: int = 0):
         "key": implementation, "label": implementation, "role": "modifier", "source": "deterministic",
         "implementation": implementation,
     })
-    return plugin.interpret(None, SignalContext("total-recall", state, elapsed_ms), True)
+    return plugin.interpret(None, SignalContext("total-recall", state, measured(elapsed_ms=elapsed_ms)), True)
 
 
 REFERENCE = "def total(nums):\n    acc = 0\n    for n in nums:\n        acc += n\n    return acc"

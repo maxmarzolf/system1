@@ -149,6 +149,19 @@ async def test_total_recall_is_graded_by_jev_against_the_stored_problem(stores) 
     assert outcome.record.code_question.target == REFERENCE and outcome.record.code_question.problem_slug == "first_occurrence"
 
 
+async def test_an_answer_without_a_measured_time_leaves_speed_out_of_the_score(stores) -> None:
+    store_problem(stores)
+    timed = await pipeline.evaluate(recall_body(REWRITTEN), gateway_factory=lambda: FakeJev({"correctness": correct("1")}))
+    untimed = await pipeline.evaluate(
+        recall_body(REWRITTEN, elapsedMs=0), gateway_factory=lambda: FakeJev({"correctness": correct("1")})
+    )
+
+    assert timed.evaluation.signalResults["completionTime"]["raw"] == 30_000
+    speed = untimed.evaluation.signalResults["completionTime"]
+    assert (speed["status"], speed["score"], speed["raw"]) == ("unavailable", None, None)
+    assert "elapsedMs" in speed["note"]
+
+
 async def test_a_missing_return_is_incorrect_even_when_jev_says_correct(stores) -> None:
     store_problem(stores)
     jev = FakeJev({"correctness": correct("1", 0.98)})

@@ -18,6 +18,17 @@ export const APPLIES_LABELS: Record<SignalAppliesWhen, string> = {
   incorrect: 'Incorrect answers only',
 }
 
+/** Signals every modality keeps: reweight them (0 leaves them out of the score), but they can't be archived. */
+export const REQUIRED_SIGNAL_KEYS: readonly string[] = ['completionTime']
+
+export const isRequiredSignal = (signal: Pick<AdminSignal, 'key'>) => REQUIRED_SIGNAL_KEYS.includes(signal.key)
+
+/** The app measurements a computed signal needs (e.g. elapsedMs); [] for Jev signals. */
+export const signalRequires = (signal: AdminSignal, catalog: SignalAdminCatalog) =>
+  signal.source === 'deterministic'
+    ? catalog.implementations.find((item) => item.name === signal.implementation)?.requires ?? []
+    : []
+
 export const formatShare = (share: number) => `${Math.round(share * 1000) / 10}%`
 
 export const describeResponse = (draft: SignalDraft) => {

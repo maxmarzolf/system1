@@ -25,7 +25,7 @@ class FakeBuilder:
             modality=self.modality,
             algorithm_slug="heap",
             state={"prompt": "p", "referenceSolution": "ref", "submittedAnswer": body.userAnswer or body.selectedChoiceId},
-            elapsed_ms=900,
+            measurements={"elapsedMs": 900.0},
             record=SubmissionRecord(user_answer=""),
             deterministic_correct=self.correct,
             overrides=self.overrides,
@@ -231,3 +231,25 @@ def test_signal_view_without_a_known_implementation() -> None:
     view = service._signal_view(definition, 1.0, "total-recall")
     assert view["jevQuestion"] is None
     assert view["effectiveShare"] == 0.0
+
+
+async def test_the_timing_signal_cannot_be_archived(repo) -> None:
+    with pytest.raises(service.SignalValidationError) as error:
+        await service.set_signal_status("mcq", "completionTime", True, 1)
+    assert "weight to 0" in error.value.errors["status"]
+    assert repo["writes"] == []
+    repo["updated"] = {"key": "completionTime", "status": "active"}
+    assert (await service.set_signal_status("mcq", "completionTime", False, 1))["status"] == "active"  # restoring is fine
+
+
+async def test_listing_says_which_measurements_each_implementation_needs(repo, monkeypatch) -> None:
+    repo["directive"] = {"modality": "mcq", "correctness_weight": 0.6, "instructions": "?", "criteria": {}}
+
+    async def definitions(modality):
+        return []
+
+    monkeypatch.setattr(service.signal_definition_repository, "fetch_definitions", definitions)
+    listing = await service.list_signals("mcq")
+    requires = {item["name"]: item["requires"] for item in listing["implementations"]}
+    assert requires["completionTime"] == ["elapsedMs"] and requires["codeCompletionTime"] == ["elapsedMs"]
+    assert requires["syntaxValid"] == []

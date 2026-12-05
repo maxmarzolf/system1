@@ -24,6 +24,8 @@ MAX_CHOICE_LABELS = 255
 MAX_LABEL_LENGTH = 120
 MAX_INSTRUCTIONS_LENGTH = 4000
 MAX_DESCRIPTION_LENGTH = 2000
+# Signals every modality keeps: they can be reweighted (0 leaves them out of the score) but not archived.
+REQUIRED_SIGNAL_KEYS = ("completionTime",)
 
 SignalErrors = dict[str, str]
 

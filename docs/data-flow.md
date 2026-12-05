@@ -123,7 +123,7 @@ flowchart TD
   L --> M[("submission_evaluation<br/>+ submission_signal per signal")]
 ```
 
-**Storing it.** `submission_store.create_attempt` writes everything in one transaction. The context builder's `record` names the question: an MCQ or exercise id, or (recall and ghost) the question exactly as shown, built by `contracts/question_rows.code_question`. `question_repository.link_question` stores a recall or ghost question if its `content_hash` is new (otherwise reuses the row), and stores the browser's copy of an exercise the server never saw. A recall or ghost question records the algorithm the context builder resolved (the source problem's, else the tags'). Then the `submission` row gets exactly one question FK, followed by its evaluation and signal rows. Tags are not stored.
+**Storing it.** `submission_store.create_attempt` writes everything in one transaction. The context builder's `record` names the question: an MCQ or exercise id, or (recall and ghost) the question exactly as shown, built by `contracts/question_rows.code_question`. `question_repository.link_question` stores a recall or ghost question if its `content_hash` is new (otherwise reuses the row), and stores the browser's copy of an exercise the server never saw. A recall or ghost question records the algorithm the context builder resolved (the source problem's, else the tags'). Then the `submission` row gets exactly one question FK, followed by its evaluation and signal rows. Tags are not stored. The answer's `elapsedMs` is stored only as the value of its `completionTime` signal row (unavailable, with no value, when the client didn't measure it); readers get it back as `elapsed_ms` from `SUBMISSION_WITH_QUESTION`.
 
 Key points:
 

@@ -221,6 +221,8 @@ class DeterministicImplementation(ApiModel):
     name: str
     label: str
     description: str
+    # The app measurements it reads (see app.core.signals.measurements); unavailable without them.
+    requires: list[str] = []
 
 
 class SignalAdminCatalog(ApiModel):

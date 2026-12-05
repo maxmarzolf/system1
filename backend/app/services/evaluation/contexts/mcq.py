@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.contracts.submission import SubmissionRecord
+from app.core.signals.measurements import measured
 from app.models import AttemptCreate
 from app.repositories.multiple_choice_repository import StoredChoice, fetch_multiple_choice_problem
 from app.services import signal_registry_service
@@ -25,7 +26,6 @@ class McqContext:
     answers: tuple[StoredChoice, ...]
     correct_answer: StoredChoice
     submitted_answer: StoredChoice
-    elapsed_ms: int
     algorithm_slug: str | None = None
 
     def jev_state(self) -> dict[str, Any]:
@@ -42,7 +42,7 @@ class McqContext:
         return self.submitted_answer["id"] == self.correct_answer["id"]
 
 
-async def mcq_context_for(problem_id: str, selected_id: str, *, elapsed_ms: int = 0) -> McqContext:
+async def mcq_context_for(problem_id: str, selected_id: str) -> McqContext:
     """Context for answering stored problem ``problem_id`` with choice ``selected_id``."""
     if not problem_id or not selected_id:
         raise SubmissionContextError(
@@ -65,7 +65,6 @@ async def mcq_context_for(problem_id: str, selected_id: str, *, elapsed_ms: int 
         answers=tuple(problem["choices"]),
         correct_answer=correct,
         submitted_answer=submitted,
-        elapsed_ms=elapsed_ms,
         algorithm_slug=problem.get("algorithmSlug"),
     )
 
@@ -81,13 +80,12 @@ class McqContextBuilder:
         context = await mcq_context_for(
             (body.multipleChoiceProblemId or body.generatedCardId or "").strip(),
             (body.selectedChoiceId or "").strip(),
-            elapsed_ms=body.elapsedMs,
         )
         return SubmissionContext(
             modality=MCQ_MODALITY,
             algorithm_slug=context.algorithm_slug or signal_registry_service.algorithm_for_tags(body.resolved_tags()),
             state=context.jev_state(),
-            elapsed_ms=body.elapsedMs,
+            measurements=measured(elapsed_ms=body.elapsedMs),
             record=SubmissionRecord(user_answer=_choice_text(context.submitted_answer), mcq_question_id=context.problem_id),
             deterministic_correct=context.answer_key_correct,
             deterministic_is_key=True,

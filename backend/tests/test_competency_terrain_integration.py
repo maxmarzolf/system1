@@ -66,8 +66,8 @@ async def _insert(conn: asyncpg.Connection) -> None:
         )
     for created_at, algorithm, evaluation in SUBMISSIONS:
         submission_id = await conn.fetchval(
-            """INSERT INTO submission (answer, mcq_question_id, elapsed_ms, created_at, interaction_id, modality)
-               VALUES ('a', $1, 1, $2, $3, 'mcq') RETURNING id""",
+            """INSERT INTO submission (answer, mcq_question_id, created_at, interaction_id, modality)
+               VALUES ('a', $1, $2, $3, 'mcq') RETURNING id""",
             QUESTIONS[algorithm], created_at, INTERACTION,
         )
         await insert_evaluation(conn, submission_id, evaluation, definitions)
