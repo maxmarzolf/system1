@@ -268,17 +268,13 @@
   z-index: 4;
   display: grid;
   gap: 0.25rem;
-  padding: 0.3rem;
-  border: 1px solid var(--workbench-edge);
-  border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--hc-bg) 88%, transparent);
   transform: translateY(-50%);
 }
 
 .journey-view-picker button {
   min-height: 0;
   padding: 0.4rem 0.55rem;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 0.25rem;
   background: transparent;
   color: var(--hc-fg-dim);
@@ -287,7 +283,6 @@
 }
 
 .journey-view-picker button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--hc-accent) 45%, transparent);
   background: color-mix(in srgb, var(--hc-accent) 14%, transparent);
   color: var(--hc-accent);
 }
