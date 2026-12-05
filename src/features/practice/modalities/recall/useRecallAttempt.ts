@@ -160,8 +160,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     const inputLines = submissionInput.split('\n')
     const isGhostRep = supportLayer === 'ghost-reps'
     const lineReviews = computeLineReview(target, submissionInput).reviews
-    const missedLineCount = lineReviews.filter((line) => line.status !== 'match').length
-    const nonEmpty = (lines: string[]) => lines.filter((line) => line.trim().length > 0).length
     const version = options.flowVersion.current
     const isCurrent = () => options.flowVersion.current === version
     pending.current = true
@@ -181,16 +179,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       // AI assistance is persisted through the existing readiness signal.
       liveCoachUsed: aiCompletionShown,
       modality: isGhostRep ? 'ghost-rep' : 'total-recall',
-      signals: {
-        modality: {
-          exact: submissionInput === target,
-          aiCompletionShown,
-          targetLineCount: nonEmpty(target.split('\n')),
-          submittedLineCount: nonEmpty(inputLines),
-          missedLineCount,
-          ...(isGhostRep && flowFocus ? { focusedLineNumbers: flowFocus.missedLines.map((line) => line.lineNumber) } : {}),
-        },
-      },
     })
       .catch((caught: unknown) => {
         rejection = rejectionReason(caught)

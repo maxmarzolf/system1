@@ -45,7 +45,7 @@ def test_submission_write_path_links_its_question() -> None:
     migrations = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.py")))
 
     # Every submission is written with the one question column its modality names.
-    assert "link_question(" in repository and "card_id, {column}" in repository
+    assert "link_question(" in repository and "flow_context, {column}" in repository
     assert "SELECT slug FROM problem WHERE slug = $1" in questions
     assert "submission_one_question_check" in migrations
     assert "submission_question_modality_check" in migrations

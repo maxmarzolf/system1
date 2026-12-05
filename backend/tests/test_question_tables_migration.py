@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.config import settings
 from app.contracts.question_rows import CodeQuestion
 from app.migrations import runner
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 
 LEGACY_COLUMNS = (
     "correct_answer", "generated_card", "generated_card_id", "category_tags", "problem_slug",
@@ -448,8 +447,11 @@ async def _preserve_main_0020_legacy_rows(url: str) -> dict:
         mcq = dict(await conn.fetchrow(
             "SELECT mcq_question_id, modality_context FROM submission WHERE id = $1", mcq_id,
         ))
+        # The reader's card as of 0023 (a later revision moved legacy copies off the submission).
         mcq["reader_card"] = await conn.fetchval(
-            f"SELECT generated_card FROM {SUBMISSION_WITH_QUESTION} a WHERE a.id = $1", mcq_id,
+            """SELECT CASE WHEN s.modality_context ? 'legacyCard'
+                       THEN NULLIF(s.modality_context->'legacyCard', 'null'::jsonb) ELSE q.legacy_card END
+               FROM submission s JOIN mcq_question q ON q.id = s.mcq_question_id WHERE s.id = $1""", mcq_id,
         )
         return {"drill": drill, "mcq": mcq}
     finally:

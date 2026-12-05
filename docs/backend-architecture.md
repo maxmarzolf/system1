@@ -137,7 +137,7 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 
 ## The stored evaluation
 
-A graded submission is stored relationally: `submission` (with `flow_context` and `modality_context`), one `submission_evaluation` row, and one `submission_signal` row per signal pointing at its `signal_definition` (see [database-schema.md](database-schema.md#practice-records)). `contracts/evaluation_rows.py` splits the evaluation JSON into those rows (`split_evaluation`) and joins them back exactly (`join_evaluation`); `repositories/submission_signal_repository.py` writes them in the submission's transaction and reads them back (`fetch_evaluations`, `attach_signals`), so services still see `row["signals"]` with `elapsed_ms` (from the `completionTime` signal row), `evaluation`, `flow` and `modality`.
+A graded submission is stored relationally: `submission` (with `flow_context`), one `submission_evaluation` row, and one `submission_signal` row per signal pointing at its `signal_definition` (see [database-schema.md](database-schema.md#practice-records)). `contracts/evaluation_rows.py` splits the evaluation JSON into those rows (`split_evaluation`) and joins them back exactly (`join_evaluation`); `repositories/submission_signal_repository.py` writes them in the submission's transaction and reads them back (`fetch_evaluations`, `attach_signals`), so services still see `row["signals"]` with `elapsed_ms` (from the `completionTime` signal row), `evaluation` and `flow`.
 
 The evaluation holds:
 

@@ -1,16 +1,11 @@
 import type { DraftCardContext, ModalityDraft } from '@/features/practice/submission/submission'
 import type { LadderQuestion } from './WindowLadderPanel'
-import type { SlidingWindowTechnique } from './windowLadderPlan'
 
-/**
- * A Ladder rung answer, graded against the stored rung. The Ladder runs outside a flow, so it is
- * filed under the card's own tags.
- */
+/** A Ladder rung answer, graded against the stored rung (which knows its technique, rung and rep). */
 export const ladderDraft = (
   question: LadderQuestion,
   answer: string,
   timing: { elapsedMs: number },
-  rung: { technique: SlidingWindowTechnique; rungIndex: number; rep: number },
   context: DraftCardContext,
 ): ModalityDraft => ({
   modality: 'ladder',
@@ -21,5 +16,4 @@ export const ladderDraft = (
   ...timing,
   exerciseId: question.id,
   supportLayer: 'none',
-  modalitySignals: { ladder: true, ...rung, language: 'python' },
 })

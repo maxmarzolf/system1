@@ -2534,10 +2534,8 @@ export interface components {
             flow?: {
                 [key: string]: unknown;
             } | null;
-            /** Modality */
-            modality?: {
-                [key: string]: unknown;
-            } | null;
+            /** Missedlines */
+            missedLines?: number | null;
         };
         /**
          * TemplateMode
