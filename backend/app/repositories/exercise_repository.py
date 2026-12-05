@@ -1,4 +1,6 @@
-"""Stored generated exercises (microdrills, ladder rungs): what was asked and the server's answer."""
+"""Stored generated exercises (microdrills, ladder rungs): what was asked and the server's answer.
+
+Each modality has its own table (``microdrill_question``, ``ladder_question``)."""
 
 from __future__ import annotations
 
@@ -9,7 +11,15 @@ from uuid import uuid4
 
 from app.repositories.base import acquire_connection
 
-COLUMNS = "id, modality, algorithm_slug, prompt, reference, metadata, generation_trace, created_at"
+COLUMNS = "id, algorithm_slug, prompt, reference, metadata, generation_trace, created_at"
+TABLES = {"microdrill": "microdrill_question", "ladder": "ladder_question"}
+
+
+def _table(modality: str) -> str:
+    try:
+        return TABLES[modality]
+    except KeyError:
+        raise ValueError(f"{modality!r} has no exercise table") from None
 
 
 class StoredExercise(TypedDict):
@@ -32,12 +42,12 @@ def _decode(value: Any, default: Any) -> Any:
     return value if value is not None else default
 
 
-def stored_exercise(row: Any) -> StoredExercise:
+def stored_exercise(row: Any, modality: str) -> StoredExercise:
     record = dict(row)
     created = record.get("created_at")
     return {
         "id": str(record["id"]),
-        "modality": str(record["modality"]),
+        "modality": modality,
         "algorithmSlug": record.get("algorithm_slug"),
         "prompt": str(record["prompt"]),
         "reference": str(record["reference"]),
@@ -45,6 +55,34 @@ def stored_exercise(row: Any) -> StoredExercise:
         "generationTrace": _decode(record.get("generation_trace"), []),
         "createdAt": created.isoformat() if isinstance(created, datetime) else str(created or ""),
     }
+
+
+async def insert_exercise_row(
+    conn: Any,
+    *,
+    modality: str,
+    prompt: str,
+    reference: str,
+    metadata: dict[str, Any],
+    generation_trace: list[dict[str, Any]],
+    algorithm_slug: str | None = None,
+) -> StoredExercise:
+    """Store a generated item on ``conn``; an algorithm slug not in ``algorithm`` is stored as NULL."""
+    item_id = f"{modality}-{datetime.now(tz=timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}"
+    row = await conn.fetchrow(
+        f"""
+        INSERT INTO {_table(modality)} (id, algorithm_slug, prompt, reference, metadata, generation_trace)
+        VALUES ($1, (SELECT slug FROM algorithm WHERE slug = $2), $3, $4, $5::text::jsonb, $6::text::jsonb)
+        RETURNING {COLUMNS}
+        """,
+        item_id,
+        algorithm_slug,
+        prompt,
+        reference,
+        json.dumps(metadata),
+        json.dumps(generation_trace, default=str),
+    )
+    return stored_exercise(row, modality)
 
 
 async def insert_exercise(
@@ -57,36 +95,25 @@ async def insert_exercise(
     algorithm_slug: str | None = None,
 ) -> StoredExercise:
     """Store a generated item; an algorithm slug not in ``algorithm`` is stored as NULL."""
-    item_id = f"{modality}-{datetime.now(tz=timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}"
     async with acquire_connection() as conn:
-        row = await conn.fetchrow(
-            f"""
-            INSERT INTO generated_exercise (id, modality, algorithm_slug, prompt, reference, metadata, generation_trace)
-            VALUES ($1, $2, (SELECT slug FROM algorithm WHERE slug = $3), $4, $5, $6::jsonb, $7::jsonb)
-            RETURNING {COLUMNS}
-            """,
-            item_id,
-            modality,
-            algorithm_slug,
-            prompt,
-            reference,
-            json.dumps(metadata),
-            json.dumps(generation_trace, default=str),
+        return await insert_exercise_row(
+            conn,
+            modality=modality,
+            prompt=prompt,
+            reference=reference,
+            metadata=metadata,
+            generation_trace=generation_trace,
+            algorithm_slug=algorithm_slug,
         )
-    return stored_exercise(row)
 
 
-async def fetch_exercise(item_id: str) -> StoredExercise | None:
+async def fetch_exercise(item_id: str, modality: str) -> StoredExercise | None:
     async with acquire_connection() as conn:
-        row = await conn.fetchrow(f"SELECT {COLUMNS} FROM generated_exercise WHERE id = $1", item_id)
-    return stored_exercise(row) if row else None
+        row = await conn.fetchrow(f"SELECT {COLUMNS} FROM {_table(modality)} WHERE id = $1", item_id)
+    return stored_exercise(row, modality) if row else None
 
 
 async def fetch_recent_exercises(modality: str, limit: int = 25) -> list[StoredExercise]:
     async with acquire_connection() as conn:
-        rows = await conn.fetch(
-            f"SELECT {COLUMNS} FROM generated_exercise WHERE modality = $1 ORDER BY created_at DESC LIMIT $2",
-            modality,
-            limit,
-        )
-    return [stored_exercise(row) for row in rows]
+        rows = await conn.fetch(f"SELECT {COLUMNS} FROM {_table(modality)} ORDER BY created_at DESC LIMIT $1", limit)
+    return [stored_exercise(row, modality) for row in rows]

@@ -20,7 +20,9 @@ async def _round_trip() -> tuple[dict, dict | None, list[dict]]:
         generation_trace=[{"attempt": 1, "provider": "claude", "ok": True}],
         algorithm_slug="sliding-window",
     )
-    fetched = await exercise_repository.fetch_exercise(created["id"])
+    fetched = await exercise_repository.fetch_exercise(created["id"], "microdrill")
+    # Each modality has its own table: a microdrill is not a ladder rung.
+    assert await exercise_repository.fetch_exercise(created["id"], "ladder") is None
     recent = await exercise_repository.fetch_recent_exercises("microdrill", limit=5)
     return created, fetched, recent
 
@@ -28,7 +30,7 @@ async def _round_trip() -> tuple[dict, dict | None, list[dict]]:
 async def _cleanup(item_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM generated_exercise WHERE id = $1", item_id)
+        await conn.execute("DELETE FROM microdrill_question WHERE id = $1", item_id)
     finally:
         await conn.close()
 
@@ -60,6 +62,11 @@ async def _missing():
 
     await connect()
     try:
-        return await exercise_repository.fetch_exercise("nope")
+        return await exercise_repository.fetch_exercise("nope", "microdrill")
     finally:
         await disconnect()
+
+
+def test_an_unknown_exercise_modality_is_refused() -> None:
+    with pytest.raises(ValueError):
+        exercise_repository._table("mcq")

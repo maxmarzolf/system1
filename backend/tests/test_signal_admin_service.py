@@ -26,7 +26,7 @@ class FakeBuilder:
             algorithm_slug="heap",
             state={"prompt": "p", "referenceSolution": "ref", "submittedAnswer": body.userAnswer or body.selectedChoiceId},
             elapsed_ms=900,
-            record=SubmissionRecord(user_answer="", correct_answer=""),
+            record=SubmissionRecord(user_answer=""),
             deterministic_correct=self.correct,
             overrides=self.overrides,
         )

@@ -14,18 +14,19 @@ relevant part of this page.
 
 | Modality | id | What the learner does | Stored item it is graded against |
 |---|---|---|---|
-| MCQ | `mcq` | Picks one of four choices | `multiple_choice_problem` row (holds the answer key) |
-| Total Recall | `total-recall` | Types the algorithm from memory | `problem` row for the card (its reference solution) |
-| Ghost | `ghost-rep` | Types over a faint target | The target text sent with the rep (the rep *is* typing that text) |
-| Microdrill | `microdrill` | Fills the blanks in a template | `generated_exercise` row written when the drill was generated |
-| Ladder | `ladder` | Writes one rung of a graded problem ladder | `generated_exercise` row written when the rung was generated |
+| MCQ | `mcq` | Picks one of four choices | `mcq_question` row (holds the answer key) |
+| Total Recall | `total-recall` | Types the algorithm from memory | `problem` row for the card (its reference solution); the target as asked is saved as a `recall_question` |
+| Ghost | `ghost-rep` | Types over a faint target | The target text sent with the rep (the rep *is* typing that text); saved as a `ghost_question` |
+| Microdrill | `microdrill` | Fills the blanks in a template | `microdrill_question` row written when the drill was generated |
+| Ladder | `ladder` | Writes one rung of a graded problem ladder | `ladder_question` row written when the rung was generated |
 
 The ids are shared by the backend (`signal_definition.modality`, `submission.modality`) and the
 frontend (`src/shared/modality.ts`).
 
 If the stored item can't be found (an old card, or an exercise generated before items were
 stored), code modalities fall back to the reference the browser sent. The evaluation is then
-flagged `reference_from_client`.
+flagged `reference_from_client`, and the browser's copy of an exercise is stored as a new
+`microdrill_question` / `ladder_question` row so the submission still points at its question.
 
 ## The pipeline
 
@@ -35,7 +36,8 @@ flagged `reference_from_client`.
    item and returns a `SubmissionContext`. It contains:
    - `state`: what Jev is asked about, e.g. `prompt`, `referenceSolution`, `submittedAnswer`;
      for MCQ, the question, choices and selected choice;
-   - `record`: what gets saved with the submission;
+   - `record`: what gets saved with the submission: the answer and the question it answered
+     (a stored id, or for recall and ghost the question exactly as shown);
    - `deterministic_correct`: the modality's own exact check. For MCQ this is the answer key;
      for Ghost, an exact typed match; for code modalities, a structural (AST) match with the
      reference;

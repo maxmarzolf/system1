@@ -89,7 +89,9 @@ async def _persist_generated_questions(
         generation_traces=generation_traces,
     )
     return [
-        {"id": row["id"], "choices": row["choices"], "correctChoiceId": row["correctChoiceId"]} if row else None
+        {"id": row["id"], "choices": row["choices"], "correctChoiceId": row["correctChoiceId"]}
+        if row
+        else None
         for row in stored
     ]
 

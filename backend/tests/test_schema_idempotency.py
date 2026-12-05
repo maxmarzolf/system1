@@ -97,7 +97,8 @@ def test_taxonomy_rows_cover_every_algorithm() -> None:
 
 def test_seed_taxonomy_prunes_stale_rows_but_never_problems_with_submissions() -> None:
     source = inspect.getsource(database._write_taxonomy)
-    assert "NOT EXISTS (SELECT 1 FROM submission s WHERE s.problem_slug = p.slug)" in source
+    assert "NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.slug)" in source
+    assert "NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.slug)" in source
     assert "problem_skill" not in source
     assert "executemany" in source
 
@@ -181,7 +182,7 @@ def test_submission_context_cleanup_keeps_legacy_mcqs_identifiable() -> None:
         )
         misclassified = await _fetch(
             "SELECT COUNT(*) AS count FROM submission "
-            "WHERE multiple_choice_problem_id IS NOT NULL AND modality <> 'mcq'"
+            "WHERE mcq_question_id IS NOT NULL AND modality <> 'mcq'"
         )
         return {row["column_name"] for row in columns}, misclassified[0]["count"]
 
@@ -232,7 +233,7 @@ async def _retire_core_problems() -> tuple[bool, bool]:
     await database.connect()
     pool = database.get_pool()
     kept_slug, free_slug = "fx-retired-core-kept", "fx-retired-core-free"
-    submission_id = None
+    submission_id = question_id = None
     try:
         async with pool.acquire() as conn:
             for slug in (kept_slug, free_slug):
@@ -243,9 +244,15 @@ async def _retire_core_problems() -> tuple[bool, bool]:
                     """,
                     slug,
                 )
-            submission_id = await conn.fetchval(
-                "INSERT INTO submission (answer, problem_slug) VALUES ('fx-retired', $1) RETURNING id",
+            # A recall question built from the kept problem, answered once.
+            question_id = await conn.fetchval(
+                "INSERT INTO recall_question (problem_slug, target, content_hash) VALUES ($1, 'pass', $2) RETURNING id",
                 kept_slug,
+                kept_slug.ljust(64, "0"),
+            )
+            submission_id = await conn.fetchval(
+                "INSERT INTO submission (answer, modality, recall_question_id) VALUES ('fx-retired', 'total-recall', $1) RETURNING id",
+                question_id,
             )
         await database._seed_taxonomy(pool)
         async with pool.acquire() as conn:
@@ -257,6 +264,8 @@ async def _retire_core_problems() -> tuple[bool, bool]:
         async with pool.acquire() as conn:
             if submission_id is not None:
                 await conn.execute("DELETE FROM submission WHERE id = $1", submission_id)
+            if question_id is not None:
+                await conn.execute("DELETE FROM recall_question WHERE id = $1", question_id)
             await conn.execute("DELETE FROM problem WHERE slug = ANY($1::text[])", [kept_slug, free_slug])
         await database.disconnect()
 
@@ -403,12 +412,15 @@ async def _legacy_database_upgrades(url: str) -> dict[str, object]:
             "migration_key": ("submission", "migration_key") in columns,
             "legacy_taxonomy": {table for table, _column in columns} & {"problem_skill", "problem_technique", "skill", "technique"},
             "stamped": (await fetch_evaluations(conn, [unstamped_id]))[unstamped_id]["signalSpec"],
-            "linked": await conn.fetchval("SELECT problem_slug FROM submission WHERE id = $1", unlinked_id),
+            "linked": await conn.fetchval(
+                "SELECT q.problem_slug FROM submission s JOIN recall_question q ON q.id = s.recall_question_id WHERE s.id = $1",
+                unlinked_id,
+            ),
             "description": await conn.fetchval(
                 "SELECT description FROM signal_definition WHERE key = $1", default["key"]
             ),
             "fk": await conn.fetchval(
-                "SELECT COUNT(*) FROM pg_constraint WHERE conname = 'submission_problem_slug_fkey'"
+                "SELECT COUNT(*) FROM pg_constraint WHERE conname = 'recall_question_problem_slug_fkey'"
             ),
         }
     finally:

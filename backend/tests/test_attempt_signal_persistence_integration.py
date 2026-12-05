@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from app.repositories.submission_signal_repository import fetch_evaluations
 from app.core.jev import JevResponse
 from app.main import create_app
@@ -46,8 +47,8 @@ def fake_jev(monkeypatch):
 async def _purge_problems(question_ids: list[str]) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = ANY($1::text[])", question_ids)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = ANY($1::text[])", question_ids)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = ANY($1::text[])", question_ids)
+        await conn.execute("DELETE FROM mcq_question WHERE id = ANY($1::text[])", question_ids)
     finally:
         await conn.close()
 
@@ -64,15 +65,15 @@ def seeded_problems():
             pass
 
 
-async def _seed_problem(question_id: str, algorithm_slug: str) -> None:
+async def _seed_problem(question_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
-            VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1, $2)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint)
+            VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1)
             """,
-            question_id, algorithm_slug,
+            question_id,
         )
     finally:
         await conn.close()
@@ -83,7 +84,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         submission = await conn.fetchrow(
-            """
+            f"""
             SELECT
                 session_id,
                 interaction_id,
@@ -96,7 +97,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
                 elapsed_ms,
                 e.spec_algorithm AS signal_spec_algorithm,
                 e.engine, e.model, e.correctness_source, e.correctness_label
-            FROM submission s
+            FROM {SUBMISSION_WITH_QUESTION} s
             JOIN submission_evaluation e ON e.submission_id = s.id
             WHERE s.id = $1
             """,
@@ -114,7 +115,7 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
         )
         evaluation = (await fetch_evaluations(conn, [attempt_id]))[attempt_id]
         await conn.execute("DELETE FROM submission WHERE id = $1", attempt_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", question_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", question_id)
         # Deleting the submission deletes its evaluation and signal rows.
         assert await conn.fetchval("SELECT COUNT(*) FROM submission_signal WHERE submission_id = $1", attempt_id) == 0
         assert submission is not None
@@ -126,18 +127,19 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
 async def _delete_problem(question_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", question_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", question_id)
     finally:
         await conn.close()
 
 
-def _mcq_payload(question_id: str, selected: str, **overrides) -> dict:
+def _mcq_payload(question_id: str, selected: str, algorithm_tag: str, **overrides) -> dict:
     payload = {
         "cardId": question_id,
         "generatedCardId": question_id,
         "multipleChoiceProblemId": question_id,
         "selectedChoiceId": selected,
         "questionType": "skill-map-mcq:algorithm:random",
+        "categoryTags": ["skill-map", "skill-map-mcq", algorithm_tag],
         "mode": "main-recall",
         "modality": "mcq",
     }
@@ -152,13 +154,14 @@ def test_mcq_attempt_is_graded_against_the_stored_answer_key(fake_jev, seeded_pr
     seeded_problems.append(question_id)
     fake_jev("0")
     try:
-        asyncio.run(_seed_problem(question_id, "dynamic-programming"))
+        asyncio.run(_seed_problem(question_id))
         with TestClient(create_app()) as client:
             response = client.post(
                 "/api/attempts",
                 json=_mcq_payload(
                     question_id,
                     "B",
+                    "dynamic-programming",
                     question="tampered question",
                     correctAnswer="B. Current value",
                     userAnswer="C. Best prefix result",
@@ -220,10 +223,10 @@ def test_mcq_attempt_with_unknown_problem_or_choice_is_rejected(fake_jev, seeded
     seeded_problems.append(question_id)
     fake_jev("1")
     try:
-        asyncio.run(_seed_problem(question_id, "sliding-window"))
+        asyncio.run(_seed_problem(question_id))
         with TestClient(create_app()) as client:
-            unknown_problem = client.post("/api/attempts", json=_mcq_payload(f"{question_id}-missing", "A"))
-            unknown_choice = client.post("/api/attempts", json=_mcq_payload(question_id, "Z"))
+            unknown_problem = client.post("/api/attempts", json=_mcq_payload(f"{question_id}-missing", "A", "sliding-window"))
+            unknown_choice = client.post("/api/attempts", json=_mcq_payload(question_id, "Z", "sliding-window"))
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
     finally:
@@ -243,14 +246,14 @@ def test_signal_spec_is_stored_per_algorithm_and_read_back_through_history(fake_
     seeded_problems.extend([window_id, search_id])
     fake_jev("1")
     try:
-        asyncio.run(_seed_problem(window_id, "sliding-window"))
-        asyncio.run(_seed_problem(search_id, "binary-search"))
+        asyncio.run(_seed_problem(window_id))
+        asyncio.run(_seed_problem(search_id))
         with TestClient(create_app()) as client:
-            window_response = client.post("/api/attempts", json=_mcq_payload(window_id, "C"))
-            search_response = client.post("/api/attempts", json=_mcq_payload(search_id, "C"))
+            window_response = client.post("/api/attempts", json=_mcq_payload(window_id, "C", "sliding-window"))
+            search_response = client.post("/api/attempts", json=_mcq_payload(search_id, "C", "binary-search"))
             history = client.post(
                 "/api/coach/history",
-                json={"cardId": window_id, "questionType": "skill-map-mcq:algorithm:random", "skillTags": ["sliding-window"]},
+                json={"cardId": window_id, "questionType": "skill-map-mcq:algorithm:random", "algorithms": ["sliding-window"]},
             )
     except (OSError, asyncpg.PostgresError) as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
@@ -277,11 +280,23 @@ async def _core_problem_and_submission(attempt_id: int | None, problem_slug: str
     try:
         if attempt_id is None:
             return await conn.fetchrow(
-                "SELECT slug, code FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+                "SELECT slug, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
             )
-        linked = await conn.fetchval("SELECT problem_slug FROM submission WHERE id = $1", attempt_id)
+        linked = await conn.fetchrow(
+            """
+            SELECT q.id, q.problem_slug, q.algorithm_slug, q.target, s.card_id, q.card->>'id' AS card_snapshot_id
+            FROM submission s JOIN ghost_question q ON q.id = s.ghost_question_id
+            WHERE s.id = $1
+            """,
+            attempt_id,
+        )
         await conn.execute("DELETE FROM submission WHERE id = $1", attempt_id)
-        return linked
+        if linked is not None:
+            await conn.execute(
+                "DELETE FROM ghost_question q WHERE q.id = $1 AND NOT EXISTS (SELECT 1 FROM submission WHERE ghost_question_id = q.id)",
+                linked["id"],
+            )
+        return dict(linked) if linked else None
     finally:
         await conn.close()
 
@@ -299,6 +314,7 @@ def test_core_algorithm_card_attempt_links_to_its_problem() -> None:
                     "generatedCardId": card_id,
                     "question": "Recall the core algorithm.",
                     "questionType": "skill-map",
+                    "categoryTags": ["skill-map"],
                     "correctAnswer": problem["code"],
                     "userAnswer": problem["code"],
                     "mode": "main-recall",
@@ -311,4 +327,9 @@ def test_core_algorithm_card_attempt_links_to_its_problem() -> None:
     assert response.status_code == 201, response.text
     assert response.json()["evaluation"]["provenance"]["llmUsed"] is False
     linked = asyncio.run(_core_problem_and_submission(int(response.json()["attemptId"])))
-    assert linked == problem["slug"]
+    # The submission points at a ghost question built from the problem: graded against the target
+    # it was typed over, practising the problem's algorithm.
+    assert linked["problem_slug"] == problem["slug"]
+    assert linked["target"] == problem["code"].rstrip()
+    assert linked["card_id"] == card_id
+    assert linked["algorithm_slug"] == problem["algorithm_slug"]

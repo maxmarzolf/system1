@@ -13,7 +13,7 @@ CONTEXT = SubmissionContext(
     algorithm_slug="binary-search",
     state={"prompt": "p" * 2000, "referenceSolution": "def f():\n    return 1", "submittedAnswer": "def f():\n    pass"},
     elapsed_ms=1000,
-    record=SubmissionRecord(user_answer="", correct_answer=""),
+    record=SubmissionRecord(user_answer=""),
     deterministic_correct=False,
     overrides=("no_return",),
 )

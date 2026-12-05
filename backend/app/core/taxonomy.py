@@ -78,11 +78,8 @@ def matched_algorithm_slugs(tags: list[str], known_slugs: set[str]) -> list[str]
 
 
 def primary_algorithm_slug(tags: list[str], known_slugs: set[str]) -> str | None:
-    """The one algorithm an answer counts toward: its first tag that names a known algorithm.
-
-    Every Journey view attributes answers this way; the competency SQL
-    (``attempts_repository._COMPETENCY_ENTRIES_CTES``) applies the same rule in the database.
-    """
+    """The first of ``tags`` that names a known algorithm. Answers count toward their question's
+    ``algorithm_slug``; migration 0023 used this to give questions stored without one theirs."""
     matched = matched_algorithm_slugs(tags, known_slugs)
     return matched[0] if matched else None
 

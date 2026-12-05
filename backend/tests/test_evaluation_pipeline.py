@@ -89,8 +89,10 @@ def stores(monkeypatch):
         # Same id resolution as the real lookup (core catalog ids carry a prefix).
         return next((state["problems"][slug] for slug in problem_slug_candidates(card_ids) if slug in state["problems"]), None)
 
-    async def fetch_exercise(item_id):
-        return state["exercises"].get(item_id)
+    async def fetch_exercise(item_id, modality):
+        # Each modality has its own table, so another modality's item is not found.
+        item = state["exercises"].get(item_id)
+        return item if item and item["modality"] == modality else None
 
     async def fetch_mcq(problem_id):
         return state["mcq"].get(problem_id)
@@ -110,7 +112,7 @@ def recall_body(answer: str, **overrides) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "core-algorithm-first_occurrence", "mode": "main-recall", "modality": "total-recall",
         "question": "Recall first_occurrence(nums, target).", "correctAnswer": "client copy", "userAnswer": answer,
-        "elapsedMs": 30_000, **overrides,
+        "elapsedMs": 30_000, "categoryTags": ["skill-map", "binary-search"], **overrides,
     })
 
 
@@ -144,7 +146,7 @@ async def test_total_recall_is_graded_by_jev_against_the_stored_problem(stores) 
     assert evaluation.signalResults["nearMiss"]["status"] == "not_applicable"
     assert evaluation.jevTrace[0]["state"] == state and evaluation.jevTrace[0]["latencyMs"] == 150
     assert evaluation.provenance.engine == "jev" and evaluation.provenance.flags == []
-    assert outcome.record.correct_answer == REFERENCE and outcome.record.problem_slug == "first_occurrence"
+    assert outcome.record.code_question.target == REFERENCE and outcome.record.code_question.problem_slug == "first_occurrence"
 
 
 async def test_a_missing_return_is_incorrect_even_when_jev_says_correct(stores) -> None:
@@ -220,8 +222,8 @@ async def test_without_a_stored_problem_the_browser_reference_is_used_and_flagge
     outcome = await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=REFERENCE), gateway_factory=lambda: jev)
     assert jev.calls[0][0]["referenceSolution"] == REFERENCE
     assert outcome.evaluation.provenance.flags == ["reference_from_client"]
-    assert outcome.record.problem_slug is None
-    assert outcome.evaluation.signalSpec.algorithm == "default"  # no stored algorithm
+    assert outcome.record.code_question.problem_slug is None
+    assert outcome.evaluation.signalSpec.algorithm == "binary-search"  # from the tags
 
     with pytest.raises(SubmissionContextError):
         await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=""), gateway_factory=lambda: jev)
@@ -273,7 +275,7 @@ async def test_failed_feedback_keeps_the_grade_and_is_flagged(stores, monkeypatc
 def ghost_body(answer: str, target: str = REFERENCE) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "core-algorithm-first_occurrence", "mode": "main-recall", "modality": "ghost-rep",
-        "correctAnswer": target, "userAnswer": answer, "elapsedMs": 20_000,
+        "correctAnswer": target, "userAnswer": answer, "elapsedMs": 20_000, "categoryTags": ["binary-search"],
     })
 
 
@@ -303,7 +305,7 @@ DRILL_SOLUTION = "def window(nums, k):\n    total = sum(nums[:k])\n    return to
 def drill_body(answer: str, item_id: str | None = "microdrill-1") -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "card-1", "mode": "main-recall", "modality": "microdrill", "exerciseId": item_id,
-        "correctAnswer": "client copy", "userAnswer": answer, "elapsedMs": 9_000,
+        "correctAnswer": "client copy", "userAnswer": answer, "elapsedMs": 9_000, "categoryTags": ["sliding-window"],
     })
 
 
@@ -326,7 +328,7 @@ async def test_microdrills_are_graded_against_the_stored_exercise(stores) -> Non
     assert state["referenceSolution"] == DRILL_SOLUTION and state["prompt"] == "Fill the window."
     assert outcome.successful is True  # an equivalent blank is still correct
     assert outcome.evaluation.signalResults["blankAccuracy"]["score"] == 50.0
-    assert outcome.record.exercise_id == "microdrill-1" and outcome.record.correct_answer == DRILL_SOLUTION
+    assert outcome.record.exercise_id == "microdrill-1" and outcome.record.exercise_copy is None
 
 
 async def test_microdrill_fallback_accepts_exact_blanks(stores) -> None:
@@ -352,7 +354,7 @@ async def test_unknown_or_mismatched_exercises_are_rejected(stores) -> None:
 def ladder_body(answer: str, item_id: str | None = "ladder-1", **overrides) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "card-1", "mode": "main-recall", "modality": "ladder", "exerciseId": item_id,
-        "userAnswer": answer, "elapsedMs": 40_000, **overrides,
+        "userAnswer": answer, "elapsedMs": 40_000, "categoryTags": ["sliding-window"], **overrides,
     })
 
 
@@ -371,6 +373,8 @@ async def test_ladder_rungs_are_their_own_modality(stores) -> None:
 
     legacy = await pipeline.evaluate(ladder_body(RUNG, None, correctAnswer=RUNG), gateway_factory=lambda: FakeJev({"correctness": correct("1")}))
     assert legacy.evaluation.provenance.flags == ["reference_from_client"]
+    # Without a stored rung, the browser's copy becomes the question (stored when the answer is saved).
+    assert legacy.record.exercise_id is None and legacy.record.exercise_copy.reference == RUNG
 
 
 # ─── MCQ ───
@@ -387,7 +391,7 @@ def store_mcq(stores) -> None:
 def mcq_body(choice: str) -> AttemptCreate:
     return AttemptCreate.model_validate({
         "cardId": "mcq-1", "mode": "main-recall", "modality": "mcq", "multipleChoiceProblemId": "mcq-1",
-        "selectedChoiceId": choice, "elapsedMs": 8_000,
+        "selectedChoiceId": choice, "elapsedMs": 8_000, "categoryTags": [],
     })
 
 
@@ -397,7 +401,7 @@ async def test_mcq_goes_through_the_same_pipeline(stores) -> None:
     outcome = await pipeline.evaluate(mcq_body("A"), gateway_factory=lambda: jev)
     assert outcome.successful is True
     assert outcome.evaluation.correctness["answerKeyAgreement"] is True
-    assert outcome.record.multiple_choice_problem_id == "mcq-1" and outcome.record.user_answer == "A. While invalid"
+    assert outcome.record.mcq_question_id == "mcq-1" and outcome.record.user_answer == "A. While invalid"
     assert jev.calls[0][0]["submittedAnswer"] == {"id": "A", "text": "While invalid"}
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.contracts.evaluation import Evaluation, build_evaluation
+from app.contracts.question_rows import CodeQuestion
 from app.contracts.submission import EvaluationOutcome, SubmissionRecord
 from app.core.llm import record_llm_exchange
 from app.core.signals.defaults import default_spec
@@ -49,7 +50,7 @@ BODY = AttemptCreate.model_validate({
 
 @pytest.mark.asyncio
 async def test_create_submission_stores_the_pipelines_record_and_grading_traces(monkeypatch) -> None:
-    record = SubmissionRecord(user_answer="attempt", correct_answer="server copy", problem_slug="bfs-1")
+    record = SubmissionRecord(user_answer="attempt", code_question=CodeQuestion(target="server copy", problem_slug="bfs-1"))
     evaluation = Evaluation.model_validate({"verdict": "close", "provenance": {"source": "jev"}})
     stored: dict[str, object] = {}
 

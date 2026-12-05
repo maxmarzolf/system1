@@ -39,11 +39,13 @@ def test_runtime_generated_content_targets_problem_repository() -> None:
     assert "INSERT INTO generated_skill_map_cards" not in repository
 
 
-def test_submission_write_path_populates_problem_slug() -> None:
+def test_submission_write_path_links_its_question() -> None:
     repository = (BACKEND_APP / "repositories" / "attempts_repository.py").read_text()
-    schema = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.sql")))
+    questions = (BACKEND_APP / "repositories" / "question_repository.py").read_text()
+    migrations = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.py")))
 
-    assert "generated_card_id, problem_slug, generated_card" in repository
-    assert "SELECT slug FROM problem" in repository
-    assert "problem_slug_candidates([generated_card_id])" in repository
-    assert "submission_problem_slug_fkey" in schema
+    # Every submission is written with the one question column its modality names.
+    assert "link_question(" in repository and "card_id, {column}" in repository
+    assert "SELECT slug FROM problem WHERE slug = $1" in questions
+    assert "submission_one_question_check" in migrations
+    assert "submission_question_modality_check" in migrations

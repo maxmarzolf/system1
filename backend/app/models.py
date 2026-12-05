@@ -49,6 +49,7 @@ class AttemptCreate(BaseModel):
     cardId: str = Field(min_length=1)
     cardTitle: str | None = None
     question: str | None = None
+    categoryTags: list[str] = []
     correctAnswer: str | None = None
     userAnswer: str | None = None
     mode: GameMode
@@ -67,6 +68,13 @@ class AttemptCreate(BaseModel):
     activityFormat: Literal["recall", "multiple-choice", "code-completion"] | None = None
     signals: dict[str, Any] = Field(default_factory=dict)
     llmProvider: str = "openai"
+
+    def resolved_tags(self) -> list[str]:
+        """Use the card's tags when current clients omit legacy categoryTags."""
+        if self.categoryTags:
+            return self.categoryTags
+        card_tags = (self.generatedCard or {}).get("tags")
+        return [str(tag) for tag in card_tags] if isinstance(card_tags, list) else []
 
     def resolved_modality(self) -> SubmissionModality:
         if self.modality is not None:
@@ -167,7 +175,7 @@ class SkillMapDrillsResponse(BaseModel):
 
 class CoachPracticeHistoryRequest(BaseModel):
     cardId: str = ""
-    skillTags: list[str] = []
+    algorithms: list[str] = []
     limit: int = Field(default=6, ge=1, le=20)
 
 
@@ -184,7 +192,7 @@ class CoachPracticeHistoryEntry(BaseModel):
     signals: SubmissionSignals = Field(default_factory=SubmissionSignals)
     modality: str = SubmissionModality.total_recall.value
     liveCoachUsed: bool = False
-    algorithmSlug: str = ""
+    algorithmSlug: str | None = None
     generatedCard: dict[str, Any] = {}
     createdAt: str = ""
 

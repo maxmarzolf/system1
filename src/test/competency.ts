@@ -13,7 +13,7 @@ export const competencyCell = (
 })
 
 export const competencyAlgorithm = (fields: Partial<Algorithm> & Pick<Algorithm, 'slug' | 'name' | 'competency'>): Algorithm => ({
-  kind: 'algorithm', answers: 1, lastPractised: '2026-03-01', lastAverage: fields.competency, daysSince: 0, standing: 'learn',
+  answers: 1, lastPractised: '2026-03-01', lastAverage: fields.competency, daysSince: 0, standing: 'learn',
   freeFall: false, strongestSignals: [], weakestSignals: [], ...fields,
 })
 
@@ -30,7 +30,7 @@ export const competencyTerrain = (): components['schemas']['CompetencyTerrainRes
     trend: 'improving',
     days: [{ date: '2026-03-01', competency: 80 }, { date: '2026-03-02', competency: 78.4 }, { date: '2026-03-03', competency: 83.4 }],
   },
-  unpractised: [{ slug: 'trees', name: 'Trees', kind: 'algorithm' }],
+  unpractised: [{ slug: 'trees', name: 'Trees' }],
   algorithms: [
     competencyAlgorithm({
       slug: 'heap', name: 'Heap', answers: 2, competency: 76.8, lastAverage: 80, daysSince: 2, standing: 'review', freeFall: true,

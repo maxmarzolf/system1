@@ -80,15 +80,15 @@ async def _restore(snapshot: dict) -> None:
         await conn.close()
 
 
-async def _seed_problem(problem_id: str, algorithm_slug: str = "heap") -> None:
+async def _seed_problem(problem_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
         await conn.execute(
             """
-            INSERT INTO multiple_choice_problem (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
-            VALUES ($1, 'Which heap keeps the kth largest at the root?', '[{"id": "A", "text": "Min-heap of size k"}, {"id": "B", "text": "Max-heap of size k"}, {"id": "C", "text": "Min-heap of all n"}, {"id": "D", "text": "A sorted list"}]'::jsonb, 'A', $1, $2)
+            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint)
+            VALUES ($1, 'Which heap keeps the kth largest at the root?', '[{"id": "A", "text": "Min-heap of size k"}, {"id": "B", "text": "Max-heap of size k"}, {"id": "C", "text": "Min-heap of all n"}, {"id": "D", "text": "A sorted list"}]'::jsonb, 'A', $1)
             """,
-            problem_id, algorithm_slug,
+            problem_id,
         )
     finally:
         await conn.close()
@@ -97,8 +97,8 @@ async def _seed_problem(problem_id: str, algorithm_slug: str = "heap") -> None:
 async def _cleanup_problem(problem_id: str) -> None:
     conn = await asyncpg.connect(settings.database_url)
     try:
-        await conn.execute("DELETE FROM submission WHERE multiple_choice_problem_id = $1", problem_id)
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", problem_id)
+        await conn.execute("DELETE FROM submission WHERE mcq_question_id = $1", problem_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", problem_id)
     finally:
         await conn.close()
 
@@ -133,7 +133,7 @@ def _signal(body: dict, key: str) -> dict:
     return next(signal for signal in body["signals"] if signal["key"] == key)
 
 
-def _submit(client: TestClient, problem_id: str, choice: str = "B"):
+def _submit(client: TestClient, problem_id: str, tag: str, choice: str = "B"):
     response = client.post(
         "/api/attempts",
         json={
@@ -142,6 +142,7 @@ def _submit(client: TestClient, problem_id: str, choice: str = "B"):
             "multipleChoiceProblemId": problem_id,
             "selectedChoiceId": choice,
             "questionType": "skill-map-mcq:card:random",
+            "categoryTags": ["skill-map", "skill-map-mcq", tag],
             "mode": "main-recall",
             "modality": "mcq",
         },
@@ -214,14 +215,9 @@ def test_edits_apply_to_the_very_next_jev_payload(admin) -> None:
         json={**directive, "instructions": "ITEST: is submittedAnswer correctAnswer?"},
     ).status_code == 200
 
-    window_problem_id = f"{problem_id}-window"
-    asyncio.run(_seed_problem(window_problem_id, "sliding-window"))
-    heap_result = _submit(client, problem_id)
+    heap_result = _submit(client, problem_id, "heap-priority-queue")
     _state, heap_questions = gateway.calls[-1]
-    try:
-        window_result = _submit(client, window_problem_id)
-    finally:
-        asyncio.run(_cleanup_problem(window_problem_id))
+    window_result = _submit(client, problem_id, "sliding-window")
     _state, window_questions = gateway.calls[-1]
 
     assert heap_questions["conceptRecognition"]["instructions"] == "ITEST: did they recognize the invariant?"
@@ -310,12 +306,12 @@ def test_descriptions_are_for_admins_only(admin) -> None:
     concept = _signal(_signals(client), "conceptRecognition")
     assert concept["description"]  # seeded signals come with a description
 
-    before = _submit(client, problem_id)["evaluation"]["signalSpec"]["hash"]
+    before = _submit(client, problem_id, "sliding-window")["evaluation"]["signalSpec"]["hash"]
     updated = client.put(
         "/api/admin/signals/mcq/conceptRecognition",
         json={**concept, "description": "ITEST: admin-only note"},
     )
-    after_result = _submit(client, problem_id)
+    after_result = _submit(client, problem_id, "sliding-window")
     _state, questions = gateway.calls[-1]
 
     assert updated.status_code == 200 and updated.json()["description"] == "ITEST: admin-only note"

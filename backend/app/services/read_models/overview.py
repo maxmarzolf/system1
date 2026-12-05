@@ -6,7 +6,6 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone, tzinfo
 
 from app.core import taxonomy
-from app.core.static_playlists import static_playlist_activity_rows
 from app.models import SkillMapNode
 from app.repositories.attempts_repository import (
     fetch_algorithm_rows,
@@ -31,7 +30,7 @@ def _build_ghost_rep_activity(
     tz: tzinfo = timezone.utc,
 ) -> SkillMapGhostRepActivity:
     """Daily work per algorithm for the last ``window_days`` calendar days in ``tz``, or since the first
-    attempt when None. Each answer counts once, toward its stored algorithm (as in Competency)."""
+    attempt when None. Each answer counts once, toward its question's algorithm (as in Competency)."""
     today = datetime.now(tz).date()
     if window_days is None:
         attempt_dates = [
@@ -51,7 +50,6 @@ def _build_ghost_rep_activity(
         created_at = coerce_utc_datetime(row["created_at"])
         if created_at is None:
             continue
-        algorithm_slug = str(row.get("algorithm_slug") or "")
         modality = submission_modality(row)
         is_mcq = modality == "mcq"
         is_ghost_rep = modality == "ghost-rep"
@@ -59,7 +57,7 @@ def _build_ghost_rep_activity(
         is_microdrill = modality == "microdrill"
         if not is_ghost_rep and not is_mcq and not is_total_recall and not is_microdrill:
             continue
-        primary = algorithm_slug
+        primary = row.get("algorithm_slug")
         if primary not in known_algorithm_slugs:
             continue
         work_type = (
@@ -133,15 +131,12 @@ def build_skill_map_overview(
     history_days: int | None = 42,
     history_tz: tzinfo = timezone.utc,
 ) -> SkillMapOverviewPayload:
-    """The grid's algorithms (catalog order, then static playlists) and its daily work."""
+    """The grid's algorithms (catalog order) and its daily work."""
     names: dict[str, str] = {}
     for row in algorithm_rows:
         name = str(row["algorithm_name"])
         slug = str(row.get("algorithm_slug") or taxonomy.algorithm_slug(name))
         names.setdefault(slug, name)
-    static_playlists = static_playlist_activity_rows()
-    for item in static_playlists:
-        names[str(item["slug"])] = str(item["algorithm"])
     return {
         "algorithms": [{"algorithm": name, "slug": slug} for slug, name in names.items()],
         "ghostRepActivity": _build_ghost_rep_activity(

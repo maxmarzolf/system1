@@ -17,7 +17,7 @@ class PracticeHistoryRow(TypedDict):
     signals: dict[str, Any] | str | None
     modality: str
     liveCoachUsed: bool
-    algorithmSlug: str
+    algorithmSlug: str | None
     generatedCard: dict[str, Any] | str | None
     created_at: datetime | None
 
@@ -35,7 +35,7 @@ class PracticeHistoryEntry(TypedDict):
     signals: dict[str, Any]
     modality: str
     liveCoachUsed: bool
-    algorithmSlug: str
+    algorithmSlug: str | None
     generatedCard: dict[str, Any]
     createdAt: str
 

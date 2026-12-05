@@ -49,7 +49,7 @@ def stored_multiple_choice_problem(row: dict[str, Any]) -> StoredMultipleChoiceP
 async def fetch_multiple_choice_problem(problem_id: str) -> StoredMultipleChoiceProblem | None:
     async with acquire_connection() as conn:
         row = await conn.fetchrow(
-            f"SELECT {MULTIPLE_CHOICE_PROBLEM_COLUMNS} FROM multiple_choice_problem WHERE id = $1",
+            f"SELECT {MULTIPLE_CHOICE_PROBLEM_COLUMNS} FROM mcq_question WHERE id = $1",
             problem_id,
         )
     return stored_multiple_choice_problem(dict(row)) if row else None
@@ -60,9 +60,9 @@ async def fetch_recent_multiple_choice_problems(limit: int = 25) -> list[StoredM
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             f"""
-            SELECT {MULTIPLE_CHOICE_PROBLEM_COLUMNS} FROM multiple_choice_problem
+            SELECT {MULTIPLE_CHOICE_PROBLEM_COLUMNS} FROM mcq_question
             WHERE jsonb_array_length(choices) = 4 AND correct_choice_id <> ''
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id
             LIMIT $1
             """,
             limit,

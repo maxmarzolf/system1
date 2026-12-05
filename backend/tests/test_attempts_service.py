@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from app.contracts.evaluation import Evaluation
+from app.contracts.question_rows import CodeQuestion
+from app.contracts.submission import SubmissionRecord
 from app.models import AttemptCreate
 from app.services import submission_store
 from app.services.read_models import common as read_common, history, overview
@@ -29,10 +31,12 @@ def test_create_attempt_forwards_multiple_choice_metadata(monkeypatch) -> None:
     })
 
     evaluation = Evaluation.model_validate({"version": 1, "verdict": "needs-work"})
-    result = asyncio.run(submission_store.create_attempt(body, successful=False, evaluation=evaluation))
+    record = SubmissionRecord(user_answer="A. x", mcq_question_id="mcq-1")
+    result = asyncio.run(submission_store.create_attempt(body, successful=False, evaluation=evaluation, record=record))
 
     assert result == {"saved": True, "attemptId": 91}
     assert captured["modality"] == "mcq"
+    assert captured["record"] is record and captured["card_id"] is None
     assert "target_source" not in captured
     # The evaluation is written relationally beside the submission; no flow was sent.
     assert captured["elapsed_ms"] == 875
@@ -55,7 +59,9 @@ def test_create_attempt_normalizes_legacy_activity_format(monkeypatch) -> None:
         "activityFormat": "multiple-choice",
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    result = asyncio.run(submission_store.create_attempt(
+        body, successful=True, evaluation=Evaluation(verdict="sound"), record=SubmissionRecord(user_answer="A", mcq_question_id="mcq-legacy"),
+    ))
 
     assert result == {"saved": True, "attemptId": 92}
     assert captured["session_id"] == "0000"
@@ -86,11 +92,15 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
             "modality": {
                 "missedLineCount": 2,
                 "kind": "client-value-ignored",
+                "legacyCard": {"title": "spoofed"},
+                "legacyCorrectAnswer": "spoofed",
+                "legacyProblemSlug": "spoofed",
             },
         },
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    record = SubmissionRecord(user_answer="x", code_question=CodeQuestion(target="x"))
+    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 93}
     assert captured["session_id"] == "flow-1"
@@ -104,7 +114,7 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
         "step": 1,
         "cycle": 1,
     }
-    # The server sets the kind; the client's is ignored.
+    # The server sets kind and reserves migrated history fields; client values are ignored.
     assert captured["modality_context"] == {"kind": "ghost-rep", "missedLineCount": 2}
 
 
@@ -124,7 +134,8 @@ def test_create_attempt_prefers_explicit_session_id_over_flow_signal(monkeypatch
         "signals": {"flow": {"runId": "flow-signal-fallback"}},
     })
 
-    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound")))
+    record = SubmissionRecord(user_answer="x", code_question=CodeQuestion(target="x"))
+    result = asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=record))
 
     assert result == {"saved": True, "attemptId": 94}
     assert captured["session_id"] == "flow-session-explicit"
@@ -249,27 +260,26 @@ def test_skill_map_overview_groups_all_modalities_as_daily_work() -> None:
             "count": 1,
         }
     ]
-    # The grid's rows: catalog algorithms in order, then the static playlists.
-    assert overview["algorithms"][:2] == [
+    # The grid's rows: catalog algorithms in order, and nothing else (no playlist rows).
+    assert overview["algorithms"] == [
         {"algorithm": "Sliding Window", "slug": "sliding-window"},
         {"algorithm": "Binary Search", "slug": "binary-search"},
     ]
-    assert {"algorithm": "Google", "slug": "google"} in overview["algorithms"]
     assert "algorithms" not in activity
 
 
-def test_skill_map_overview_files_playlist_work_under_its_playlist() -> None:
+def test_skill_map_overview_files_playlist_work_under_its_questions_algorithm() -> None:
     now = datetime.now(timezone.utc)
 
     overview = build_skill_map_overview(
         algorithm_rows=[
-            {"algorithm_id": 1, "algorithm_slug": "sliding-window", "algorithm_name": "Sliding Window"},
+            {"algorithm_id": 1, "algorithm_slug": "graphs", "algorithm_name": "Graphs"},
         ],
         attempt_rows=[
             {
-                "tracked_card_id": "playlist-google-1-two-sum",
-                "card_title": "1. Two Sum",
-                "algorithm_slug": "google",
+                "tracked_card_id": "playlist-skeletons-bfs-skeleton",
+                "card_title": "BFS Skeleton",
+                "algorithm_slug": "graphs",
                 "successful": True,
                 "created_at": now,
                 "modality": "total-recall",
@@ -277,31 +287,24 @@ def test_skill_map_overview_files_playlist_work_under_its_playlist() -> None:
                 "signals": {},
             },
             {
-                "tracked_card_id": "playlist-skeletons-bfs-skeleton",
-                "card_title": "BFS Skeleton",
-                "algorithm_slug": "skeletons",
+                "tracked_card_id": "fixture",
+                "card_title": "No algorithm",
+                "algorithm_slug": None,
                 "successful": True,
                 "created_at": now,
                 "modality": "total-recall",
                 "live_coach_used": False,
                 "signals": {},
-            }
+            },
         ],
     )
-
-    assert all(item["slug"] != "arrays-hash-maps" for item in overview["algorithms"])
 
     today_bucket = next(
         day for day in overview["ghostRepActivity"]["days"]
         if day["date"] == now.date().isoformat()
     )
-    assert overview["ghostRepActivity"]["totalPerfectRecalls"] == 2
-    assert today_bucket["totalRecallCount"] == 2
-    assert today_bucket["total"] == 2
-    assert [segment["slug"] for segment in today_bucket["segments"]] == [
-        "google",
-        "skeletons",
-    ]
+    assert today_bucket["total"] == 1  # an answer whose question names no algorithm counts nowhere
+    assert [segment["slug"] for segment in today_bucket["segments"]] == ["graphs"]
 
 
 def _activity_row(created_at: datetime) -> dict[str, object]:
@@ -313,11 +316,14 @@ def _activity_row(created_at: datetime) -> dict[str, object]:
     }
 
 
-def test_an_answer_counts_once_toward_its_stored_algorithm() -> None:
+def test_an_answer_counts_toward_its_questions_algorithm_only_when_it_is_known() -> None:
     today = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
-    row = {**_activity_row(today), "algorithm_slug": "linked-lists", "modality": "ghost-rep"}
+    rows = [
+        {**_activity_row(today), "algorithm_slug": "linked-lists", "modality": "ghost-rep"},
+        {**_activity_row(today), "algorithm_slug": "retired", "modality": "ghost-rep"},
+    ]
     activity = overview._build_ghost_rep_activity(
-        [row], {"linked-lists": "Linked Lists", "two-pointers": "Two Pointers"}, window_days=1,
+        rows, {"linked-lists": "Linked Lists", "two-pointers": "Two Pointers"}, window_days=1,
     )
     (day,) = activity["days"]
     assert day["total"] == 1
@@ -377,7 +383,7 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
             {"algorithm": "heap", "day": date(2026, 1, 2), "observed": False, "answers": 0, "signals": 0,
              "average": None, "competency": 68.6, "last_practised": date(2026, 1, 1),
              "last_average": 70.0, "days_since": 1, "standing": "review", "free_fall": True},
-            {"algorithm": "skeletons", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
+            {"algorithm": "graphs", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
              "average": 40.0, "competency": 40.0, "last_practised": date(2026, 1, 2),
              "last_average": 40.0, "days_since": 0, "standing": "learn", "free_fall": False},
             {"algorithm": "sliding-window", "day": date(2026, 1, 2), "observed": True, "answers": 1, "signals": 4,
@@ -390,6 +396,7 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
             {"algorithm_slug": "sliding-window", "algorithm_name": "Sliding Window"},
             {"algorithm_slug": "trees", "algorithm_name": "Trees"},
             {"algorithm_slug": "heap", "algorithm_name": "Heap"},
+            {"algorithm_slug": "graphs", "algorithm_name": "Graphs"},
         ]
 
     async def _grading():
@@ -423,15 +430,13 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
     assert captured["decay_per_day"] == 0.05
     assert captured["strong_at"] == history.STRONG_COMPETENCY
     assert captured["free_fall_days"] == 7
-    tags = captured["tag_slugs"]
-    assert tags["heap"] == "heap" and tags["heap-priority-queue"] == "heap" and tags["sliding-window"] == "sliding-window"
-    assert "dp" not in tags  # an alias whose algorithm isn't known is left out
-    assert captured["signals"]["per_side"] == history.SIGNALS_PER_SIDE and captured["signals"]["tag_slugs"] == tags
+    assert "tag_slugs" not in captured  # answers count toward their question's algorithm, in SQL
+    assert captured["signals"] == {"timezone_name": "America/New_York", "per_side": history.SIGNALS_PER_SIDE}
     assert terrain["decayPerDay"] == 0.05
     # Catalog order, today's (latest) competency, answers summed.
-    sliding, heap, skeletons = terrain["algorithms"]
+    sliding, heap, graphs = terrain["algorithms"]
     assert sliding == {
-        "slug": "sliding-window", "name": "Sliding Window", "kind": "algorithm", "answers": 1, "competency": 90.0,
+        "slug": "sliding-window", "name": "Sliding Window", "answers": 1, "competency": 90.0,
         "lastPractised": "2026-01-02", "lastAverage": 90.0, "daysSince": 0, "standing": "strong",
         "freeFall": False, "strongestSignals": [], "weakestSignals": [],
     }
@@ -439,7 +444,7 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
     assert heap["strongestSignals"] == [{"key": "correctness", "label": "Correct", "average": 90.0, "answers": 2}]
     assert heap["weakestSignals"] == [{"key": "speed", "label": "Speed", "average": 30.0, "answers": 1}]
     assert terrain["freeFallDays"] == 7
-    assert captured["overall"]["decay_per_day"] == 0.05 and captured["overall"]["tag_slugs"] == tags
+    assert captured["overall"]["decay_per_day"] == 0.05
     assert captured["overall"]["steady_within"] == history.STEADY_WITHIN_POINTS
     assert terrain["overall"] == {
         "competency": 66.2,
@@ -447,11 +452,10 @@ def test_competency_terrain_names_algorithms_and_shapes_query_rows(monkeypatch) 
         "trend": "regressing",
         "days": [{"date": "2026-01-01", "competency": 70.0}, {"date": "2026-01-02", "competency": 66.2}],
     }
-    # Known but never practised, in catalog order (a static playlist with no answers included).
-    assert terrain["unpractised"][0] == {"slug": "trees", "name": "Trees", "kind": "algorithm"}
-    assert {"slug": "google", "name": "Google", "kind": "playlist"} in terrain["unpractised"]
+    # Known but never practised, in catalog order; playlists are not rows.
+    assert terrain["unpractised"] == [{"slug": "trees", "name": "Trees"}]
     assert (heap["competency"], heap["daysSince"], heap["lastPractised"], heap["standing"]) == (68.6, 1, "2026-01-01", "review")
-    assert (skeletons["kind"], skeletons["name"], skeletons["standing"]) == ("playlist", "Skeletons", "learn")
+    assert (graphs["name"], graphs["standing"]) == ("Graphs", "learn")
     assert terrain["days"] == ["2026-01-01", "2026-01-02"]
     assert terrain["cells"][1] == {
         "algorithm": "heap", "date": "2026-01-02", "competency": 68.6, "observed": False,
@@ -487,3 +491,13 @@ def test_competency_terrain_falls_back_to_utc_for_unknown_timezones(monkeypatch)
     assert terrain["overall"] == {"competency": None, "weekChange": None, "trend": None, "days": []}
     assert captured["timezone_name"] == "UTC"
     assert terrain["algorithms"] == [] and terrain["cells"] == []
+
+
+def test_create_attempt_needs_the_question_it_answered() -> None:
+    body = AttemptCreate.model_validate({"cardId": "c", "mode": "main-recall"})
+    try:
+        asyncio.run(submission_store.create_attempt(body, successful=True, evaluation=Evaluation(verdict="sound"), record=None))
+    except ValueError as error:
+        assert "question" in str(error)
+    else:  # pragma: no cover - the assertion above is the test
+        raise AssertionError("expected a ValueError")

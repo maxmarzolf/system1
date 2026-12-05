@@ -25,7 +25,7 @@ async def _fetch_question_row(database_url: str, question_id: str) -> asyncpg.Re
         return await conn.fetchrow(
             """
             SELECT id, question_text, explanation, choices, correct_choice_id, algorithm_slug, created_at
-            FROM multiple_choice_problem
+            FROM mcq_question
             WHERE id = $1
             """,
             question_id,
@@ -37,7 +37,7 @@ async def _fetch_question_row(database_url: str, question_id: str) -> asyncpg.Re
 async def _delete_question_row(database_url: str, question_id: str) -> None:
     conn = await asyncpg.connect(database_url)
     try:
-        await conn.execute("DELETE FROM multiple_choice_problem WHERE id = $1", question_id)
+        await conn.execute("DELETE FROM mcq_question WHERE id = $1", question_id)
     finally:
         await conn.close()
 

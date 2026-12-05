@@ -695,6 +695,11 @@ export interface components {
             cardId: string;
             /** Cardtitle */
             cardTitle?: string | null;
+            /**
+             * Categorytags
+             * @default []
+             */
+            categoryTags?: string[];
             /** Correctanswer */
             correctAnswer?: string | null;
             /**
@@ -759,11 +764,8 @@ export interface components {
         };
         /** CoachPracticeHistoryEntry */
         CoachPracticeHistoryEntry: {
-            /**
-             * Algorithmslug
-             * @default
-             */
-            algorithmSlug?: string;
+            /** Algorithmslug */
+            algorithmSlug?: string | null;
             /** Attemptid */
             attemptId: number;
             /**
@@ -833,6 +835,11 @@ export interface components {
         /** CoachPracticeHistoryRequest */
         CoachPracticeHistoryRequest: {
             /**
+             * Algorithms
+             * @default []
+             */
+            algorithms?: string[];
+            /**
              * Cardid
              * @default
              */
@@ -842,11 +849,6 @@ export interface components {
              * @default 6
              */
             limit?: number;
-            /**
-             * Skilltags
-             * @default []
-             */
-            skillTags?: string[];
         };
         /** CoachPracticeHistoryResponse */
         CoachPracticeHistoryResponse: {
@@ -941,8 +943,6 @@ export interface components {
             daysSince: number;
             /** Freefall */
             freeFall: boolean;
-            /** Kind */
-            kind: string;
             /** Lastaverage */
             lastAverage: number;
             /** Lastpractised */
@@ -2557,8 +2557,6 @@ export interface components {
         TemplateMode: "algorithm";
         /** UnpractisedAlgorithm */
         UnpractisedAlgorithm: {
-            /** Kind */
-            kind: string;
             /** Name */
             name: string;
             /** Slug */

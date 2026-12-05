@@ -6,9 +6,13 @@
 - **Ghost reps**: graded against the target the learner was shown (``correctAnswer``). A ghost
   target is visible on screen and, in a flow, is a subset of lines, so a server copy adds no
   trust; the stored problem is still recorded when there is one.
-- **Microdrills, ladder rungs**: the stored ``generated_exercise`` (``exerciseId``) is the source
-  of truth, falling back to the browser's copy (flagged) for items generated before items were
-  stored.
+- **Microdrills, ladder rungs**: the stored ``microdrill_question`` / ``ladder_question``
+  (``exerciseId``) is the source of truth, falling back to the browser's copy (flagged, and stored
+  as a new exercise row) for items generated before items were stored.
+
+Recall and ghost answers record the question exactly as asked (the card shown, the text graded
+against, and the algorithm it practises: the stored problem's, else the tags'), stored as a
+``recall_question`` / ``ghost_question`` row when the answer is saved.
 
 Every code context checks the hard overrides (empty, not valid Python, no return when the
 reference returns) and offers a deterministic verdict: exact structural match (ghost: typed
@@ -19,11 +23,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.contracts.submission import SubmissionRecord
+from app.contracts.question_rows import code_question, target_kind
+from app.contracts.submission import ExerciseCopy, SubmissionRecord
 from app.core import code_checks
 from app.models import AttemptCreate
 from app.repositories import exercise_repository, unified_catalog_repository
-from app.core.signals.defaults import DEFAULT_ALGORITHM
+from app.services import signal_registry_service
 from app.services.evaluation.context import SubmissionContext, SubmissionContextError
 
 MISSING_PLACEHOLDER = "{{missing}}"
@@ -41,8 +46,31 @@ def recall_reference(problem: dict[str, Any]) -> str:
     return code.replace(MISSING_PLACEHOLDER, missing).strip()
 
 
-def _algorithm(stored: str | None) -> str:
-    return stored or DEFAULT_ALGORITHM
+def _algorithm(stored: str | None, body: AttemptCreate) -> str:
+    return stored or signal_registry_service.algorithm_for_tags(body.resolved_tags())
+
+
+def _question(body: AttemptCreate, target: str, problem: dict[str, Any] | None, algorithm: str):
+    """The recall or ghost question as asked: the card shown, the text it is graded against, and
+    the algorithm it practises."""
+    return code_question(
+        target=target,
+        card=body.generatedCard,
+        prompt=body.question or "",
+        title=body.cardTitle or "",
+        problem_slug=problem["slug"] if problem else None,
+        algorithm_slug=algorithm,
+        target_kind=target_kind(body.resolved_tags()),
+    )
+
+
+def _exercise_record(
+    submitted: str, item: exercise_repository.StoredExercise | None, body: AttemptCreate, reference: str, *, algorithm: str | None,
+) -> SubmissionRecord:
+    if item:
+        return SubmissionRecord(user_answer=submitted, exercise_id=item["id"])
+    copy = ExerciseCopy(prompt=body.question or "", reference=reference, algorithm_slug=algorithm)
+    return SubmissionRecord(user_answer=submitted, exercise_copy=copy)
 
 
 class TotalRecallContextBuilder:
@@ -58,18 +86,17 @@ class TotalRecallContextBuilder:
         if not reference:
             raise SubmissionContextError("recall_no_reference", "No stored problem or reference answer for this card.")
         overrides = code_checks.hard_failures(reference, submitted)
+        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None),
+            algorithm_slug=algorithm,
             state={
                 "prompt": body.question or (problem or {}).get("description") or "",
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(
-                user_answer=submitted, correct_answer=reference, problem_slug=problem["slug"] if problem else None,
-            ),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem, algorithm)),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
             flags=flags,
@@ -86,14 +113,13 @@ class GhostRepContextBuilder:
         if not target.strip():
             raise SubmissionContextError("ghost_no_target", "A ghost rep needs the target it was typed against.")
         problem = await unified_catalog_repository.fetch_problem_for_cards([body.generatedCardId, body.cardId])
+        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(problem.get("algorithm_slug") if problem else None),
+            algorithm_slug=algorithm,
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(
-                user_answer=submitted, correct_answer=target, problem_slug=problem["slug"] if problem else None,
-            ),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem, algorithm)),
             deterministic_correct=code_checks.typed_exactly(target, submitted),
         )
 
@@ -102,8 +128,8 @@ async def _exercise(body: AttemptCreate, modality: str) -> exercise_repository.S
     item_id = (body.exerciseId or "").strip()
     if not item_id:
         return None
-    item = await exercise_repository.fetch_exercise(item_id)
-    if item is None or item["modality"] != modality:
+    item = await exercise_repository.fetch_exercise(item_id, modality)
+    if item is None:
         raise SubmissionContextError(f"{modality}_unknown_item", f"Unknown {modality} item {item_id!r}.")
     return item
 
@@ -125,7 +151,7 @@ class MicrodrillContextBuilder:
         overrides = code_checks.hard_failures(reference, submitted)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(item["algorithmSlug"] if item else None),
+            algorithm_slug=_algorithm(item["algorithmSlug"] if item else None, body),
             state={
                 "prompt": item["prompt"] if item else (body.question or ""),
                 "template": template,
@@ -134,7 +160,7 @@ class MicrodrillContextBuilder:
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, correct_answer=reference, exercise_id=item["id"] if item else None),
+            record=_exercise_record(submitted, item, body, reference, algorithm=_algorithm(None, body)),
             deterministic_correct=not overrides and (blanks_right or code_checks.structural_match(reference, submitted)),
             overrides=overrides,
             flags=() if item else (REFERENCE_FROM_CLIENT,),
@@ -153,7 +179,7 @@ class LadderContextBuilder:
         overrides = code_checks.hard_failures(reference, submitted)
         return SubmissionContext(
             modality=self.modality,
-            algorithm_slug=_algorithm(item["algorithmSlug"] if item else "sliding-window"),
+            algorithm_slug=_algorithm(item["algorithmSlug"] if item else "sliding-window", body),
             state={
                 "prompt": item["prompt"] if item else (body.question or ""),
                 "starterCode": str((item or {}).get("metadata", {}).get("starterCode") or ""),
@@ -161,7 +187,7 @@ class LadderContextBuilder:
                 "submittedAnswer": submitted,
             },
             elapsed_ms=body.elapsedMs,
-            record=SubmissionRecord(user_answer=submitted, correct_answer=reference, exercise_id=item["id"] if item else None),
+            record=_exercise_record(submitted, item, body, reference, algorithm="sliding-window"),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
             flags=() if item else (REFERENCE_FROM_CLIENT,),

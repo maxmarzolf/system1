@@ -2097,17 +2097,3 @@ def static_playlist_overview_rows() -> list[dict[str, Any]]:
                 "tags": _tags(playlist_slug, question),
             })
     return rows
-
-
-def static_playlist_activity_rows() -> list[dict[str, Any]]:
-    return [
-        {
-            "algorithm": str(playlist["title"]),
-            "slug": playlist_slug,
-            "skills": [
-                str(question["title"])
-                for question in _ordered_questions(playlist_slug, playlist["questions"], "curated")
-            ],
-        }
-        for playlist_slug, playlist in STATIC_PLAYLISTS.items()
-    ]

@@ -4,8 +4,9 @@ import json
 from datetime import date, datetime
 from typing import Any, cast
 
-from app.contracts.catalog_ids import problem_slug_candidates
+from app.contracts.submission import SubmissionRecord
 from app.repositories.base import acquire_connection
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION, link_question
 from app.repositories.submission_signal_repository import attach_signals, definition_refs, insert_evaluation
 from app.repositories.types import (
     AlgorithmRow,
@@ -20,73 +21,43 @@ from app.repositories.types import (
 async def insert_submission_attempt_row(
     *,
     session_id: str,
-    card_id: str,
-    card_title: str,
-    question: str,
-    correct_answer: str,
-    user_answer: str,
-    mode: str,
+    card_id: str | None,
+    record: SubmissionRecord,
     successful: bool,
     elapsed_ms: int,
     evaluation: dict[str, Any] | None,
     flow_context: dict[str, Any] | None,
     modality_context: dict[str, Any] | None,
     interaction_id: str,
-    generated_card_id: str | None,
-    generated_card_json: str | None,
     live_coach_used: bool,
     modality: str,
     created_at: datetime,
-    multiple_choice_problem_id: str | None = None,
-    problem_slug: str | None = None,
-    exercise_id: str | None = None,
 ) -> SubmissionInsertResult | None:
-    """Insert a submission with its evaluation (``submission_evaluation``) and one ``submission_signal``
-    row per signal, in one transaction. MCQ rows reference the stored problem the evaluator graded
-    against."""
-    del card_id, card_title, mode, question
-
-    normalized_correct_answer = str(correct_answer or "")
-    normalized_user_answer = str(user_answer or "")
-
+    """Insert a submission pointing at the question it answered (stored first if it is new), with
+    its evaluation (``submission_evaluation``) and one ``submission_signal`` row per signal, in one
+    transaction."""
     async with acquire_connection() as conn, conn.transaction():
-        if problem_slug is None and generated_card_id and modality != "mcq":
-            candidates = problem_slug_candidates([generated_card_id])
-            problem_slug = await conn.fetchval(
-                """
-                SELECT slug FROM problem
-                WHERE slug = ANY($1::text[])
-                ORDER BY array_position($1::text[], slug::text)
-                LIMIT 1
-                """,
-                candidates,
-            )
+        column, question_id = await link_question(conn, modality=modality, record=record)
         row = await conn.fetchrow(
-            """
+            f"""
             INSERT INTO submission
-                (session_id, multiple_choice_problem_id, answer,
-                 correct_answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
-                 generated_card_id, problem_slug, generated_card,
-                 live_coach_used, modality, created_at, exercise_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8::text::jsonb,$9,$10,$11,$12,$13,$14,$15,$16)
+                (session_id, answer, successful, elapsed_ms, flow_context, modality_context, interaction_id,
+                 card_id, {column}, live_coach_used, modality, created_at)
+            VALUES ($1,$2,$3,$4,$5::text::jsonb,$6::text::jsonb,$7,$8,$9,$10,$11,$12)
             RETURNING id
             """,
             session_id or "0000",
-            multiple_choice_problem_id,
-            normalized_user_answer,
-            normalized_correct_answer,
+            str(record.user_answer or ""),
             successful,
             max(int(elapsed_ms or 0), 0),
             json.dumps(flow_context) if flow_context else None,
             json.dumps(modality_context) if modality_context is not None else None,
             interaction_id,
-            generated_card_id,
-            problem_slug,
-            generated_card_json,
+            card_id or None,
+            question_id,
             live_coach_used,
             modality,
             created_at,
-            exercise_id,
         )
         if not row:
             return None
@@ -117,15 +88,14 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
             f"""
             SELECT
                 COALESCE(a.generated_card_id, a.multiple_choice_problem_id) AS tracked_card_id,
-                COALESCE(NULLIF(a.generated_card->>'title', ''), q.question_text, a.multiple_choice_problem_id) AS card_title,
-                COALESCE(p.algorithm_slug, q.algorithm_slug) AS algorithm_slug,
+                COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS card_title,
+                a.algorithm_slug,
                 a.successful,
                 a.created_at,
                 a.modality,
                 a.live_coach_used
-            FROM submission a
-            LEFT JOIN problem p ON p.slug = a.problem_slug
-            LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+            FROM {SUBMISSION_WITH_QUESTION} a
+            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             ORDER BY a.created_at DESC
             """
         )
@@ -133,21 +103,16 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
 
 
 # Shared by the competency queries: every scored rubric entry of every counted submission, with
-# the algorithm it counts toward ($1 time zone, $2/$3 the recognized slug mapping).
+# the algorithm it counts toward ($1 time zone).
 _COMPETENCY_ENTRIES_CTES = f"""
-tag_algorithm AS (
-    SELECT tag, slug FROM unnest($2::text[], $3::text[]) AS m(tag, slug)
-),
--- Attribute submissions through the stored problem or MCQ.
+-- Each submission counts toward the algorithm of the question it answered.
 attributed AS (
     SELECT
         a.id,
-        m.slug AS algorithm,
+        a.algorithm_slug AS algorithm,
         (a.created_at AT TIME ZONE $1)::date AS day
-    FROM submission a
-    LEFT JOIN problem p ON p.slug = a.problem_slug
-    LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
-    JOIN tag_algorithm m ON m.tag = lower(COALESCE(p.algorithm_slug, q.algorithm_slug))
+    FROM {SUBMISSION_WITH_QUESTION} a
+    WHERE a.algorithm_slug IS NOT NULL
 ),
 -- Every graded rubric signal (dimensions and modifiers, correctness included), clamped to 0-100.
 -- A rubric entry the columns couldn't hold exactly is kept in extra->'rubric'; prefer it.
@@ -175,7 +140,7 @@ observed AS (
 grid AS (
     SELECT f.algorithm, d::date AS day
     FROM (SELECT algorithm, MIN(day) AS first_day FROM observed GROUP BY algorithm) f
-    CROSS JOIN LATERAL generate_series(f.first_day, GREATEST($5::date, f.first_day), INTERVAL '1 day') AS d
+    CROSS JOIN LATERAL generate_series(f.first_day, GREATEST($3::date, f.first_day), INTERVAL '1 day') AS d
 ),
 filled AS (
     SELECT g.algorithm, g.day, o.average, COALESCE(o.answers, 0) AS answers, COALESCE(o.signals, 0) AS signals,
@@ -197,7 +162,7 @@ SELECT
     answers,
     signals,
     ROUND(average::numeric, 1)::float AS average,
-    ROUND((last_average * POWER(1 - $4::float, day - last_practised))::numeric, 1)::float AS competency,
+    ROUND((last_average * POWER(1 - $2::float, day - last_practised))::numeric, 1)::float AS competency,
     last_practised,
     ROUND(last_average::numeric, 1)::float AS last_average,
     (day - last_practised)::int AS days_since
@@ -206,15 +171,15 @@ FROM carried
 
 # Strong when competency is at the threshold; otherwise "learn" if the last practised day was
 # already below it (never got good), else "review" (was good, has decayed). In free fall when it
-# has been decaying for more than $7 days.
+# has been decaying for more than $5 days.
 _COMPETENCY_TERRAIN_STANDING_SQL = f"""
 SELECT *,
     CASE
-        WHEN competency >= $6::float THEN 'strong'
-        WHEN last_average < $6::float THEN 'learn'
+        WHEN competency >= $4::float THEN 'strong'
+        WHEN last_average < $4::float THEN 'learn'
         ELSE 'review'
     END AS standing,
-    days_since > $7::int AS free_fall
+    days_since > $5::int AS free_fall
 FROM ({_COMPETENCY_TERRAIN_SQL}) terrain
 ORDER BY algorithm, day
 """
@@ -223,7 +188,6 @@ ORDER BY algorithm, day
 async def fetch_competency_terrain(
     *,
     timezone_name: str,
-    tag_slugs: dict[str, str],
     decay_per_day: float,
     today: date,
     strong_at: float = 70.0,
@@ -234,16 +198,14 @@ async def fetch_competency_terrain(
     Competency is the average of every scored signal from the algorithm's counted answers that
     day; a day without practice carries the last practised value, decayed by ``decay_per_day``
     (compounded) for each day since. Rows run from each algorithm's first practice to ``today``.
-    ``tag_slugs`` maps lower-case tags to the algorithm slug they count toward. Each row's
+    Each answer counts toward its question's algorithm. Each row's
     ``standing`` is ``strong`` (competency ≥ ``strong_at``), ``learn`` (the last practised average
     was already below it) or ``review`` (it was above, and has decayed); ``free_fall`` is true after
     more than ``free_fall_days`` days without practice.
     """
-    tags = list(tag_slugs)
     async with acquire_connection() as conn:
         rows = await conn.fetch(
-            _COMPETENCY_TERRAIN_STANDING_SQL,
-            timezone_name, tags, [tag_slugs[tag] for tag in tags], decay_per_day, today, strong_at, free_fall_days,
+            _COMPETENCY_TERRAIN_STANDING_SQL, timezone_name, decay_per_day, today, strong_at, free_fall_days,
         )
     return [cast(CompetencyTerrainRow, dict(row)) for row in rows]
 
@@ -251,7 +213,7 @@ async def fetch_competency_terrain(
 # Overall competency per day: the average of every practised algorithm's competency that day
 # (each the average of its signals, decayed on days without practice). ``week_change`` is the
 # change since 7 days earlier (or since the first day, with less history), and ``trend`` bands
-# it: improving above +$6 points, regressing below -$6, maintaining otherwise. The first five
+# it: improving above +$4 points, regressing below -$4, maintaining otherwise. The first three
 # parameters are the terrain query's.
 _COMPETENCY_OVERALL_SQL = f"""
 WITH daily AS (
@@ -270,8 +232,8 @@ SELECT
     algorithms,
     ROUND(week_change::numeric, 1)::float AS week_change,
     CASE
-        WHEN week_change > $6::float THEN 'improving'
-        WHEN week_change < -$6::float THEN 'regressing'
+        WHEN week_change > $4::float THEN 'improving'
+        WHEN week_change < -$4::float THEN 'regressing'
         ELSE 'maintaining'
     END AS trend
 FROM changes
@@ -280,21 +242,18 @@ ORDER BY day
 
 
 async def fetch_competency_overall(
-    *, timezone_name: str, tag_slugs: dict[str, str], decay_per_day: float, today: date, steady_within: float = 2.0
+    *, timezone_name: str, decay_per_day: float, today: date, steady_within: float = 2.0
 ) -> list[CompetencyOverallRow]:
     """Overall competency per calendar day, across every practised algorithm (one aggregate query),
     with the change over the past week and its trend (``steady_within`` points either way is
     maintaining)."""
-    tags = list(tag_slugs)
     async with acquire_connection() as conn:
-        rows = await conn.fetch(
-            _COMPETENCY_OVERALL_SQL, timezone_name, tags, [tag_slugs[tag] for tag in tags], decay_per_day, today, steady_within,
-        )
+        rows = await conn.fetch(_COMPETENCY_OVERALL_SQL, timezone_name, decay_per_day, today, steady_within)
     return [cast(CompetencyOverallRow, dict(row)) for row in rows]
 
 
-# Each signal's all-time average per algorithm, and the $4 strongest and $4 weakest. A signal is
-# never on both sides: with fewer than 2 × $4 signals they are split, the strongest side taking
+# Each signal's all-time average per algorithm, and the $2 strongest and $2 weakest. A signal is
+# never on both sides: with fewer than 2 × $2 signals they are split, the strongest side taking
 # the odd one.
 _COMPETENCY_SIGNALS_SQL = f"""
 WITH {_COMPETENCY_ENTRIES_CTES},
@@ -307,7 +266,7 @@ ranked AS (
     SELECT *,
            ROW_NUMBER() OVER (PARTITION BY algorithm ORDER BY average DESC, key) AS from_top,
            ROW_NUMBER() OVER (PARTITION BY algorithm ORDER BY average ASC, key DESC) AS from_bottom,
-           LEAST($4::int, CEIL(COUNT(*) OVER (PARTITION BY algorithm) / 2.0)::int) AS strongest_count
+           LEAST($2::int, CEIL(COUNT(*) OVER (PARTITION BY algorithm) / 2.0)::int) AS strongest_count
     FROM per_signal
 )
 SELECT
@@ -319,24 +278,23 @@ SELECT
     CASE WHEN from_top <= strongest_count THEN 'strongest' ELSE 'weakest' END AS side,
     CASE WHEN from_top <= strongest_count THEN from_top ELSE from_bottom END AS position
 FROM ranked
-WHERE from_top <= strongest_count OR from_bottom <= $4
+WHERE from_top <= strongest_count OR from_bottom <= $2
 ORDER BY algorithm, side, position
 """
 
 
 async def fetch_competency_signals(
-    *, timezone_name: str, tag_slugs: dict[str, str], per_side: int = 3
+    *, timezone_name: str, per_side: int = 3
 ) -> list[CompetencySignalRow]:
     """Per algorithm, the ``per_side`` signals with the highest and the lowest all-time average."""
-    tags = list(tag_slugs)
     async with acquire_connection() as conn:
-        rows = await conn.fetch(_COMPETENCY_SIGNALS_SQL, timezone_name, tags, [tag_slugs[tag] for tag in tags], per_side)
+        rows = await conn.fetch(_COMPETENCY_SIGNALS_SQL, timezone_name, per_side)
     return [cast(CompetencySignalRow, dict(row)) for row in rows]
 
 
 async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list[dict[str, Any]]:
-    """Every daily-work submission created in [day_start, day_end), oldest first, with MCQ choices
-    and the LLM exchanges that generated the MCQ."""
+    """Every submission created in [day_start, day_end), oldest first, with MCQ choices and the LLM
+    exchanges that generated the MCQ."""
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             f"""
@@ -344,7 +302,7 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.id,
                 a.created_at,
                 a.modality,
-                COALESCE(p.algorithm_slug, q.algorithm_slug) AS algorithm_slug,
+                a.algorithm_slug,
                 a.successful,
                 a.answer,
                 a.correct_answer,
@@ -353,14 +311,13 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.modality_context,
                 a.multiple_choice_problem_id,
                 a.problem_slug,
-                COALESCE(NULLIF(a.generated_card->>'title', ''), a.generated_card_id, a.multiple_choice_problem_id) AS title,
+                COALESCE(a.card_title, a.generated_card_id, a.multiple_choice_problem_id) AS title,
                 COALESCE(q.question_text, NULLIF(a.generated_card->>'question', ''), NULLIF(a.generated_card->>'prompt', ''), '') AS question,
                 q.choices AS multiple_choice_choices,
                 q.correct_choice_id AS multiple_choice_correct_choice_id,
                 q.generation_trace AS multiple_choice_generation_trace
-            FROM submission a
-            LEFT JOIN problem p ON p.slug = a.problem_slug
-            LEFT JOIN multiple_choice_problem q ON q.id = a.multiple_choice_problem_id
+            FROM {SUBMISSION_WITH_QUESTION} a
+            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             WHERE a.created_at >= $1 AND a.created_at < $2
             ORDER BY a.created_at ASC, a.id ASC
             """,

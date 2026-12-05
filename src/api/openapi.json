@@ -295,6 +295,14 @@
             ],
             "title": "Cardtitle"
           },
+          "categoryTags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Categorytags",
+            "type": "array"
+          },
           "correctAnswer": {
             "anyOf": [
               {
@@ -513,9 +521,15 @@
       "CoachPracticeHistoryEntry": {
         "properties": {
           "algorithmSlug": {
-            "default": "",
-            "title": "Algorithmslug",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Algorithmslug"
           },
           "attemptId": {
             "title": "Attemptid",
@@ -594,6 +608,14 @@
       },
       "CoachPracticeHistoryRequest": {
         "properties": {
+          "algorithms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Algorithms",
+            "type": "array"
+          },
           "cardId": {
             "default": "",
             "title": "Cardid",
@@ -605,14 +627,6 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
-          },
-          "skillTags": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Skilltags",
-            "type": "array"
           }
         },
         "title": "CoachPracticeHistoryRequest",
@@ -762,10 +776,6 @@
             "title": "Freefall",
             "type": "boolean"
           },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
           "lastAverage": {
             "title": "Lastaverage",
             "type": "number"
@@ -804,7 +814,6 @@
         "required": [
           "slug",
           "name",
-          "kind",
           "answers",
           "competency",
           "lastPractised",
@@ -3865,10 +3874,6 @@
       "UnpractisedAlgorithm": {
         "additionalProperties": true,
         "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3880,8 +3885,7 @@
         },
         "required": [
           "slug",
-          "name",
-          "kind"
+          "name"
         ],
         "title": "UnpractisedAlgorithm",
         "type": "object"

@@ -8,8 +8,6 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.contracts.coerce import coerce_json_object
-from app.core import taxonomy
-from app.core.static_playlists import static_playlist_activity_rows
 from app.repositories.multiple_choice_repository import stored_choices
 from app.repositories.attempts_repository import fetch_algorithm_rows, fetch_competency_overall, fetch_competency_signals, fetch_competency_terrain, fetch_history_day_rows
 from app.services import app_settings_service
@@ -67,13 +65,12 @@ async def get_history_submissions(
     algorithm_names = {
         str(row["algorithm_slug"]): str(row["algorithm_name"]) for row in await fetch_algorithm_rows()
     }
-    algorithm_names.update({str(item["slug"]): str(item["algorithm"]) for item in static_playlist_activity_rows()})
     submissions: list[dict[str, Any]] = []
     for row in rows:
-        primary = str(row.get("algorithm_slug") or "")
-        # Older submissions without a stored algorithm cannot be attributed yet.
+        # Each answer counts toward its question's algorithm (as in the grid and Competency).
+        primary = row.get("algorithm_slug")
         if primary not in algorithm_names:
-            continue
+            continue  # The grid does not count it either.
         if selected and primary not in selected:
             continue
         slugs = [primary]
@@ -109,15 +106,6 @@ STEADY_WITHIN_POINTS = 2.0
 SIGNALS_PER_SIDE = 3
 
 
-def _algorithm_tags(known: dict[str, str]) -> dict[str, str]:
-    """Each tag that names a known algorithm (its own slug, or an alias of it) → that slug."""
-    tags = {slug: slug for slug in known}
-    for alias, slug in {**taxonomy.CATALOG_SLUG_ALIASES, **taxonomy.ALGORITHM_TAG_ALIASES}.items():
-        if slug in known:
-            tags[alias] = slug
-    return tags
-
-
 async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, Any]:
     """Competency per algorithm per day for the Journey terrain.
 
@@ -127,13 +115,9 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
     """
     tz = resolve_timezone(timezone_name)
     known = {str(row["algorithm_slug"]): str(row["algorithm_name"]) for row in await fetch_algorithm_rows()}
-    playlists = {str(item["slug"]): str(item["algorithm"]) for item in static_playlist_activity_rows()}
-    known.update(playlists)
     grading = await app_settings_service.grading()
-    tag_slugs = _algorithm_tags(known)
     rows = await fetch_competency_terrain(
         timezone_name=str(tz),
-        tag_slugs=tag_slugs,
         decay_per_day=grading.competencyDecayPerDay,
         today=datetime.now(tz).date(),
         strong_at=STRONG_COMPETENCY,
@@ -141,13 +125,12 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
     )
     overall = await fetch_competency_overall(
         timezone_name=str(tz),
-        tag_slugs=tag_slugs,
         decay_per_day=grading.competencyDecayPerDay,
         today=datetime.now(tz).date(),
         steady_within=STEADY_WITHIN_POINTS,
     )
     signals: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for signal in await fetch_competency_signals(timezone_name=str(tz), tag_slugs=tag_slugs, per_side=SIGNALS_PER_SIDE):
+    for signal in await fetch_competency_signals(timezone_name=str(tz), per_side=SIGNALS_PER_SIDE):
         signals.setdefault((signal["algorithm"], signal["side"]), []).append(
             {"key": signal["key"], "label": signal["label"], "average": signal["average"], "answers": signal["answers"]}
         )
@@ -157,9 +140,6 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
     answers = Counter[str]()
     for row in rows:
         answers[row["algorithm"]] += row["answers"]
-
-    def kind(slug: str) -> str:
-        return "playlist" if slug in playlists else "algorithm"
 
     return {
         "decayPerDay": grading.competencyDecayPerDay,
@@ -174,7 +154,6 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
             {
                 "slug": slug,
                 "name": known.get(slug, slug),
-                "kind": kind(slug),
                 "answers": answers[slug],
                 "competency": latest[slug]["competency"],
                 "lastPractised": latest[slug]["last_practised"].isoformat(),
@@ -187,7 +166,7 @@ async def get_competency_terrain(timezone_name: str | None = None) -> dict[str, 
             }
             for slug in practised
         ],
-        "unpractised": [{"slug": slug, "name": name, "kind": kind(slug)} for slug, name in known.items() if slug not in latest],
+        "unpractised": [{"slug": slug, "name": name} for slug, name in known.items() if slug not in latest],
         "days": sorted({row["day"].isoformat() for row in rows}),
         "cells": [
             {
