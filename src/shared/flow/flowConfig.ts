@@ -27,6 +27,26 @@ const STORAGE_KEY = 'practice-flow-v1'
 export const expandFlow = (blocks: FlowBlock[]): FlowStage[] => blocks.flatMap(({ stage, count }) => Array.from({ length: count }, () => stage))
 export const pickRandomStage = (stages: FlowStage[], random = Math.random): FlowStage => stages[Math.min(stages.length - 1, Math.floor(random() * stages.length))] ?? 'recall'
 
+/** The stages whose modality is switched off on /admin. */
+export const disabledStages = (disabledModalities: readonly string[]): FlowStage[] =>
+  FLOW_STAGES.filter((stage) => disabledModalities.includes(STAGE_MODALITY[stage]))
+
+/**
+ * The flow without switched-off stages: custom blocks and random stages drop them. When nothing
+ * would be left, every enabled stage is used instead (and the flow cannot run if none is).
+ */
+export function applyAvailability(config: FlowConfig, disabled: readonly FlowStage[]): FlowConfig {
+  if (disabled.length === 0) return config
+  const enabled = FLOW_STAGES.filter((stage) => !disabled.includes(stage))
+  const blocks = config.blocks.filter((block) => !disabled.includes(block.stage))
+  const randomStages = config.randomStages.filter((stage) => !disabled.includes(stage))
+  return {
+    ...config,
+    blocks: blocks.length ? blocks : enabled.map((stage) => ({ stage, count: 1 })),
+    randomStages: randomStages.length ? randomStages : enabled,
+  }
+}
+
 export function loadFlowConfig(): FlowConfig {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')

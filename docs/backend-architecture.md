@@ -113,9 +113,19 @@ Every `core/llm` call logs its provider, model, latency and tokens at INFO. Insi
 
 ### Editing signals and settings: `/api/admin/signals/{modality}…`, `/api/admin/settings`
 
-`signal_admin_service` validates every write with `domain/signal_definition_rules.py` (422 with per-field errors). It writes through `signal_definition_repository`, which checks the row's `version` (409 if stale) and appends a `signal_definition_revision`.
+`signal_admin_service` validates every write with `domain/signal_definition_rules.py` (422 with per-field errors). It writes through `signal_definition_repository`, which checks the row's `version` (409 if stale) and appends a `signal_definition_revision`. A content change also bumps `version` and stores the new version's content in `signal_definition_version`; archive, restore and a save that changes nothing keep the number. `GET …/{key}/versions` lists them and `POST …/{key}/versions/{n}/restore` makes version n's content the next version (`directive` names the correctness question).
 
 "Try it" grades one stored item of the modality with the unsaved draft (one Jev call) and saves nothing. Settings are saved per section (`grading`, `generation`, `practice`) in `app_setting`, versioned the same way (409 if stale). There is no admin token for now.
+
+### Switching modalities and algorithms off
+
+The `practice` section's `disabledModalities` and `disabledAlgorithms` switch a modality (any of the five) or an algorithm off. `services/practice_availability.py` reads them and is the one guard:
+
+- **Refused (409, `modality_disabled` / `algorithm_disabled`, raised as `contracts.errors.PracticeDisabledError`):** grading an answer (`pipeline.evaluate`, after the context names the algorithm), generating an MCQ set, microdrill or ladder rung, and an algorithm's own deck (`/coach/problem-drills/{slug}`, or a skill-map request whose every node is off).
+- **Left out:** random, tag, playlist and skill-map decks drop switched-off algorithms; the adaptive flow (`flow_control.next_stage`) passes a switched-off stage to the one after it, and never asks to prove an untested modality that is off.
+- **The browser** reads the same settings (`/api/catalog/practice-settings`): the practice page skips switched-off question types and hotkeys and leaves the ladder closed, custom and random Flows drop switched-off stages (`flowConfig.applyAvailability`), Tune marks them "off in /admin", and Journey disables Practise for a switched-off algorithm.
+
+Nothing is deleted: past answers still show in history and Journey. Unit tests run with everything on (`tests/conftest.py`); integration tests read the real settings.
 
 ### Reads for Journey
 
@@ -137,7 +147,7 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 
 ## The stored evaluation
 
-A graded submission is stored relationally: `submission` (with `flow_context` and `modality_context`), one `submission_evaluation` row, and one `submission_signal` row per signal pointing at its `signal_definition` (see [database-schema.md](database-schema.md#practice-records)). `contracts/evaluation_rows.py` splits the evaluation JSON into those rows (`split_evaluation`) and joins them back exactly (`join_evaluation`); `repositories/submission_signal_repository.py` writes them in the submission's transaction and reads them back (`fetch_evaluations`, `attach_signals`), so services still see `row["signals"]` with `elapsed_ms` (from the `completionTime` signal row), `evaluation`, `flow` and `modality`.
+A graded submission is stored relationally: `submission` (with `flow_context`), one `submission_evaluation` row, and one `submission_signal` row per signal pointing at its `signal_definition` (see [database-schema.md](database-schema.md#practice-records)). `contracts/evaluation_rows.py` splits the evaluation JSON into those rows (`split_evaluation`) and joins them back exactly (`join_evaluation`); `repositories/submission_signal_repository.py` writes them in the submission's transaction and reads them back (`fetch_evaluations`, `attach_signals`), so services still see `row["signals"]` with `elapsed_ms` (from the `completionTime` signal row), `evaluation` and `flow`.
 
 The evaluation holds:
 

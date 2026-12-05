@@ -24,9 +24,14 @@ export type PracticeSettings = {
   mcqQuestionCount: number
   mcqFlowMode: McqFlowMode
   playlistOrder: PlaylistOrder
+  /** Switched off on /admin: never offered, generated or graded. */
+  disabledModalities: string[]
+  disabledAlgorithms: string[]
 }
 
-export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery' }
+export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = {
+  mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: [],
+}
 
 export function usePracticeSettings() {
   return useQuery(

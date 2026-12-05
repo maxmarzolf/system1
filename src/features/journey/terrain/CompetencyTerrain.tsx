@@ -130,11 +130,13 @@ function mountHologram(
   const accent = cssColor('--hc-accent', '#6fc3df')
   const partial = cssColor('--hc-warning', '#cca700')
   const failing = cssColor('--hc-error', '#f48771')
+  const spectrumColor = (t: number) =>
+    t < 0.5 ? accent.clone().lerp(partial, t / 0.5) : partial.clone().lerp(failing, (t - 0.5) / 0.5)
   // Peaks (high competency) glow in the accent color, falling through warning to error in the valleys.
-  const competencyColor = (competency: number) => {
-    const t = 1 - Math.min(Math.max(competency / 100, 0), 1)
-    return t < 0.5 ? accent.clone().lerp(partial, t / 0.5) : partial.clone().lerp(failing, (t - 0.5) / 0.5)
-  }
+  const competencyColor = (competency: number) => spectrumColor(1 - Math.min(Math.max(competency / 100, 0), 1))
+  // One submission is cool; each additional submission shifts the day toward the warm end.
+  const submissionHeat = (count: number) => 1 - Math.pow(Math.max(count, 1), -0.75)
+  const submissionColor = (count: number) => spectrumColor(submissionHeat(count))
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -271,7 +273,6 @@ function mountHologram(
   const tilePitch = 0.78
   const terrainDates = new Map(terrain.days.map((date, index) => [date, index]))
   const algorithmIndices = new Map(algorithms.map((algorithm, index) => [algorithm.slug, index]))
-  const overallCompetency = new Map(terrain.overall.days.map((day) => [day.date, day.competency]))
   const tiles = Array.from({ length: activityColumns * activityRows }, (_, slot) => {
     const column = Math.floor(slot / activityRows)
     const row = slot % activityRows
@@ -283,12 +284,6 @@ function mountHologram(
       (row - (activityRows - 1) / 2) * tilePitch,
     )
     const dayIndex = day ? terrainDates.get(day.date) : undefined
-    const practiced = day?.segments.filter((segment) => segment.count > 0)
-      .map((segment) => dayIndex === undefined ? null : grid.cells[algorithmIndices.get(segment.slug) ?? -1]?.[dayIndex])
-      .filter((cell): cell is CompetencyCell => Boolean(cell)) ?? []
-    const competency = practiced.length
-      ? practiced.reduce((sum, cell) => sum + cell.competency, 0) / practiced.length
-      : day ? overallCompetency.get(day.date) : undefined
     const algorithmIndex = day?.segments.map((segment) => algorithmIndices.get(segment.slug)).find((index) => index !== undefined)
       ?? slot % Math.max(algorithms.length, 1)
     const origin = new THREE.Vector3(
@@ -296,7 +291,7 @@ function mountHologram(
       dayIndex === undefined ? 0.04 : yOf(heightAt(algorithmIndex, dayIndex)) + 0.04,
       dayIndex === undefined ? -TIME_DEPTH / 2 : zOf(dayIndex),
     )
-    return { day, count, competency, origin, destination }
+    return { day, count, origin, destination }
   })
   const tileGeometry = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
   const tileFrameMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
@@ -312,14 +307,50 @@ function mountHologram(
   const frameColor = cssColor('--hc-fg-dim', '#7c8791').multiplyScalar(0.5)
   const selectedColor = cssColor('--hc-fg', '#ffffff')
   const backgroundColor = cssColor('--hc-bg', '#080b11')
-  for (const [index, tile] of tiles.entries()) {
-    const color = tile.competency === undefined ? accent : competencyColor(tile.competency)
-    tileFills.setColorAt(index, backgroundColor.clone().lerp(color, tile.count ? 0.32 : tile.day ? 0.07 : 0.02))
+  // Match the history grid's white hover outline without changing a tile's submission tint.
+  const outlineShape = new THREE.Shape()
+  outlineShape.moveTo(-0.5, -0.5)
+  outlineShape.lineTo(0.5, -0.5)
+  outlineShape.lineTo(0.5, 0.5)
+  outlineShape.lineTo(-0.5, 0.5)
+  outlineShape.closePath()
+  const outlineHole = new THREE.Path()
+  outlineHole.moveTo(-0.38, -0.38)
+  outlineHole.lineTo(-0.38, 0.38)
+  outlineHole.lineTo(0.38, 0.38)
+  outlineHole.lineTo(0.38, -0.38)
+  outlineHole.closePath()
+  outlineShape.holes.push(outlineHole)
+  const hoverMaterial = new THREE.MeshBasicMaterial({ color: selectedColor, transparent: true, opacity: 0, side: THREE.DoubleSide, depthTest: false, depthWrite: false })
+  const hoverOutline = new THREE.Mesh(new THREE.ShapeGeometry(outlineShape).rotateX(-Math.PI / 2), hoverMaterial)
+  hoverOutline.name = 'daily-work-hover-outline'
+  hoverOutline.renderOrder = 3
+  hoverOutline.visible = false
+  let hoveredTileIndex: number | null = null
+  const hoverMatrix = new THREE.Matrix4()
+  const positionHoverOutline = () => {
+    if (hoveredTileIndex === null) return
+    tileFrames.getMatrixAt(hoveredTileIndex, hoverMatrix)
+    hoverMatrix.decompose(hoverOutline.position, hoverOutline.quaternion, hoverOutline.scale)
+    hoverOutline.position.y += 0.008
+    hoverOutline.scale.x *= 1.08
+    hoverOutline.scale.z *= 1.08
   }
+  const setHoveredTile = (index: number | null) => {
+    if (hoveredTileIndex === index) return
+    hoveredTileIndex = index
+    hoverOutline.visible = index !== null && tileFrames.visible
+    positionHoverOutline()
+  }
+  const emptyDayColor = backgroundColor.clone().lerp(accent, 0.07)
+  const fillerColor = backgroundColor.clone().lerp(accent, 0.02)
+  for (const [index, tile] of tiles.entries()) tileFills.setColorAt(index,
+    tile.count ? backgroundColor.clone().lerp(submissionColor(tile.count), 0.32 + 0.16 * submissionHeat(tile.count))
+      : tile.day ? emptyDayColor : fillerColor)
   const setSelectedDate = (date: string | null) => {
     for (const [index, tile] of tiles.entries()) {
       const color = tile.day?.date === date ? selectedColor
-        : tile.count ? competencyColor(tile.competency ?? 100)
+        : tile.count ? submissionColor(tile.count)
         : tile.day ? frameColor : frameColor.clone().multiplyScalar(0.5)
       tileFrames.setColorAt(index, color)
     }
@@ -346,9 +377,10 @@ function mountHologram(
     // InstancedMesh raycasts against a cached bounding sphere. The calendar spreads far beyond
     // its terrain origins, so the old sphere would make the latest weeks impossible to hover.
     tileFills.boundingSphere = null
+    positionHoverOutline()
   }
   placeTiles(0, 1)
-  hologram.add(tileFrames, tileFills)
+  hologram.add(tileFrames, tileFills, hoverOutline)
 
   // Labels: algorithms (with today's competency) along the front, days down the side. They sit
   // outside the rising group so they never squash during the reveal.
@@ -390,6 +422,8 @@ function mountHologram(
     tileFrames.visible = tileFills.visible = tileStrength > 0.001
     tileFrameMaterial.opacity = 0.55 * tileStrength
     tileFillMaterial.opacity = 0.95 * tileStrength
+    hoverOutline.visible = hoveredTileIndex !== null && tileStrength > 0.001
+    hoverMaterial.opacity = 0.95 * tileStrength
     if (tileSpread !== spread || tileHeight !== height) {
       placeTiles(spread, height)
       tileSpread = spread
@@ -485,6 +519,7 @@ function mountHologram(
     controls.autoRotate = false
     controls.enabled = false
     setTooltip(null)
+    setHoveredTile(null)
     const destination = mode === 'activity'
       ? overheadPosition()
       : savedCamera?.position.clone() ?? target.clone().addScaledVector(viewDirection, fittedDistance)
@@ -531,6 +566,7 @@ function mountHologram(
     if (viewMode === 'activity') {
       const hit = raycaster.intersectObject(tileFills)[0]
       const tile = hit?.instanceId === undefined ? undefined : tiles[hit.instanceId]
+      setHoveredTile(tile ? hit.instanceId ?? null : null)
       renderer.domElement.style.cursor = tile?.count ? 'pointer' : 'default'
       setTooltip(tile?.day ? { kind: 'activity', x: event.clientX, y: event.clientY, date: tile.day.date, count: tile.count } : null)
       return
@@ -549,6 +585,7 @@ function mountHologram(
   }
   const onPointerLeave = () => {
     setTooltip(null)
+    setHoveredTile(null)
     renderer.domElement.style.cursor = ''
     controls.autoRotate = resumeRotation()
   }
@@ -833,7 +870,7 @@ export default function CompetencyTerrain({
             {/* Portaled to <body> so it draws above the pinned nav. */}
             {tooltip ? createPortal(<DotTooltip tooltip={tooltip} />, document.body) : null}
             <p className="signal-hologram-hint" aria-hidden="true">{viewMode === 'activity'
-              ? 'Daily work hologram · week by week · color shows competency · click a bright day for submissions'
+              ? 'Daily work hologram · week by week · color shows submissions · click a bright day for submissions'
               : `Peaks are strong · unpractised days fade ${decayPercent}/day · drag to rotate · ⌘/Ctrl + scroll to zoom · hover for details`}</p>
           </div>
         </>

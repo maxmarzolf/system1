@@ -143,6 +143,11 @@ describe('CompetencyTerrain', () => {
     tileHits = [{ instanceId: 2 }] // Sunday Mar 1, Monday Mar 2, Tuesday Mar 3
     fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
     expect(await screen.findByRole('status')).toHaveTextContent('Mar 3')
+    const hoverOutline = renderers[0].scene?.getObjectByName('daily-work-hover-outline') as THREE.Mesh
+    expect(hoverOutline.visible).toBe(true)
+    const hoveredTile = new THREE.Matrix4()
+    tileMeshes[0].getMatrixAt(2, hoveredTile)
+    expect(hoverOutline.position.x).toBeCloseTo(new THREE.Vector3().setFromMatrixPosition(hoveredTile).x)
     fireEvent.click(canvas, { clientX: 400, clientY: 300 })
     expect(onSelectDate).toHaveBeenCalledWith('2026-03-03')
     const stage = screen.getByRole('button', { name: /Daily work calendar hologram/ })
@@ -152,6 +157,18 @@ describe('CompetencyTerrain', () => {
     fireEvent.keyDown(stage, { key: 'Enter' })
     expect(onSelectDate).toHaveBeenLastCalledWith('2026-03-01')
 
+    tileHits = [{ instanceId: 1 }] // a real day without submissions
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.getByRole('status')).toHaveTextContent('Mar 2')
+    tileHits = [{ instanceId: 6 }] // blank Saturday after the last real day
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.queryByRole('status')).toBeNull()
+    tileHits = []
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(hoverOutline.visible).toBe(false)
+
     await userEvent.click(screen.getByRole('button', { name: 'Terrain' }))
     runFrames(performance.now() + 2000)
     expect(tileMeshes[0].visible).toBe(false)
@@ -159,13 +176,14 @@ describe('CompetencyTerrain', () => {
     expect(renderers[0].cameraPosition?.x).toBeCloseTo(original.x)
   })
 
-  it('fits a wide year-style calendar with square cells and terrain-colored active days', async () => {
+  it('fits a wide calendar and shades days by submissions while leaving no-work days uniform', async () => {
     mockFetch([{ match: '/api/history/competency', body: terrain }])
     const activity = {
       windowEnd: '2026-04-25',
       days: Array.from({ length: 56 }, (_, index) => ({
         date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
-        segments: index === 0 || index === 2 ? [{ slug: 'heap', count: 1 }] : [],
+        segments: [0, 2, 3, 4].includes(index)
+          ? [{ slug: 'heap', count: index === 2 ? 4 : index === 3 ? 8 : 1 }] : [],
       })),
     }
     renderTerrain({ activity, onSelectDate: vi.fn() })
@@ -198,16 +216,31 @@ describe('CompetencyTerrain', () => {
     first.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale)
     expect(scale.x).toBeCloseTo(scale.z)
 
-    const pointCloud = renderers[0].scene?.getObjectByProperty('type', 'Points') as THREE.Points
-    const pointColor = pointCloud.geometry.getAttribute('color')
-    const terrainHeapColor = new THREE.Color(pointColor.getX(0), pointColor.getY(0), pointColor.getZ(0))
-    const dayColor = new THREE.Color()
-    frames.getColorAt(0, dayColor)
-    expect(dayColor.r).toBeCloseTo(terrainHeapColor.r)
-    expect(dayColor.g).toBeCloseTo(terrainHeapColor.g)
-    expect(dayColor.b).toBeCloseTo(terrainHeapColor.b)
-    frames.getColorAt(2, dayColor)
-    expect(dayColor.r).not.toBeCloseTo(terrainHeapColor.r)
+    const low = new THREE.Color()
+    const medium = new THREE.Color()
+    const high = new THREE.Color()
+    const sameCount = new THREE.Color()
+    frames.getColorAt(0, low)
+    frames.getColorAt(2, medium)
+    frames.getColorAt(3, high)
+    frames.getColorAt(4, sameCount)
+    expect(low.equals(sameCount)).toBe(true) // competency data only exists for the first day
+    expect(medium.r).toBeGreaterThan(low.r)
+    expect(high.r).toBeGreaterThan(medium.r)
+    const fills = meshes[1]
+    const emptyWithTerrain = new THREE.Color()
+    const emptyWithoutTerrain = new THREE.Color()
+    const filler = new THREE.Color()
+    fills.getColorAt(1, emptyWithTerrain)
+    fills.getColorAt(10, emptyWithoutTerrain)
+    fills.getColorAt(69, filler)
+    expect(emptyWithTerrain.equals(emptyWithoutTerrain)).toBe(true)
+    expect(filler.r + filler.g + filler.b).toBeLessThan(emptyWithTerrain.r + emptyWithTerrain.g + emptyWithTerrain.b)
+    tileHits = [{ instanceId: 69 }] // decorative week beyond the last day
+    fireEvent.pointerMove(renderers[0].domElement, { clientX: 400, clientY: 300 })
+    const hoverOutline = renderers[0].scene?.getObjectByName('daily-work-hover-outline') as THREE.Mesh
+    expect(hoverOutline.visible).toBe(true)
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('raycasts the latest day after the tiles spread beyond their terrain origins', async () => {

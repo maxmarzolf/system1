@@ -42,7 +42,8 @@ class SubmissionSignals(BaseModel):
     elapsedMs: int = Field(default=0, ge=0)
     evaluation: Evaluation | None = None
     flow: dict[str, Any] | None = None
-    modality: dict[str, Any] | None = None
+    # Lines that differed from the reference (the missedLines signal); null when not computed.
+    missedLines: int | None = None
 
 
 class AttemptCreate(BaseModel):

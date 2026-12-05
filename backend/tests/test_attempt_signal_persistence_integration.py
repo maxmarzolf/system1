@@ -91,7 +91,6 @@ async def _read_and_cleanup(attempt_id: int, question_id: str) -> dict:
                 successful,
                 answer,
                 correct_answer,
-                modality_context->>'kind' AS modality_signal_kind,
                 elapsed_ms,
                 e.spec_algorithm AS signal_spec_algorithm,
                 e.engine, e.model, e.correctness_source, e.correctness_label
@@ -180,7 +179,6 @@ def test_mcq_attempt_is_graded_against_the_stored_answer_key(fake_jev, seeded_pr
 
     assert submission["multiple_choice_problem_id"] == question_id
     assert submission["modality"] == "mcq"
-    assert submission["modality_signal_kind"] == "mcq"
     assert submission["elapsed_ms"] == 725
     assert submission["successful"] is False
     assert submission["answer"] == "B. Current value"
@@ -278,7 +276,7 @@ async def _core_problem_and_submission(attempt_id: int | None, problem_slug: str
             )
         linked = await conn.fetchrow(
             """
-            SELECT q.id, q.problem_slug, q.algorithm_slug, q.target, s.card_id, q.card->>'id' AS card_snapshot_id
+            SELECT q.id, q.problem_slug, q.algorithm_slug, q.target, q.card_id, q.card->>'id' AS card_snapshot_id
             FROM submission s JOIN ghost_question q ON q.id = s.ghost_question_id
             WHERE s.id = $1
             """,

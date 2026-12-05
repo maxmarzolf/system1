@@ -75,7 +75,7 @@ export default function SlidingWindowLadder({
   technique: SlidingWindowTechnique
   provider: string
   theme: AppTheme
-  onSave: (question: LadderQuestion, answer: string, elapsedMs: number, rungIndex: number, rep: number) => Promise<SubmitResponse | null>
+  onSave: (question: LadderQuestion, answer: string, elapsedMs: number) => Promise<SubmitResponse | null>
   onClose: () => void
 }) {
   const storageKey = `system1-ladder-v1:${cardId}:${technique}`
@@ -145,7 +145,6 @@ export default function SlidingWindowLadder({
     setError('')
     await submission.submit(
       question, answer, Math.max(1, Date.now() - startedAt.current),
-      request.rungIndex, request.rep,
     )
   }
 

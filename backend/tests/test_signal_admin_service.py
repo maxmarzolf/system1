@@ -253,3 +253,52 @@ async def test_listing_says_which_measurements_each_implementation_needs(repo, m
     requires = {item["name"]: item["requires"] for item in listing["implementations"]}
     assert requires["completionTime"] == ["elapsedMs"] and requires["codeCompletionTime"] == ["elapsedMs"]
     assert requires["syntaxValid"] == []
+
+
+async def test_versions_and_restoring_them(repo, monkeypatch) -> None:
+    contents = {("mcq", "nearMiss", 1): {"source": "jev", "weight": 0.1, "score_map": {}}}
+    restored: list = []
+
+    async def versions(modality, key):
+        if key == "missing":
+            return None
+        return [{"version": 2, "content": {"weight": 0.2, "score_map": {}, "display_order": 20}, "action": "update",
+                 "restoredFrom": None, "createdAt": "t", "graded": 3}]
+
+    async def content(modality, key, version):
+        return contents.get((modality, key, version))
+
+    async def restore(modality, key, version, expected):
+        restored.append((modality, key, version, expected))
+        if repo["error"]:
+            raise repo["error"]
+        return {"version": expected + 1}
+
+    monkeypatch.setattr(service.signal_definition_repository, "fetch_versions", versions)
+    monkeypatch.setattr(service.signal_definition_repository, "fetch_version_content", content)
+    monkeypatch.setattr(service.signal_definition_repository, "restore_version", restore)
+
+    listed = await service.signal_versions("mcq", "nearMiss")
+    # Content comes back under the API's field names.
+    assert listed[0]["content"] == {"weight": 0.2, "scoreMap": {}, "displayOrder": 20} and listed[0]["graded"] == 3
+    with pytest.raises(service.SignalNotFoundError):
+        await service.signal_versions("mcq", "missing")
+
+    assert await service.restore_signal_version("mcq", "nearMiss", 1, 3) == {"version": 4, "restoredFrom": 1}
+    with pytest.raises(service.SignalNotFoundError):
+        await service.restore_signal_version("mcq", "nearMiss", 9, 3)
+    repo["error"] = SignalVersionConflict("changed")
+    with pytest.raises(service.SignalConflictError):
+        await service.restore_signal_version("mcq", "nearMiss", 1, 2)
+    repo["error"] = None
+
+    # The correctness question is addressed as "directive" too.
+    contents[("mcq", "correctness", 1)] = {"source": "jev"}
+    await service.restore_signal_version("mcq", "directive", 1, 2)
+    assert restored[-1] == ("mcq", "correctness", 1, 2)
+
+    # A version whose code check no longer exists can't come back.
+    contents[("mcq", "speed", 1)] = {"source": "deterministic", "implementation": "retiredCheck"}
+    with pytest.raises(service.SignalValidationError) as error:
+        await service.restore_signal_version("mcq", "speed", 1, 2)
+    assert "retiredCheck" in error.value.errors["implementation"]

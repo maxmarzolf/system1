@@ -12,7 +12,7 @@ from app.repositories.multiple_choice_repository import (
     StoredMultipleChoiceProblem,
     stored_multiple_choice_problem,
 )
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION, answers_for_card_sql
 from app.repositories.submission_signal_repository import attach_signals
 from app.repositories.types import PracticeHistoryEntry, PracticeHistoryRow
 
@@ -28,7 +28,14 @@ _PRACTICE_HISTORY_SELECT = f"""
         a.id,
         a.elapsed_ms,
         a.flow_context,
-        a.modality_context,
+        -- The missedLines signal's value (also kept for answers graded before the signal existed).
+        (
+            SELECT round(ss.value_number)::int
+            FROM submission_signal ss
+            JOIN signal_definition sd ON sd.id = ss.signal_definition_id
+            WHERE ss.submission_id = a.id AND sd.key = 'missedLines' AND ss.value_number IS NOT NULL
+            LIMIT 1
+        ) AS missed_lines,
         a.modality,
         a.live_coach_used AS "liveCoachUsed",
         a.algorithm_slug AS "algorithmSlug",
@@ -50,7 +57,7 @@ async def fetch_practice_history_rows(
         rows = await conn.fetch(
             f"""
             {_PRACTICE_HISTORY_SELECT}
-            WHERE a.card_key = $1
+            WHERE {answers_for_card_sql("$1")}
                OR a.flow_context->>'anchorCardId' = $1
                OR a.algorithm_slug = ANY($2::text[])
             ORDER BY a.created_at DESC, a.id DESC
@@ -137,7 +144,7 @@ async def fetch_practice_history_entries(
                 "elapsedMs": int(stored_signals.get("elapsed_ms") or 0),
                 "evaluation": evaluation or None,
                 "flow": _parse_json_field(stored_signals.get("flow"), {}),
-                "modality": _parse_json_field(stored_signals.get("modality"), {}),
+                "missedLines": row["missed_lines"],
             },
             "modality": str(row["modality"] or "total-recall"),
             "liveCoachUsed": bool(row["liveCoachUsed"]),

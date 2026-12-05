@@ -10,12 +10,14 @@ import TopNav from '@/app/TopNav'
 import { getHotkeyReferenceGroups } from '@/shared/lib/hotkeys'
 import { SelectControl, ToggleControl, TuneSection } from '@/shared/components/settingControls'
 import FlowBuilder from '@/shared/flow/FlowBuilder'
-import { loadFlowConfig, saveFlowConfig, type FlowConfig } from '@/shared/flow/flowConfig'
+import { disabledStages, loadFlowConfig, saveFlowConfig, type FlowConfig } from '@/shared/flow/flowConfig'
+import { DEFAULT_PRACTICE_SETTINGS, usePracticeSettings } from '@/api/queries'
 
 export default function TunePage() {
   const hotkeyGroups = getHotkeyReferenceGroups(navigator.platform.includes('Mac'))
   const [codeEditorTuning, setCodeEditorTuning] = useStoredSetting(codeEditorTuningSetting)
   const [flowConfig, setFlowConfig] = useState(loadFlowConfig)
+  const offStages = disabledStages((usePracticeSettings().data ?? DEFAULT_PRACTICE_SETTINGS).disabledModalities)
   const navigate = useNavigate()
 
   const updateCodeEditorTuning = <K extends keyof CodeEditorTuning>(key: K, value: CodeEditorTuning[K]) => {
@@ -61,7 +63,7 @@ export default function TunePage() {
               action={<button className="secondary tune-reset" type="button" onClick={() => navigate('/practice', { state: { startFlow: true } })}>Start Flow</button>}
             >
               <div id="flow">
-                <FlowBuilder config={flowConfig} onChange={updateFlowConfig} disabled={false} />
+                <FlowBuilder config={flowConfig} onChange={updateFlowConfig} disabled={false} offStages={offStages} />
               </div>
             </TuneSection>
 

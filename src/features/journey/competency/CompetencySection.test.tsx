@@ -6,6 +6,8 @@ import CompetencySection from './CompetencySection'
 import { competencyFill, daysAgo, practiceHref, rankedAlgorithms, standingOf } from './competencyDisplay'
 import { competencyAlgorithm, competencyCell, competencyTerrain } from '@/test/competency'
 import { mockFetch } from '@/test/fetch'
+import { queryClient } from '@/api/client'
+import { queryKeys } from '@/api/queries'
 
 function Practice() {
   const location = useLocation()
@@ -57,6 +59,22 @@ describe('CompetencySection', () => {
 
     await userEvent.click(within(rows[0]).getByRole('button', { name: 'Practise Heap' }))
     expect(await screen.findByTestId('practice')).toHaveTextContent('?focusPattern=heap')
+  })
+
+  it('disables Practise for an algorithm switched off on /admin', async () => {
+    mockFetch([
+      { match: '/api/history/competency', body: competencyTerrain() },
+      { match: '/api/catalog/practice-settings', body: {
+        mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: ['heap'],
+      } },
+    ])
+    queryClient.removeQueries({ queryKey: queryKeys.practiceSettings })
+    renderSection()
+    const list = await screen.findByRole('list', { name: 'Competency today, weakest first' })
+    const off = await within(list).findByRole('button', { name: 'Heap is switched off in /admin.' })
+    expect(off).toBeDisabled()
+    expect(within(list).getByRole('button', { name: 'Practise Trees' })).toBeEnabled()
+    queryClient.removeQueries({ queryKey: queryKeys.practiceSettings })
   })
 
   it('puts an overall row above the list, outside it, with its whole history', async () => {

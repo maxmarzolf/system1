@@ -80,7 +80,7 @@ const SETTINGS = {
     value: { specimen: { typeHints: 'omit', comments: 'omit', variableNames: 'readable' }, mcqModels: { claude: 'claude-haiku-4-5', openai: '', gemma: '' } },
     version: 2,
   },
-  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery' }, version: 0 },
+  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
 }
 
 function routes(overrides: { catalogStatus?: number; write?: { status: number; body: unknown } } = {}) {
@@ -93,7 +93,19 @@ function routes(overrides: { catalogStatus?: number; write?: { status: number; b
   const fetch = mockFetch([
     { match: '/api/coach/provider-default', body: { provider: 'openai' } },
     { match: '/samples', body: SAMPLES },
-    { match: '/revisions/', body: [{ id: 1, subject: 'x', action: 'update', before: {}, after: {}, createdAt: '2026-01-01T00:00:00Z' }] },
+    { match: '/revisions/', body: [
+      { id: 1, subject: 'x', action: 'update', before: {}, after: {}, createdAt: '2026-01-01T00:00:00Z' },
+      { id: 2, subject: 'x', action: 'archive', before: {}, after: {}, createdAt: '2026-01-03T00:00:00Z' },
+    ] },
+    { match: '/versions', body: [
+      { version: 3, content: { weight: 0.2, label: 'Concept recognition' }, action: 'update', restoredFrom: null, createdAt: '2026-01-04T00:00:00Z', graded: 4 },
+      { version: 2, content: { weight: 0.3, label: 'Concept recognition' }, action: 'revert', restoredFrom: 1, createdAt: '2026-01-02T00:00:00Z', graded: 1 },
+      { version: 1, content: { weight: 0.3, label: 'Concept recognition' }, action: 'seed', restoredFrom: null, createdAt: '2026-01-01T00:00:00Z', graded: 0 },
+    ] },
+    { method: 'POST', match: '/versions/1/restore', respond: (url, init) => {
+      record(url, init)
+      return { version: 4, restoredFrom: 1 }
+    } },
     { method: 'POST', match: '/preview', respond: (_url, init) => {
       const draft = JSON.parse(String(init?.body)).draft
       return { question: draft.source === 'jev' ? { type: draft.primitive, instructions: draft.instructions, server: true } : null }
@@ -367,8 +379,8 @@ describe('AdminPage: editing', () => {
 })
 
 describe('AdminPage: try it and history', () => {
-  it('runs a draft against a stored MCQ and shows the revision history', async () => {
-    const { fetch } = routes()
+  it('runs a draft against a stored MCQ, and lists and restores versions', async () => {
+    const { fetch, sent } = routes()
     renderAdmin()
     await screen.findByText('Correctness question')
     const concept = card('Concept recognition')
@@ -390,10 +402,22 @@ describe('AdminPage: try it and history', () => {
     expect(JSON.parse(String(tried?.init?.body))).toMatchObject({ sampleId: 'p1', answer: 'B' })
     expect(tried?.url).toContain('/api/admin/signals/mcq/try')
 
-    const history = within(concept).getByText('History').closest('details') as HTMLDetailsElement
+    const history = within(concept).getByText('Versions').closest('details') as HTMLDetailsElement
     history.open = true
     fireEvent(history, new Event('toggle'))
-    expect(await within(history).findByText('update')).toBeInTheDocument()
+    // Versions newest first, with archive/restore listed between them without a number.
+    const items = await within(history).findAllByRole('listitem')
+    expect(items.map((item) => item.querySelector('strong')?.textContent ?? item.textContent?.split(' ')[0])).toEqual(['v3', 'Archived', 'v2', 'v1'])
+    expect(items[0]).toHaveTextContent(/current/)
+    expect(items[0]).toHaveTextContent(/graded 4 answers/)
+    expect(items[2]).toHaveTextContent(/restored from v1/)
+    expect(within(items[0]).queryByRole('button', { name: /Restore/ })).toBeNull()
+    await userEvent.click(within(items[3]).getByRole('button', { name: 'Restore v1' }))
+    await userEvent.click(within(items[3]).getByRole('button', { name: 'Make v4 from v1' }))
+    expect(await within(history).findByRole('status')).toHaveTextContent("v4 now has v1's content.")
+    const restored = sent.find((call) => call.url.includes('/versions/1/restore'))
+    expect(restored).toMatchObject({ method: 'POST', body: { version: 3 } })
+    expect(restored?.url).toContain('/api/admin/signals/mcq/conceptRecognition/versions/1/restore')
     history.open = false
     fireEvent(history, new Event('toggle'))
   })
@@ -403,6 +427,7 @@ describe('AdminPage: try it and history', () => {
       { match: '/api/coach/provider-default', body: { provider: 'openai' } },
       { match: '/samples', body: [] },
       { match: '/revisions/', body: [] },
+      { match: '/versions', body: [] },
       { method: 'POST', match: '/preview', body: { question: null } },
       { match: /\/api\/admin\/signals\/mcq$/, body: catalog() },
     ])
@@ -414,10 +439,10 @@ describe('AdminPage: try it and history', () => {
     tryPanel.open = true
     fireEvent(tryPanel, new Event('toggle'))
     expect(await within(tryPanel).findByText(/No stored MCQ items yet/)).toBeInTheDocument()
-    const history = within(concept).getByText('History').closest('details') as HTMLDetailsElement
+    const history = within(concept).getByText('Versions').closest('details') as HTMLDetailsElement
     history.open = true
     fireEvent(history, new Event('toggle'))
-    expect(await within(history).findByText('No changes recorded.')).toBeInTheDocument()
+    expect(await within(history).findByText('No versions recorded.')).toBeInTheDocument()
   })
 
   it('shows try errors from Jev and from validation', async () => {
@@ -521,9 +546,15 @@ describe('AdminPage: code modalities and settings', () => {
 
     const practice = screen.getByText('What practice asks for').closest('section') as HTMLElement
     await userEvent.selectOptions(within(practice).getByLabelText('MCQ order'), 'progressive')
+    // Switches: every modality and algorithm starts on; unticking one switches it off.
+    expect(within(practice).getByRole('checkbox', { name: 'Ghost' })).toBeChecked()
+    await userEvent.click(within(practice).getByRole('checkbox', { name: 'Ghost' }))
+    await userEvent.click(await within(practice).findByRole('checkbox', { name: 'Heap' }))
     await userEvent.click(within(practice).getByRole('button', { name: 'Save practice' }))
     await within(practice).findByText('Saved. Applies from the next request.')
-    expect(sent.at(-1)?.body).toMatchObject({ value: { mcqFlowMode: 'progressive' } })
+    expect(sent.at(-1)?.body).toMatchObject({
+      value: { mcqFlowMode: 'progressive', disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
+    })
   })
 
   it('reports settings conflicts and load failures', async () => {

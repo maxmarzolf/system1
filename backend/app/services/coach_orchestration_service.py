@@ -11,12 +11,13 @@ from app.models import (
     CoachSessionPlanRequest,
     MultipleChoiceDrillsRequest,
     SkillMapDrillsRequest,
+    SkillMapNode,
 )
 from app.repositories.coach_repository import insert_generated_multiple_choice_question_rows
 from app.repositories.unified_catalog_repository import upsert_generated_problem
 from app.services import history_service
 from app.services import drill_generation_service
-from app.services import session_service
+from app.services import practice_availability, session_service
 from app.services.contracts import (
     MultipleChoiceQuestionPayload,
     SkillMapCardGenerationContext,
@@ -60,16 +61,35 @@ async def _persist_skill_map_drills(
         )
 
 
+async def _enabled_skill_map(body: SkillMapDrillsRequest) -> tuple[SkillMapDrillsRequest, practice_availability.Availability]:
+    """The request without switched-off algorithms; refused when every node it asked for is off."""
+    available = await practice_availability.availability()
+    if not available.disabled_algorithms:
+        return body, available
+    slug_of = await practice_availability.algorithm_slugs_by_name()
+
+    def slug(node: SkillMapNode) -> str:
+        return slug_of.get(node.algorithm.strip().lower(), "")
+
+    nodes = [node for node in body.skillMap if available.algorithm_enabled(slug(node))]
+    if body.skillMap and not nodes:
+        practice_availability.ensure_enabled(available, algorithm_slug=slug(body.skillMap[0]))
+    return body.model_copy(update={"skillMap": nodes, "count": max(1, min(body.count, len(nodes) or body.count))}), available
+
+
 async def coach_skill_map_drills(body: SkillMapDrillsRequest):
+    body, available = await _enabled_skill_map(body)
     progress_summary = await history_service.load_skill_map_generation_summary(body)
-    return await drill_generation_service.coach_skill_map_drills(
+    result = await drill_generation_service.coach_skill_map_drills(
         body,
         progress_summary=progress_summary,
         persist_skill_map_drills=_persist_skill_map_drills,
     )
+    return {**result, "drills": available.drills(result["drills"])}
 
 
 async def coach_skill_map_drills_stream(body: SkillMapDrillsRequest):
+    body, _available = await _enabled_skill_map(body)
     progress_summary = await history_service.load_skill_map_generation_summary(body)
     return await drill_generation_service.coach_skill_map_drills_stream(
         body,
@@ -97,6 +117,8 @@ async def _persist_generated_questions(
 
 
 async def coach_multiple_choice_drills(body: MultipleChoiceDrillsRequest):
+    specimen_tags = list(body.specimen.tags) if body.specimen else []
+    await practice_availability.require("mcq", algorithm_slug_for_tags(specimen_tags))
     return await drill_generation_service.coach_multiple_choice_drills(
         body,
         persist_generated_questions=_persist_generated_questions,

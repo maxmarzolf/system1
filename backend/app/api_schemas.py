@@ -234,6 +234,22 @@ class SignalAdminCatalog(ApiModel):
     implementations: list[DeterministicImplementation]
 
 
+class SignalVersion(ApiModel):
+    """One version of a signal: its content (API field names), how it was made, and how many graded rows used it."""
+
+    version: int
+    content: dict[str, Any]
+    action: str
+    restoredFrom: int | None = None
+    createdAt: str
+    graded: int
+
+
+class SignalVersionRestored(ApiModel):
+    version: int
+    restoredFrom: int
+
+
 class SignalRevision(ApiModel):
     id: int
     subject: str
@@ -279,6 +295,8 @@ class PracticeSettings(ApiModel):
     mcqQuestionCount: int
     mcqFlowMode: str
     playlistOrder: str
+    disabledModalities: list[str] = []
+    disabledAlgorithms: list[str] = []
 
 
 class SignalResultJson(ApiModel):

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import CompetencyDetail from './CompetencyDetail'
 import { pauseJourneySnap } from '../snapPause'
 import { formatCalendarDate } from '@/shared/lib/dailyWork'
+import { DEFAULT_PRACTICE_SETTINGS, usePracticeSettings } from '@/api/queries'
 import {
   STANDING_HINTS, STANDING_LABELS, TREND_CHIP, TREND_LABELS, cellsFor, trendOf, competencyFill, daysAgo, pluralize, practiceHref, standingOf,
   type CompetencyAlgorithm, type CompetencyTerrainData, type UnpractisedAlgorithm,
@@ -30,12 +31,16 @@ function Sparkline({ terrain, slug, name }: { terrain: CompetencyTerrainData; sl
 
 function PractiseButton({ algorithm }: { algorithm: UnpractisedAlgorithm }) {
   const navigate = useNavigate()
+  const switchedOff = (usePracticeSettings().data ?? DEFAULT_PRACTICE_SETTINGS).disabledAlgorithms.includes(algorithm.slug)
   const open = (event: MouseEvent) => {
     event.stopPropagation() // not an expand/collapse click
-    navigate(practiceHref(algorithm))
+    if (!switchedOff) navigate(practiceHref(algorithm))
   }
+  const offTip = `${algorithm.name} is switched off in /admin.`
   return (
-    <button type="button" className="secondary competency-practise" onClick={open} aria-label={`Practise ${algorithm.name}`}>
+    <button type="button" className={`secondary competency-practise${switchedOff ? ' quick-tip' : ''}`} onClick={open}
+      disabled={switchedOff} data-tip={switchedOff ? offTip : undefined}
+      aria-label={switchedOff ? offTip : `Practise ${algorithm.name}`}>
       Practise
     </button>
   )

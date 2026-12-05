@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import FlowBuilder from './FlowBuilder'
-import { DEFAULT_FLOW, type FlowConfig } from './flowConfig'
+import { DEFAULT_FLOW, applyAvailability, disabledStages, type FlowConfig } from './flowConfig'
 
 function Harness({ initial, disabled = false, onChange }: { initial: FlowConfig; disabled?: boolean; onChange?: (config: FlowConfig) => void }) {
   const [config, setConfig] = useState(initial)
@@ -19,7 +19,31 @@ const current = () => JSON.parse(screen.getByTestId('config').textContent ?? '{}
 
 const dataTransfer = () => ({ effectAllowed: '', setDragImage: vi.fn() })
 
+describe('flow availability', () => {
+  it('maps switched-off modalities to stages', () => {
+    expect(disabledStages(['ghost-rep', 'ladder'])).toEqual(['ghost'])
+    expect(disabledStages([])).toEqual([])
+  })
+
+  it('drops switched-off stages and falls back to the enabled ones', () => {
+    const custom: FlowConfig = { mode: 'custom', blocks: [{ stage: 'ghost', count: 2 }, { stage: 'recall', count: 1 }], randomStages: ['ghost'] }
+    expect(applyAvailability(custom, [])).toBe(custom)
+    const filtered = applyAvailability(custom, ['ghost'])
+    expect(filtered.blocks).toEqual([{ stage: 'recall', count: 1 }])
+    expect(filtered.randomStages).toEqual(['recall', 'multiple-choice', 'microdrill'])
+    expect(applyAvailability({ ...custom, blocks: [{ stage: 'ghost', count: 3 }] }, ['ghost', 'microdrill']).blocks)
+      .toEqual([{ stage: 'recall', count: 1 }, { stage: 'multiple-choice', count: 1 }])
+  })
+})
+
 describe('FlowBuilder', () => {
+  it('marks switched-off stages as off in /admin', () => {
+    render(<FlowBuilder config={{ ...DEFAULT_FLOW, mode: 'random' }} disabled={false} onChange={() => undefined} offStages={['ghost']} />)
+    const ghost = screen.getByRole('checkbox', { name: /Ghost/ })
+    expect(ghost).toBeDisabled()
+    expect(screen.getByText(/off in \/admin/)).toBeInTheDocument()
+  })
+
   it('switches modes and explains each', async () => {
     render(<Harness initial={DEFAULT_FLOW} />)
     expect(screen.getByText(/Uses results across all four modalities/)).toBeInTheDocument()

@@ -173,7 +173,8 @@ Shared keys mean the same thing in every modality:
 - `completionTime` / `codeCompletionTime`: speed, deterministic; needs `elapsedMs`, required;
 - `syntaxValid`: parses as Python;
 - `structuralMatch`: AST match with the reference;
-- `blankAccuracy`: share of microdrill blanks filled correctly.
+- `blankAccuracy`: share of microdrill blanks filled correctly;
+- `missedLines`: how many lines differ from the reference, line by line, ignoring trailing whitespace; diagnostic (shown, never scored), and the adaptive flow uses it to pick which lines to repair.
 
 Default signals are seeded from `core/signals/{mcq,total_recall,ghost_rep,microdrill,ladder}.py`
 via `core/signals/defaults.py`:
@@ -181,13 +182,16 @@ via `core/signals/defaults.py`:
 | Modality | Correctness (weight) | General signals | Algorithm-scoped |
 |---|---|---|---|
 | MCQ | Jev (0.6) | conceptRecognition, nearMiss, distractorMisconception (diagnostic), completionTime | — |
-| Total Recall | Jev (0.4) | structure, completeness, patternFidelity, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | 4 each for sliding-window, two-pointers, binary-search, dynamic-programming |
-| Ghost | Deterministic (0.6) | structuralMatch, completionTime | — |
+| Total Recall | Jev (0.4) | structure, completeness, patternFidelity, nearMiss, errorPattern (diagnostic), missedLines (diagnostic), syntaxValid, completionTime | 4 each for sliding-window, two-pointers, binary-search, dynamic-programming |
+| Ghost | Deterministic (0.6) | structuralMatch, missedLines (diagnostic), completionTime | — |
 | Microdrill | Jev (0.5) | blankAccuracy, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | — |
 | Ladder | Jev (0.6) | completeness, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | — |
 
 Edits made on the Admin page are stored rows, and the next grading uses them. Each change is
-recorded as a revision. The spec reference stored with every evaluation (algorithm, modality,
+recorded as a revision. A signal's version counts content changes (archiving and restoring keep
+it), each version's content is kept, and every signal row records the version it was graded
+with. Admin's Versions panel lists them with how many answers each graded, and restores any
+older one as the next version. The spec reference stored with every evaluation (algorithm, modality,
 version, hash), together with the full snapshot, records exactly what an answer was graded with.
 
 ## Written feedback

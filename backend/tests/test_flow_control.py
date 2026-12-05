@@ -25,7 +25,8 @@ def submission(modality: str, *, successful: bool = True, score: float = 95,
                 "dimensions": dimensions,
                 "feedback": {"primaryFocus": weakness} if weakness else {},
             },
-            "modality": {"missedLineCount": missed},
+            # The missedLines signal's value, as coach history reports it.
+            "missedLines": missed,
         },
     }
 
@@ -59,6 +60,9 @@ def test_miss_remediates_in_the_existing_sequence(modality: str, stage: str) -> 
 def test_low_score_or_missed_lines_remediates_even_when_marked_successful() -> None:
     assert recommendation([submission("total-recall", score=60)])[0] == "ghost"
     assert recommendation([submission("mcq", missed=1)])[0] == "microdrill"
+    # A sound recall with missed lines is repaired with a ghost rep; without them it moves on.
+    assert recommendation([submission("total-recall", missed=2)])[0] == "ghost"
+    assert recommendation([submission("total-recall")])[0] != "ghost"
 
 
 def test_progresses_across_unproven_modalities_and_challenges() -> None:

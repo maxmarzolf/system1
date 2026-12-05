@@ -7,7 +7,7 @@ import asyncpg
 import pytest
 
 from app.config import settings
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
+from app.repositories.question_repository import SUBMISSION_WITH_QUESTION, answers_for_card_sql
 
 
 async def _connect_db() -> asyncpg.Connection:
@@ -22,23 +22,25 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
         ON CONFLICT (id) DO NOTHING
         """
     )
+    # One recall question per card (the target card plus 17 others); the card lives on the question.
     await conn.execute(
         """
-        INSERT INTO submission (
-            id,
-            mcq_question_id,
-            answer,
-            successful,
-            card_id,
-            live_coach_used,
-            created_at
-        )
+        INSERT INTO recall_question (target, content_hash, card_id)
+        SELECT 'fx-perf-target-' || c::text, md5('fx-perf-' || c::text) || md5('fx-perf-salt-' || c::text),
+               CASE WHEN c = 0 THEN 'fx-perf-card-target' ELSE 'fx-perf-card-' || c::text END
+        FROM generate_series(0, 17) AS c
+        ON CONFLICT (content_hash) DO NOTHING
+        """
+    )
+    await conn.execute(
+        """
+        INSERT INTO submission (id, recall_question_id, answer, successful, live_coach_used, created_at)
         SELECT
             920000 + s,
-            'mcq-fx-perf-q',
+            (SELECT q.id FROM recall_question q
+             WHERE q.card_id = CASE WHEN s % 5 = 0 THEN 'fx-perf-card-target' ELSE 'fx-perf-card-' || (s % 17 + 1)::text END),
             'user-answer-' || s::text,
             s % 5 = 0,
-            CASE WHEN s % 5 = 0 THEN 'fx-perf-card-target' ELSE 'fx-perf-card-' || (s % 17)::text END,
             FALSE,
             NOW() - ((s % 720)::text || ' minutes')::interval
         FROM generate_series(1, 800) AS s
@@ -47,6 +49,7 @@ async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
     )
 async def _cleanup_performance_fixture(conn: asyncpg.Connection) -> None:
     await conn.execute("DELETE FROM submission WHERE id BETWEEN 920001 AND 920800")
+    await conn.execute("DELETE FROM recall_question WHERE target LIKE 'fx-perf-target-%'")
     await conn.execute("DELETE FROM mcq_question WHERE id = 'mcq-fx-perf-q'")
 
 
@@ -109,7 +112,10 @@ def test_performance_guard_required_indexes_exist() -> None:
         try:
             submission_indexes = await _fetch_index_names(conn, "submission")
             assert "idx_submission_question_type_created_at" not in submission_indexes
-            assert "idx_submission_card_id_created_at" in submission_indexes
+            # Answers are looked up by card through their questions (answers_for_card_sql).
+            assert "idx_submission_card_id_created_at" not in submission_indexes
+            for table in ("recall_question", "ghost_question", "microdrill_question", "ladder_question"):
+                assert f"idx_{table}_card_id" in await _fetch_index_names(conn, table), table
             # Tags are not stored; answers count toward their question's algorithm.
             assert "idx_submission_category_tags" not in submission_indexes
             for table in ("recall_question", "ghost_question", "mcq_question"):
@@ -140,7 +146,7 @@ def test_performance_guard_history_and_overview_queries_avoid_seq_scan() -> None
                 f"""
                 SELECT a.id
                 FROM {SUBMISSION_WITH_QUESTION} a
-                WHERE a.card_key = $1
+                WHERE {answers_for_card_sql("$1")}
                 ORDER BY a.created_at DESC
                 LIMIT $2
                 """,

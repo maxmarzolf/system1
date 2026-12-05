@@ -184,6 +184,7 @@ sequenceDiagram
   Admin->>API: PUT /signals/{key} (draft, version)
   API->>Rules: validate (422 with field errors)
   API->>DB: UPDATE … WHERE version = $v (409 if stale)
+  API->>DB: INSERT signal_definition_version (the new content)
   API->>DB: INSERT signal_definition_revision
   API-->>Admin: saved signal
   Note over DB: The next submission in that modality reads the new definition.

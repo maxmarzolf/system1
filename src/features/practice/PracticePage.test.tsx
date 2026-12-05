@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch, type FetchMock } from '@/test/fetch'
+import { queryClient } from '@/api/client'
+import { queryKeys } from '@/api/queries'
 import { drill, evaluation, flush, lastEditor, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
 
 type Options = {
@@ -183,6 +185,26 @@ describe('practice: question type', () => {
     expect(questionType()).toHaveTextContent('Total Recall')
     modeKey('ArrowLeft')
     await waitFor(() => expect(questionType()).toHaveTextContent('Microdrill'))
+  })
+
+  it('skips modalities switched off on /admin', async () => {
+    const off = (disabledModalities: string[]) => setup({ extra: [{ match: '/api/catalog/practice-settings', body: {
+      mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities, disabledAlgorithms: [],
+    } }] })
+    off(['ghost-rep'])
+    const { unmount } = renderApp()
+    await screen.findByText('TOPIC: Window a')
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.practiceSettings)).toBeTruthy())
+    modeKey('ArrowRight')
+    expect(questionType()).toHaveTextContent('Total Recall')
+    unmount()
+    queryClient.clear()
+
+    // The default type is off: practice opens on the first type still on.
+    off(['total-recall'])
+    renderApp()
+    await screen.findByText('TOPIC: Window a')
+    await waitFor(() => expect(questionType()).toHaveTextContent('Ghost'))
   })
 
   it('starts a Flow on arrival from Tune without adding controls to the card', async () => {

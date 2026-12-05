@@ -12,10 +12,12 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from app.contracts.errors import PracticeDisabledError
 from app.contracts.evaluation import Evaluation
 from app.models import FlowControlRequest, FlowControlResponse
 from app.repositories.coach_repository import fetch_practice_history_entries
 from app.repositories.types import PracticeHistoryEntry
+from app.services import practice_availability
 
 MODALITY_STAGE = {
     "total-recall": "recall",
@@ -36,6 +38,7 @@ PROGRESS = {
     "microdrill": "recall",
 }
 MODALITIES = tuple(MODALITY_STAGE)
+STAGE_MODALITY = {stage: modality for modality, stage in MODALITY_STAGE.items()}
 HISTORY_LIMIT = 20
 
 
@@ -85,8 +88,7 @@ def _attempt(row: PracticeHistoryEntry) -> FlowAttempt | None:
         return None
     signals = row.get("signals") or {}
     evaluation = Evaluation.from_stored(signals.get("evaluation"))
-    modality_signals = signals.get("modality") or {}
-    missed = _missed_lines(modality_signals.get("missedLineCount"))
+    missed = _missed_lines(signals.get("missedLines"))
     feedback = evaluation.feedback if evaluation else {}
     tags = feedback.get("errorTags")
     primary = evaluation.primaryFailure if evaluation else None
@@ -183,18 +185,30 @@ def _needs_remediation(attempt: FlowAttempt) -> bool:
     return not attempt.successful or attempt.score < 65 or attempt.missed_lines > 0
 
 
-def next_stage(attempts: list[FlowAttempt], mastery: dict[str, Any]) -> tuple[str, str]:
+def _preferred_stage(attempts: list[FlowAttempt], mastery: dict[str, Any], enabled: frozenset[str]) -> tuple[str, str]:
     if not attempts:
         return "recall", "Start with full recall."
     latest = attempts[-1]
     if _needs_remediation(latest):
         return REMEDIATE[latest.modality], "Repair the latest weak attempt."
     for modality in ("mcq", "microdrill", "total-recall"):
-        if mastery["modality"][modality]["successes"] == 0:
+        if modality in enabled and mastery["modality"][modality]["successes"] == 0:
             return MODALITY_STAGE[modality], "Prove an untested modality."
     if latest.modality == "microdrill" and mastery["phase"] == "challenge":
         return "multiple-choice", "Continue the challenge."
     return PROGRESS[latest.modality], "Continue across modalities."
+
+
+def next_stage(
+    attempts: list[FlowAttempt], mastery: dict[str, Any], enabled: frozenset[str] = frozenset(MODALITIES)
+) -> tuple[str, str]:
+    """The next stage; a switched-off modality (``enabled`` lacks it) passes to the one after it."""
+    stage, reason = _preferred_stage(attempts, mastery, enabled)
+    for _ in MODALITIES:
+        if STAGE_MODALITY[stage] in enabled:
+            return stage, reason
+        stage = PROGRESS[STAGE_MODALITY[stage]]
+    raise PracticeDisabledError("modality_disabled", "flow", "Every Flow modality is switched off in /admin.")
 
 
 def next_anchor(deck: list[str], current: str, completed: list[str]) -> str | None:
@@ -225,17 +239,20 @@ async def recommend(body: FlowControlRequest) -> FlowControlResponse:
                         or row.get("cardId") or "") == card_id]
         return attempts_from_history(anchored)
 
+    available = await practice_availability.availability()
+    enabled = frozenset(modality for modality in MODALITIES if available.modality_enabled(modality))
     attempts = await read(body.anchorCardId)
     mastery = summarize(attempts)
     target = next_anchor(body.deckCardIds, body.anchorCardId, body.completedAnchorIds) if body.step > 0 and mastery["mastered"] else None
     if target:
         attempts = await read(target)
         target_mastery = summarize(attempts)
-        stage, reason = "recall", "Anchor mastered; start the next card."
+        stage, reason = next_stage([], target_mastery, enabled)
+        reason = "Anchor mastered; start the next card."
         cycle = body.cycle + 1
     else:
         target_mastery = mastery
-        stage, reason = next_stage(attempts, mastery)
+        stage, reason = next_stage(attempts, mastery, enabled)
         cycle = body.step // len(MODALITIES) + 1
     return FlowControlResponse(
         stage=stage,
