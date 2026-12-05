@@ -343,6 +343,9 @@ function mountHologram(
     }
     tileFrames.instanceMatrix.needsUpdate = true
     tileFills.instanceMatrix.needsUpdate = true
+    // InstancedMesh raycasts against a cached bounding sphere. The calendar spreads far beyond
+    // its terrain origins, so the old sphere would make the latest weeks impossible to hover.
+    tileFills.boundingSphere = null
   }
   placeTiles(0, 1)
   hologram.add(tileFrames, tileFills)

@@ -210,6 +210,39 @@ describe('CompetencyTerrain', () => {
     expect(dayColor.r).not.toBeCloseTo(terrainHeapColor.r)
   })
 
+  it('raycasts the latest day after the tiles spread beyond their terrain origins', async () => {
+    mockFetch([{ match: '/api/history/competency', body: terrain }])
+    const activity = {
+      windowEnd: '2027-02-28',
+      days: Array.from({ length: 365 }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
+        segments: index === 364 ? [{ slug: 'heap', count: 1 }] : [],
+      })),
+    }
+    renderTerrain({ activity, onSelectDate: vi.fn() })
+    await screen.findByRole('img', { name: /3D terrain of competency/ })
+    runFrames()
+    const fills: THREE.InstancedMesh[] = []
+    renderers[0].scene?.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) fills.push(object)
+    })
+    fills[1].computeBoundingSphere() // the first raycast can cache bounds while tiles are in the terrain
+    await userEvent.click(screen.getByRole('button', { name: 'Daily work' }))
+    runFrames(performance.now() + 2000)
+
+    expect(fills[1].boundingSphere).toBeNull()
+    const matrix = new THREE.Matrix4()
+    fills[1].getMatrixAt(364, matrix)
+    const camera = renderers[0].camera!
+    renderers[0].scene?.updateMatrixWorld(true)
+    camera.updateMatrixWorld(true)
+    const point = new THREE.Vector3().setFromMatrixPosition(matrix).project(camera)
+    vi.mocked(THREE.Raycaster.prototype.intersectObject).mockRestore()
+    const raycaster = new THREE.Raycaster()
+    raycaster.setFromCamera(new THREE.Vector2(point.x, point.y), camera)
+    expect(raycaster.intersectObject(fills[1])[0]?.instanceId).toBe(364)
+  })
+
   it('summarizes the history and builds the scene', async () => {
     mockFetch([{ match: '/api/history/competency', body: terrain }])
     const { unmount } = renderTerrain()
