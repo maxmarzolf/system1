@@ -13,7 +13,8 @@ from app.core.generator import GeneratorRuntime, SkillMapDrillGenerator
 
 def runtime(call_llm_json, persisted: dict) -> GeneratorRuntime:
     async def persist(drills, llm_used, summary):
-        persisted.update(drills=drills, llm_used=llm_used)
+        persisted.setdefault("drills", []).extend(drills)
+        persisted["llm_used"] = persisted.get("llm_used", False) or llm_used
 
     return GeneratorRuntime(
         call_llm_json=call_llm_json,
@@ -135,6 +136,16 @@ async def test_fallback_stream_when_provider_unavailable(skill_map_request, prog
     assert [event for event, _ in events] == ["drill", "drill", "done"]
     assert all("skill-map" in data["drill"]["tags"] for event, data in events if event == "drill")
     assert persisted["llm_used"] is False
+
+
+async def test_stream_persists_each_question_before_it_is_shown(skill_map_request, progress_summary) -> None:
+    persisted: dict = {}
+    events = []
+    async for chunk in stream(skill_map_request, progress_summary, lambda *a: None, persisted, available=False):
+        if chunk.startswith("event: drill"):
+            events.append(chunk)
+            assert len(persisted["drills"]) == len(events)
+    assert len(events) == 2
 
 
 async def test_generate_response_falls_back_when_llm_output_is_invalid(skill_map_request, progress_summary) -> None:

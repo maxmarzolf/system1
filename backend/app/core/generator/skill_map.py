@@ -703,7 +703,7 @@ def skill_map_drills_stream_response(context: GeneratorContext, runtime: Generat
                                 )
                                 if processed:
                                     stamped = _stamped_stream_drill(context, processed, drill_index)
-                                    q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills}))
+                                    q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills, "llmUsed": True}))
                                     drill_index += 1
                     except Exception as stream_err:
                         if runtime.logger:
@@ -731,7 +731,7 @@ def skill_map_drills_stream_response(context: GeneratorContext, runtime: Generat
                             )
                             if processed:
                                 stamped = _stamped_stream_drill(context, processed, drill_index)
-                                q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills}))
+                                q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills, "llmUsed": True}))
                                 drill_index += 1
 
                 if drill_index < total_drills:
@@ -740,7 +740,7 @@ def skill_map_drills_stream_response(context: GeneratorContext, runtime: Generat
                     fallback = fallback_skill_map_drills(context)
                     for raw_drill in fallback["drills"][drill_index:total_drills]:
                         stamped = _stamped_stream_drill(context, raw_drill, drill_index)
-                        q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills}))
+                        q.put(("drill", {"index": drill_index, "drill": stamped, "total": total_drills, "llmUsed": False}))
                         drill_index += 1
 
                 q.put(("done", {"count": drill_index, "llmUsed": llm_used}))
@@ -751,8 +751,6 @@ def skill_map_drills_stream_response(context: GeneratorContext, runtime: Generat
 
         loop = asyncio.get_event_loop()
         future = loop.run_in_executor(None, _blocking)
-        all_drills: list[SkillMapDrillPayload] = []
-
         while True:
             while q.empty():
                 if future.done():
@@ -771,12 +769,11 @@ def skill_map_drills_stream_response(context: GeneratorContext, runtime: Generat
                 continue
 
             if event_type == "drill":
-                all_drills.append(data["drill"])
+                await runtime.persist_skill_map_drills([data["drill"]], bool(data["llmUsed"]), context.progress_summary)
                 yield f"event: drill\ndata: {json.dumps(data)}\n\n"
             elif event_type == "done":
                 llm_used = bool(data.get("llmUsed", True))
-                await runtime.persist_skill_map_drills(all_drills, llm_used, context.progress_summary)
-                yield f"event: done\ndata: {json.dumps({'count': len(all_drills), 'llmUsed': llm_used})}\n\n"
+                yield f"event: done\ndata: {json.dumps({'count': data['count'], 'llmUsed': llm_used})}\n\n"
                 break
             elif event_type == "error":
                 yield f"event: error\ndata: {json.dumps({'message': data})}\n\n"
@@ -804,9 +801,9 @@ def skill_map_drills_fallback_stream_response(context: GeneratorContext, runtime
                 "questionType": context.body.questionType,
             }
             stamped.append(drill)
+            await runtime.persist_skill_map_drills([drill], False, context.progress_summary)
             yield f"event: drill\ndata: {json.dumps({'index': index, 'drill': drill, 'total': total_drills})}\n\n"
 
-        await runtime.persist_skill_map_drills(stamped, False, context.progress_summary)
         yield f"event: done\ndata: {json.dumps({'count': len(stamped), 'llmUsed': False})}\n\n"
 
     return generate()

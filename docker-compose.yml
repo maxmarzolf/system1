@@ -65,8 +65,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-      args:
-        VITE_API_URL: http://localhost:3001
     container_name: flashcard-frontend
     ports:
       - "5173:5173"
@@ -75,7 +73,7 @@ services:
       - ./public:/app/public
       - ./index.html:/app/index.html
     environment:
-      VITE_API_URL: http://localhost:3001
+      API_PROXY_TARGET: http://backend:3001
     depends_on:
       backend:
         condition: service_healthy

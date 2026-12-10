@@ -1,17 +1,16 @@
 """Contexts for code answers: total recall, ghost reps, microdrills, ladder rungs.
 
-- **Total recall**: the reference is rebuilt from the stored problem the card was served from
-  (``problem`` row via the card id). The browser's copy is used only when no stored problem
-  exists, and the evaluation is flagged ``reference_from_client``.
+- **Total recall**: the prompt and reference come from the catalog row in
+  ``recall_question`` selected by the card id.
 - **Ghost reps**: graded against the target the learner was shown (``correctAnswer``). A ghost
   target is visible on screen and, in a flow, is a subset of lines, so a server copy adds no
-  trust; the stored problem is still recorded when there is one.
+  trust; the source recall question is still recorded when there is one.
 - **Microdrills, ladder rungs**: the stored ``microdrill_question`` / ``ladder_question``
   (``exerciseId``) is the source of truth, falling back to the browser's copy (flagged, and stored
   as a new exercise row) for items generated before items were stored.
 
 Recall and ghost answers record the question exactly as asked (the card shown, the text graded
-against, and the algorithm it practises: the stored problem's, else the tags'), stored as a
+against, and the algorithm it practises: the stored question's, else the tags'), stored as a
 ``recall_question`` / ``ghost_question`` row when the answer is saved.
 
 Every code context checks the hard overrides (empty, not valid Python, no return when the
@@ -32,34 +31,27 @@ from app.repositories import exercise_repository, unified_catalog_repository
 from app.services import signal_registry_service
 from app.services.evaluation.context import SubmissionContext, SubmissionContextError
 
-MISSING_PLACEHOLDER = "{{missing}}"
-REFERENCE_FROM_CLIENT = "reference_from_client"
+REFERENCE_FROM_CLIENT = "reference_from_client"  # legacy microdrill and ladder copies
 
 
-def recall_reference(problem: dict[str, Any]) -> str:
-    """The solution a recall card asks for, as the server stores it: the generated algorithm
-    target when there is one, otherwise the code with its ``{{missing}}`` step filled in."""
-    context = problem.get("generation_context") or {}
-    targets = context.get("templateTargets") if isinstance(context, dict) else None
-    missing = str(problem.get("missing") or "")
-    algorithm = str((targets or {}).get("algorithm") or "").strip() if isinstance(targets, dict) else ""
-    code = algorithm or str(problem.get("code") or "")
-    return code.replace(MISSING_PLACEHOLDER, missing).strip()
+def recall_reference(question: dict[str, Any]) -> str:
+    """The reference stored in the catalog recall question."""
+    return str(question.get("target") or "").strip()
 
 
 def _algorithm(stored: str | None, body: AttemptCreate) -> str:
     return stored or signal_registry_service.algorithm_for_tags(body.resolved_tags())
 
 
-def _question(body: AttemptCreate, target: str, problem: dict[str, Any] | None, algorithm: str):
+def _question(body: AttemptCreate, target: str, source: dict[str, Any] | None, algorithm: str, *, prompt: str | None = None):
     """The recall or ghost question as asked: the card shown, the text it is graded against, and
     the algorithm it practises."""
     return code_question(
         target=target,
         card=body.generatedCard,
-        prompt=body.question or "",
+        prompt=prompt if prompt is not None else (body.question or ""),
         title=body.cardTitle or "",
-        problem_slug=problem["slug"] if problem else None,
+        problem_slug=source["slug"] if source else None,
         algorithm_slug=algorithm,
         target_kind=target_kind(body.resolved_tags()),
     )
@@ -79,28 +71,25 @@ class TotalRecallContextBuilder:
 
     async def build(self, body: AttemptCreate) -> SubmissionContext:
         submitted = body.userAnswer or ""
-        problem = await unified_catalog_repository.fetch_problem_for_cards([body.generatedCardId, body.cardId])
-        reference = recall_reference(problem) if problem else ""
-        flags: tuple[str, ...] = ()
+        source = await unified_catalog_repository.fetch_recall_question_for_cards([body.generatedCardId, body.cardId])
+        reference = recall_reference(source) if source else ""
         if not reference:
-            reference, flags = (body.correctAnswer or "").strip(), (REFERENCE_FROM_CLIENT,)
-        if not reference:
-            raise SubmissionContextError("recall_no_reference", "No stored problem or reference answer for this card.")
+            raise SubmissionContextError("recall_no_reference", "No stored recall question for this card.")
+        prompt = str(source.get("prompt") or "")
         overrides = code_checks.hard_failures(reference, submitted)
-        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
+        algorithm = _algorithm(source.get("algorithm_slug"), body)
         return SubmissionContext(
             modality=self.modality,
             algorithm_slug=algorithm,
             state={
-                "prompt": body.question or (problem or {}).get("description") or "",
+                "prompt": prompt,
                 "referenceSolution": reference,
                 "submittedAnswer": submitted,
             },
             measurements=measured(elapsed_ms=body.elapsedMs),
-            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, problem, algorithm)),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, source, algorithm, prompt=prompt)),
             deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
             overrides=overrides,
-            flags=flags,
         )
 
 
@@ -113,14 +102,14 @@ class GhostRepContextBuilder:
         target = (body.correctAnswer or "").rstrip()
         if not target.strip():
             raise SubmissionContextError("ghost_no_target", "A ghost rep needs the target it was typed against.")
-        problem = await unified_catalog_repository.fetch_problem_for_cards([body.generatedCardId, body.cardId])
-        algorithm = _algorithm(problem.get("algorithm_slug") if problem else None, body)
+        source = await unified_catalog_repository.fetch_recall_question_for_cards([body.generatedCardId, body.cardId])
+        algorithm = _algorithm(source.get("algorithm_slug") if source else None, body)
         return SubmissionContext(
             modality=self.modality,
             algorithm_slug=algorithm,
             state={"prompt": body.question or "", "referenceSolution": target, "submittedAnswer": submitted},
             measurements=measured(elapsed_ms=body.elapsedMs),
-            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, problem, algorithm)),
+            record=SubmissionRecord(user_answer=submitted, code_question=_question(body, target, source, algorithm)),
             deterministic_correct=code_checks.typed_exactly(target, submitted),
         )
 

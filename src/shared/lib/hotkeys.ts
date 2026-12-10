@@ -149,7 +149,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Editor and coaching',
     displayKeys: ['Mod', 'L'],
     label: 'Toggle AI completion',
-    description: 'Show or hide inline code suggestions in the recall editor.',
+    description: 'Toggle live coaching and any inline suggestions enabled in Admin.',
     bindings: [{ key: 'l', modifier: 'mod' }],
   },
   {

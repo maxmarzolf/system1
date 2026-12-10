@@ -78,7 +78,7 @@ async def test_skill_map_drills_are_persisted_with_progress_context(monkeypatch,
         return {"drills": [drill], "llmUsed": True}
 
     monkeypatch.setattr(orchestration.history_service, "load_skill_map_generation_summary", summary)
-    monkeypatch.setattr(orchestration, "upsert_generated_problem", upsert)
+    monkeypatch.setattr(orchestration, "upsert_generated_recall_question", upsert)
     monkeypatch.setattr(orchestration.drill_generation_service, "coach_skill_map_drills", generate)
     monkeypatch.setattr(orchestration.drill_generation_service, "coach_skill_map_drills_stream", generate)
 

@@ -292,7 +292,7 @@ export interface paths {
         };
         /**
          * Get Practice Settings
-         * @description What the practice screen asks for (MCQ set size and order, playlist order), set on /admin.
+         * @description What the practice screen asks for, set on /admin.
          */
         get: operations["get_practice_settings_api_catalog_practice_settings_get"];
         put?: never;
@@ -1761,6 +1761,8 @@ export interface components {
              * @default []
              */
             disabledModalities?: string[];
+            /** Ghostscriptenabled */
+            ghostScriptEnabled: boolean;
             /** Mcqflowmode */
             mcqFlowMode: string;
             /** Mcqquestioncount */

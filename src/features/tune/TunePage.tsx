@@ -134,7 +134,7 @@ export default function TunePage() {
             <TuneSection
               eyebrow="03"
               title="AI Completion"
-              copy="Get live coaching as you work, plus short inline code suggestions. Press Tab to accept a suggestion."
+              copy="Get live coaching as you work. Admin → Settings → Practice controls whether Total Recall also shows the ghost script (inline suggestions)."
             >
               <div id="ai-completion" className="tune-toggle-list">
                 <ToggleControl

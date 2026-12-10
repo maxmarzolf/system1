@@ -15,7 +15,7 @@ relevant part of this page.
 | Modality | id | What the learner does | Stored item it is graded against |
 |---|---|---|---|
 | MCQ | `mcq` | Picks one of four choices | `mcq_question` row (holds the answer key) |
-| Total Recall | `total-recall` | Types the algorithm from memory | `problem` row for the card (its reference solution); the target as asked is saved as a `recall_question` |
+| Total Recall | `total-recall` | Types the algorithm from memory | Catalog `recall_question` row supplies the prompt and reference target; the question as answered is saved as a separate `recall_question` snapshot |
 | Ghost | `ghost-rep` | Types over a faint target | The target text sent with the rep (the rep *is* typing that text); saved as a `ghost_question` |
 | Microdrill | `microdrill` | Fills the blanks in a template | `microdrill_question` row written when the drill was generated |
 | Ladder | `ladder` | Writes one rung of a graded problem ladder | `ladder_question` row written when the rung was generated |
@@ -23,10 +23,9 @@ relevant part of this page.
 The ids are shared by the backend (`signal_definition.modality`; a submission's modality is the
 table of the question it answered) and the frontend (`src/shared/modality.ts`).
 
-If the stored item can't be found (an old card, or an exercise generated before items were
-stored), code modalities fall back to the reference the browser sent. The evaluation is then
-flagged `reference_from_client`, and the browser's copy of an exercise is stored as a new
-`microdrill_question` / `ladder_question` row so the submission still points at its question.
+Total Recall requires a stored `recall_question` catalog row; the browser's prompt and reference
+cannot replace it. Older Microdrill and Ladder exercises can fall back to the browser's copy,
+flagged `reference_from_client`, and save it as a new question row.
 
 ## The pipeline
 

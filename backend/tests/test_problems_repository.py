@@ -36,7 +36,8 @@ def _install_connection(monkeypatch):
 
 
 def _assert_core_inventory_only(query: str) -> None:
-    assert "p.source_type IN ('core-catalog', 'core-meta')" in query
+    assert "p.target_kind = 'catalog'" in query
+    assert "p.card->>'sourceType' IN ('core-catalog', 'core-meta')" in query
 
 
 def test_algorithm_practice_reads_only_the_core_inventory(monkeypatch) -> None:

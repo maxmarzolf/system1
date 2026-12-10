@@ -440,8 +440,8 @@ async def test_focused_binary_search_methods_get_distinct_cards_when_llm_is_miss
     persisted: dict = {}
 
     async def persist(drills, llm_used, _summary):
-        persisted["drills"] = drills
-        persisted["llm_used"] = llm_used
+        persisted.setdefault("drills", []).extend(drills)
+        persisted["llm_used"] = persisted.get("llm_used", False) or llm_used
 
     runtime = GeneratorRuntime(
         call_llm_json=call_llm_json,

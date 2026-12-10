@@ -63,8 +63,19 @@ async def _seed(url: str, *, conflict: bool = False, legacy: bool = False) -> di
             "mcq": await answer("mcq_question_id", "fx-mcq", None, {"kind": "mcq", "selectedChoiceId": "B"}),
         }
         if legacy:
+            ids["mcq_again"] = await answer("mcq_question_id", "fx-mcq", None, {"kind": "mcq"})
             await conn.execute(
-                "UPDATE submission SET modality_context = modality_context || '{\"legacyCard\": null}' WHERE id = $1", ids["mcq"]
+                "UPDATE submission SET modality_context = modality_context || $1::text::jsonb WHERE id = $2",
+                json.dumps({"legacyCard": None, "legacyCorrectAnswer": "A. original answer"}), ids["mcq"],
+            )
+            await conn.execute(
+                "UPDATE submission SET modality_context = modality_context || $1::text::jsonb WHERE id = $2",
+                json.dumps({"legacyCard": {"title": "Other card"}, "legacyCorrectAnswer": "B. other answer"}),
+                ids["mcq_again"],
+            )
+            await conn.execute(
+                "UPDATE submission SET modality_context = modality_context || $1::text::jsonb WHERE id = $2",
+                json.dumps({"legacyProblemSlug": "original-source"}), ids["drill"],
             )
         await insert_evaluation(conn, ids["recall"], EVALUATION, await definition_refs(conn, "total-recall"))
         return ids
@@ -77,13 +88,16 @@ async def _columns(conn) -> set[str]:
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'submission'")}
 
 
-async def _migrate_and_read(url: str) -> dict:
-    ids = await _seed(url)
+async def _migrate_and_read(url: str, *, legacy: bool = False) -> dict:
+    ids = await _seed(url, legacy=legacy)
     conn = await asyncpg.connect(url)
     try:
         before = {
             "keys": {row["id"]: row["key"] for row in await conn.fetch(f"SELECT s.id, {_OLD_CARD_KEY} AS key FROM submission s")},
             "evaluations": await fetch_evaluations(conn, ids.values()),
+            "legacy_context": {row["id"]: json.loads(row["modality_context"]) for row in await conn.fetch(
+                "SELECT id, modality_context FROM submission WHERE modality_context ?| ARRAY['legacyCard', 'legacyCorrectAnswer', 'legacyProblemSlug']"
+            )},
         }
     finally:
         await conn.close()
@@ -101,6 +115,9 @@ async def _migrate_and_read(url: str) -> dict:
                    FROM submission_signal ss JOIN signal_definition d ON d.id = ss.signal_definition_id
                    WHERE d.key = 'missedLines'""")},
             "drill_card": await conn.fetchval("SELECT card_id FROM microdrill_question WHERE id = 'fx-drill'"),
+            "legacy_context": {row["submission_id"]: json.loads(row["context"]) for row in await conn.fetch(
+                "SELECT submission_id, context FROM submission_legacy_question_context"
+            )},
         }
     finally:
         await conn.close()
@@ -123,6 +140,17 @@ def test_cards_move_to_questions_and_missed_lines_become_signal_rows() -> None:
     assert (row["role"], row["weight"]) == ("diagnostic", 0)
 
 
+@pytest.mark.integration
+def test_0026_archives_distinct_legacy_copies_for_each_submission() -> None:
+    result = _run(lambda url: _migrate_and_read(url, legacy=True))
+    ids = result["ids"]
+    assert result["legacy_context"] == result["before"]["legacy_context"]
+    assert set(result["legacy_context"]) == {ids["mcq"], ids["mcq_again"], ids["drill"]}
+    assert result["legacy_context"][ids["mcq"]]["legacyCard"] is None
+    assert result["legacy_context"][ids["mcq_again"]]["legacyCard"] == {"title": "Other card"}
+    assert result["keys"] == result["before"]["keys"]
+
+
 async def _stops(url: str, **seed) -> dict:
     await _seed(url, **seed)
     with pytest.raises(RuntimeError) as error:
@@ -135,11 +163,7 @@ async def _stops(url: str, **seed) -> dict:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("seed", "message"),
-    [({"conflict": True}, "answered from different cards"), ({"legacy": True}, "legacy question copies")],
-)
-def test_0026_stops_on_conflicting_cards_or_legacy_copies(seed: dict, message: str) -> None:
-    result = _run(lambda url: _stops(url, **seed))
-    assert message in result["message"]
+def test_0026_stops_on_conflicting_cards() -> None:
+    result = _run(lambda url: _stops(url, conflict=True))
+    assert "answered from different cards" in result["message"]
     assert {"modality_context", "card_id"} <= result["columns"]  # nothing was dropped

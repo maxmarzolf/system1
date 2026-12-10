@@ -15,17 +15,17 @@ Solid lines are foreign keys. Dotted lines are references by value that the data
 
 ```mermaid
 erDiagram
-    algorithm ||--o{ problem : "algorithm_slug"
+    algorithm ||--o{ recall_question : "algorithm_slug"
     playlist ||--o{ playlist_problem_order : ""
-    problem ||--o{ playlist_problem_order : ""
+    recall_question ||--o{ playlist_problem_order : "recall_question_id"
 
     mcq_question |o--o{ submission : "mcq_question_id"
     recall_question |o--o{ submission : "recall_question_id"
     ghost_question |o--o{ submission : "ghost_question_id"
     microdrill_question |o--o{ submission : "microdrill_question_id"
     ladder_question |o--o{ submission : "ladder_question_id"
-    problem |o--o{ recall_question : "problem_slug"
-    problem |o--o{ ghost_question : "problem_slug"
+    recall_question |o..o{ recall_question : "problem_slug (source slug)"
+    recall_question |o..o{ ghost_question : "problem_slug (source slug)"
     algorithm |o--o{ recall_question : "algorithm_slug"
     algorithm |o--o{ ghost_question : "algorithm_slug"
 
@@ -35,6 +35,7 @@ erDiagram
     signal_definition ||--|{ signal_definition_version : "definition_id"
     submission ||--o| submission_evaluation : "submission_id"
     submission ||--o{ submission_signal : "submission_id"
+    submission ||--o| submission_legacy_question_context : "submission_id"
     signal_definition ||--o{ submission_signal : "signal_definition_id"
     algorithm |o--o{ microdrill_question : "algorithm_slug"
     algorithm |o--o{ ladder_question : "algorithm_slug"
@@ -42,18 +43,6 @@ erDiagram
     algorithm {
         varchar slug PK
         varchar name
-        int display_order
-    }
-    problem {
-        varchar slug PK
-        varchar algorithm_slug FK
-        varchar title
-        varchar difficulty "Easy | Med. | Hard"
-        text description "shown as the card prompt"
-        text code
-        varchar source_type "core-catalog | core-meta | static-playlist | generated-llm"
-        text_arr tags
-        jsonb leetcode_examples
         int display_order
     }
     playlist {
@@ -65,7 +54,7 @@ erDiagram
     playlist_problem_order {
         varchar playlist_slug PK,FK
         varchar order_slug PK
-        varchar problem_slug PK,FK
+        bigint recall_question_id PK,FK
         int position "unique per playlist + order"
         jsonb metadata "tier, family, ..."
     }
@@ -83,20 +72,20 @@ erDiagram
     }
     recall_question {
         bigserial id PK
-        varchar problem_slug FK "source problem, nullable"
+        varchar problem_slug "catalog slug or snapshot source slug"
         varchar algorithm_slug FK "what it practises, nullable"
         text title
-        text prompt
-        text target "exact text graded against"
-        varchar target_kind "full | algorithm | pseudo | …, nullable"
-        jsonb card "card as shown, nullable"
+        text prompt "served to learner and Jev"
+        text target "referenceSolution for catalog rows"
+        varchar target_kind "catalog or snapshot target kind"
+        jsonb card "card and catalog metadata, nullable"
         varchar card_id "deck card it was made from, nullable; not hashed"
-        char content_hash UK "sha256 of all of the above"
+        char content_hash UK "snapshot hash or stable catalog key hash"
         timestamptz created_at
     }
     ghost_question {
         bigserial id PK
-        varchar problem_slug FK "same shape as recall_question"
+        varchar problem_slug "source catalog slug, nullable"
         varchar card_id
         text target
         char content_hash UK
@@ -131,6 +120,10 @@ erDiagram
         bool live_coach_used
         jsonb flow_context "flow bookkeeping (anchorCardId…), nullable"
         timestamptz created_at
+    }
+    submission_legacy_question_context {
+        bigint submission_id PK,FK
+        jsonb context "0021's original per-answer question copies"
     }
     signal_definition {
         bigserial id UK "what submission_signal points at"
@@ -225,29 +218,28 @@ erDiagram
 | Table | Holds | Written by |
 |---|---|---|
 | `algorithm` | One row per algorithm family (sliding window, heap, …). Signals scoped to an algorithm refer to its slug. | Seed (overwrites) |
-| `problem` | A practice card: its code, description (served as the prompt), hint and tags. Every problem belongs to one algorithm. | Seed |
-| `playlist`, `playlist_problem_order` | Ordered decks of problems. A playlist can have several named orders (`order_slug`). | Seed |
+| `recall_question` (catalog rows) | Practice cards and their authoritative `prompt` and `target` reference. Catalog rows have `target_kind = 'catalog'`; core and playlist rows are seeded, and generated rows are inserted during practice. | Seed / generation |
+| `playlist`, `playlist_problem_order` | Ordered decks of catalog recall questions. A playlist can have several named orders (`order_slug`). | Seed |
 
 ### Content rules
 
-- **`problem` is the single home for practice content:** core algorithms, meta questions, static playlist cards and generated cards. Do not add another table that stores titles, prompts, code, difficulty or tags; the architecture tests guard this. The `*_question` tables are the exception: they record what one answer was asked, not catalog content.
-- **`source_type` records where a row came from:** `core-catalog`, `core-meta`, `static-playlist` or `generated-llm`. Generated cards are written straight to `problem`, with `generation_context` (which also records `llmUsed`).
-- **Playlists only organize:** `playlist` and `playlist_problem_order` reference problems by slug and never copy their content.
-- **Questions keep a snapshot:** `recall_question` / `ghost_question` store the card and target exactly as shown, so history renders correctly even if the problem later changes.
-- **Resetting practice history** deletes submissions, their recall and ghost questions, and `generated-llm` problems, but never core or playlist rows.
-- **Questions are separate from `problem` on purpose:** they live in the `*_question` tables (see [Questions](#questions)). A stored question is never edited, so every answer is graded against what was shown.
+- **`recall_question` is the home for Total Recall content:** rows with `target_kind = 'catalog'` supply the displayed prompt and reference target. Other rows snapshot the exact question attached to a submission.
+- **Catalog metadata lives in `card`:** `sourceType` records `core-catalog`, `core-meta`, `static-playlist` or `generated-llm`; generated cards also retain `generationContext`.
+- **Playlists only organize:** `playlist_problem_order.recall_question_id` references `recall_question.id` and does not copy content.
+- **Answer questions keep a snapshot:** noncatalog `recall_question` and `ghost_question` rows store the card and graded target, so history remains stable when catalog content changes.
+- **Resetting practice history** deletes submissions, answer snapshots and `generated-llm` catalog questions, but preserves core and playlist catalog rows.
 - The Python and TypeScript catalogs in code (`backend/app/core/*catalog*.py`, `src/shared/data/`) are seed inputs and offline fallbacks; reads at runtime go through the repositories.
 - **Seeding is skipped when nothing changed:** the seed hashes the code catalogs plus the seeding code and stores the hash in `seed_state` (key `catalog`). A boot with a matching hash writes nothing. To force a reseed, `DELETE FROM seed_state WHERE key = 'catalog'` and restart.
-- **Retired core problems that recall or ghost questions were built from are kept:** `recall_question.problem_slug` and `ghost_question.problem_slug` are `ON DELETE RESTRICT`, so the seed skips deleting them and logs a warning instead of failing the boot.
+- **Retired core catalog rows used by answer snapshots are kept:** the seed checks their source slugs before deletion and logs a warning.
 
 ## Questions
 
-Every answer points at the question it answered, in one table per question type. A question row is never edited, so every answer is graded, and shown in history, against exactly what was asked. Every question table has `algorithm_slug`: the algorithm the question practises, which is the algorithm its answers count toward everywhere (the Journey grid, Submission Detail, Competency and the coach). Tags are never stored.
+Every answer points at the question it answered, in one table per question type. Answer snapshot rows are never edited. Every question table has `algorithm_slug`: the algorithm the question practises, which is the algorithm its answers count toward everywhere (the Journey grid, Submission Detail, Competency and the coach).
 
 | Table | Holds | Written by |
 |---|---|---|
 | `mcq_question` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. `legacy_card` keeps the card older clients sent with an answer (before 0021). MCQ grading scopes signals by `algorithm_slug`, falling back to the submitted card tags when needed. | Generated during practice |
-| `recall_question`, `ghost_question` | A total-recall or ghost-rep question exactly as asked: a *variant* of a `problem` (a template target, the code with a blank filled, a subset of lines), so it is not the problem itself. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, `algorithm_slug` the source problem's algorithm (or, without a problem, the one the answer's tags name). `content_hash` (sha256 of all of it) makes the same question asked twice one row. | `POST /api/attempts`, just before the submission |
+| `recall_question`, `ghost_question` (answer snapshots) | A Total Recall or Ghost question exactly as asked. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, and `algorithm_slug` the practised algorithm. `content_hash` deduplicates identical snapshots. | `POST /api/attempts`, just before the submission |
 | `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. Migration 0021 also creates question rows for older answers with no stored exercise, marked `fromLegacySubmission`; their exact drill prompt was not saved, so the card prompt is used. | Generated during practice |
 
 ## Practice records
@@ -260,7 +252,7 @@ Every answer points at the question it answered, in one table per question type.
 - The deck card practised is a fact about the question, so it is stored there: `card_id` on `recall_question`, `ghost_question`, `microdrill_question` and `ladder_question` (each indexed), set when the question row is written and filled on an existing row that has none. Readers get `card_key`: the question's `card_id`, else the MCQ, drill or rung id. The coach looks practice up by card with `question_repository.answers_for_card_sql`, which goes through those indexes.
 - Legacy `categoryTags`, or the submitted card's tags when that field is absent, can scope grading when the question has no stored algorithm. These tags are not stored on new submissions.
 - Readers select from `question_repository.SUBMISSION_WITH_QUESTION`, a subquery that joins the five question tables and gives back the question facts by their old names (`correct_answer`, `generated_card`, `problem_slug`, `card_title`, `card_key`…) plus `algorithm_slug`, the algorithm the answer counts toward, and `elapsed_ms`, read from the answer's `completionTime` signal row (0 when the time was never measured).
-- `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) describes how the answer was given. Facts the client used to send alongside the answer (`modality_context`) repeated the modality, the answer, the question or `live_coach_used`; the one anything read, the missed-line count, is now the `missedLines` signal.
+- `flow_context` (flow bookkeeping: `anchorCardId`, run, stage…) describes how the answer was given. Facts the client used to send alongside the answer (`modality_context`) repeated the modality, the answer, the question or `live_coach_used`; the one anything read, the missed-line count, is now the `missedLines` signal. `submission_legacy_question_context` keeps the original context for older answers whose saved question copies could differ from their shared question row.
 - **`submission_evaluation`** (one row per graded submission) holds the evaluation's facts as columns: verdict, overall score (other score axes in `scores`), who decided correctness and with what label and confidence, answer-key agreement, flags, engine and model, and the spec reference. Feedback, the Jev and LLM traces and the spec snapshot are JSONB documents, read whole. `extra` keeps anything the columns can't express, verbatim, so nothing an old evaluation stored is lost.
 - **`submission_signal`** (one row per signal per graded submission) points at its `signal_definition` and records the `definition_version`, `role` and `weight` it was graded with; its `status` (scored, not applicable or unavailable); its 0–100 `score`; the raw answer in one typed column (`value_text`, `value_number` or `value_boolean`, named by `value_kind`; a check allows at most one); `confidence`, `note` and `evidence`; and who produced it (`source`: `jev`, `deterministic`, `llm-grader` for the retired LLM grader, or `answer-key`) and `model`. The correctness result is a row too (its definition is the modality's `correctness` row). The `completionTime` row holds the answer's elapsed time in `value_number` (ms); answers measured before the timing signal graded them have one outside the grade (`not_applicable`, `in_results` false, no score). `grade`, `rubric_placement`, `in_results`, `position` and `extra` let the evaluation JSON be rebuilt exactly.
 - Readers never assemble the JSON themselves: `submission_signal_repository.fetch_evaluations` / `attach_signals` rebuild it with `contracts/evaluation_rows.join_evaluation`, and writes split it with `split_evaluation`. Evaluations stored before the pipeline (LLM-assessed recall) are rows like any other, with `source = 'llm-grader'`.
@@ -355,5 +347,8 @@ Elapsed time and submission columns:
 
 - **`0024`** restores any archived `completionTime` definition, checks every timing row that holds a value against `submission.elapsed_ms` (it stops the upgrade on a mismatch), fills the value of rubric-only timing rows that had none, gives every other measured answer a timing row outside its grade, checks every time reads back from the signal rows, then drops `submission.elapsed_ms`. Stored evaluations read back unchanged.
 - **`0025`** checks every submission's `modality` matches its question FK (it stops the upgrade on a mismatch), then drops `submission_question_modality_check`, `submission_modality_check`, and the `modality`, `session_id` and `interaction_id` columns.
+- **`0026`** archives any context containing 0021's legacy question copies in `submission_legacy_question_context`. It adds `card_id` (indexed) to the recall, ghost, microdrill and ladder question tables and fills it from their answers, stopping if a question was answered from different cards or if any answer's card key would change. Answers that carried `missedLineCount` get a `missedLines` signal row outside their grade holding that count (creating the definition from frozen defaults if needed). It then drops `idx_submission_card_id_created_at` and `submission.modality_context` and `card_id`.
 - **`0027`** creates `signal_definition_version` and allows `revert` in the revision log. It rebuilds each definition's versions from its revision log, newest first (the live row, then each update's `before` over the version after it), stopping if an update's `after` disagrees with the version it made or an answer was graded with a version the log can't place. Archive and restore no longer count, so versions are renumbered, with `submission_signal.definition_version` and the revision log's version numbers (ghost-rep `completionTime` went from 3 to 1).
-- **`0026`** stops if any `modality_context` still holds 0021's legacy copies. It adds `card_id` (indexed) to the recall, ghost, microdrill and ladder question tables and fills it from their answers, stopping if a question was answered from different cards or if any answer's card key would change. Answers that carried `missedLineCount` get a `missedLines` signal row outside their grade holding that count (creating the definition from frozen defaults if needed). It then drops `idx_submission_card_id_created_at` and `submission.modality_context` and `card_id`.
+- **`0028`** adds catalog fields to `recall_question`, removes the old problem foreign keys and playlist ordering rows, and drops `problem` without copying its content. Startup seeds core and static questions directly into `recall_question`; new generated questions are written there directly.
+- **`0029`** clears catalog rows from any database where an earlier `0028` run copied them, then forces a fresh seed from code. Existing answer snapshots remain untouched.
+- **`0030`** keeps only the original 11 `recall_question` columns, moves catalog metadata into `card`, identifies catalog rows with `target_kind = 'catalog'`, and points playlist items at `recall_question.id`.

@@ -65,7 +65,8 @@ describe('CompetencySection', () => {
     mockFetch([
       { match: '/api/history/competency', body: competencyTerrain() },
       { match: '/api/catalog/practice-settings', body: {
-        mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: ['heap'],
+        mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', ghostScriptEnabled: true,
+        disabledModalities: [], disabledAlgorithms: ['heap'],
       } },
     ])
     queryClient.removeQueries({ queryKey: queryKeys.practiceSettings })

@@ -19,7 +19,7 @@ const numberedLines = (text: string): RecallEditorLineMeta[] =>
  * they type into, with the verdict and timing once submitted.
  */
 export default function RecallPanel({
-  hasDeck, loading, error, attempt, target, theme, tuning, ghostReps, ghostStageLines, inlineEnabled, inlineTask,
+  hasDeck, loading, error, attempt, target, theme, tuning, ghostReps, ghostScriptEnabled, ghostStageLines, inlineEnabled, inlineTask,
   inFlow, locked, evaluating, aiCompletion,
 }: {
   hasDeck: boolean
@@ -30,6 +30,7 @@ export default function RecallPanel({
   theme: AppTheme
   tuning: CodeEditorTuning
   ghostReps: boolean
+  ghostScriptEnabled: boolean
   /** In a flow's ghost stage, how many targeted lines to type; null otherwise. */
   ghostStageLines: number | null
   inlineEnabled: boolean
@@ -150,7 +151,7 @@ export default function RecallPanel({
               ghostTarget={typing && ghostReps ? target : undefined}
               inlineTask={inlineTask}
               aiCompletion={aiCompletion}
-              aiCompletionEnabled={tuning.aiCompletion && typing && !ghostReps && !evaluating && !locked}
+              aiCompletionEnabled={tuning.aiCompletion && ghostScriptEnabled && typing && !ghostReps && !evaluating && !locked}
               onAiCompletionShown={markAiCompletionShown}
               onAiCompletionStatus={setAiCompletionStatus}
               lineMeta={lineMeta}

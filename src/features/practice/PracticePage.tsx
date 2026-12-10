@@ -65,7 +65,8 @@ function PracticePage() {
   const [codeEditorTuning, setCodeEditorTuning] = useState(() => loadStoredCodeEditorTuning())
   const syntaxTheme = theme === 'light-high-contrast' ? vs : vscDarkPlus
   // MCQ set size and order, and playlist order, are server settings (/admin).
-  const practiceSettings = usePracticeSettings().data ?? DEFAULT_PRACTICE_SETTINGS
+  const practiceSettingsQuery = usePracticeSettings()
+  const practiceSettings = practiceSettingsQuery.data ?? DEFAULT_PRACTICE_SETTINGS
   const multipleChoiceQuestionCount = practiceSettings.mcqQuestionCount
   // Modalities switched off on /admin are never offered: not as a question type, a Flow stage or the ladder.
   const disabledModalities = practiceSettings.disabledModalities
@@ -520,6 +521,7 @@ function PracticePage() {
           theme={theme}
           tuning={codeEditorTuning}
           ghostReps={isGhostRepsEnabled}
+          ghostScriptEnabled={practiceSettingsQuery.data?.ghostScriptEnabled === true}
           ghostStageLines={practiceFlow?.stage === 'ghost' ? targetedGhostLineCount || practiceFlow.focus.missedLines.length : null}
           inlineEnabled={inlineEnabled}
           inlineTask={currentInlineTask}

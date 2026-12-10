@@ -73,11 +73,11 @@ def test_delete_static_playlist_aliases_only_removes_static_alias_rows(monkeypat
     assert args == (["google-skeletons"],)
 
 
-def test_upsert_generated_problem_writes_problem_only(monkeypatch):
+def test_upsert_generated_recall_question_writes_catalog_row(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(repository, "acquire_connection", lambda: FakeConnectionContext(connection))
 
-    asyncio.run(repository.upsert_generated_problem(
+    asyncio.run(repository.upsert_generated_recall_question(
         card_id="generated-1",
         question_type="skill-map",
         title="Generated",
@@ -92,9 +92,9 @@ def test_upsert_generated_problem_writes_problem_only(monkeypatch):
 
     assert len(connection.execute_calls) == 1
     query, args = connection.execute_calls[0]
-    assert "INSERT INTO problem" in query
+    assert "INSERT INTO recall_question" in query
     assert "generated_skill_map_cards" not in query
-    assert "prompt" not in query and "llm_used" not in query
+    assert "prompt" in query and "target" in query
     assert args[0] == "generated-1"
 
 
@@ -146,9 +146,9 @@ def test_seed_static_playlist_batches_problems_and_orderings(monkeypatch):
 
     assert len(connection.execute_calls) == 2  # playlist upsert + clear its order rows
     (problem_sql, problem_rows), (order_sql, order_rows) = connection.executemany_calls
-    assert "INSERT INTO problem" in problem_sql
+    assert "INSERT INTO recall_question" in problem_sql
     assert [row[0] for row in problem_rows] == ["a", "b"]
-    assert json.loads(problem_rows[0][11])["templatePrompts"] == {}
+    assert json.loads(problem_rows[0][5])["generationContext"]["templatePrompts"] == {}
     assert "INSERT INTO playlist_problem_order" in order_sql
     assert [(row[1], row[2], row[3]) for row in order_rows] == [
         ("curated", "a", 0), ("curated", "b", 1), ("reverse", "b", 0), ("reverse", "a", 1),

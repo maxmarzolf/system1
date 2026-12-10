@@ -43,7 +43,7 @@ async def disconnect() -> None:
 
 
 async def _seed_catalog(db_pool: asyncpg.Pool) -> None:
-    """Write the code catalogs (taxonomy, core problems, static playlists) when they changed.
+    """Write the code catalogs (taxonomy, core questions, static playlists) when they changed.
 
     The hash covers the catalog data and the seeding code itself, so an
     unchanged boot reads one row and writes nothing. Delete the ``seed_state``
@@ -91,7 +91,7 @@ def _json_default(value: Any) -> Any:
 
 
 def _taxonomy_rows() -> dict[str, list[tuple[Any, ...]]]:
-    """Rows for algorithm families and core practice problems."""
+    """Rows for algorithm families and core recall questions."""
     problem_rows: list[tuple[Any, ...]] = []
 
     catalog_sources = (
@@ -123,7 +123,7 @@ def _taxonomy_rows() -> dict[str, list[tuple[Any, ...]]]:
             (slug, name, order)
             for order, (slug, name) in enumerate(ALGORITHMS.items(), start=1)
         ],
-        "problem": problem_rows,
+        "recall_question": problem_rows,
     }
 
 
@@ -146,54 +146,59 @@ async def _write_taxonomy(conn: asyncpg.Connection, rows: dict[str, list[tuple[A
         """,
         rows["algorithm"],
     )
+    catalog_rows = []
+    for slug, algorithm, title, difficulty, prompt, target, tags, examples, order, source_type in rows["recall_question"]:
+        card = {
+            "difficulty": difficulty,
+            "sourceType": source_type,
+            "questionType": "skill-map",
+            "missing": "# core meta complete" if source_type == "core-meta" else "# core algorithm complete",
+            "hint": prompt or "Recall the reusable algorithm shape.",
+            "tags": tags,
+            "leetcodeExamples": json.loads(examples),
+            "generationContext": {},
+            "displayOrder": order,
+        }
+        catalog_rows.append((slug, algorithm, title, prompt, target, json.dumps(card)))
     await conn.executemany(
         """
-        INSERT INTO problem
-            (slug, algorithm_slug, title, difficulty, description, code,
-             tags, leetcode_examples, source_type, question_type,
-             missing, hint, display_order, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb,
-                $10, 'skill-map',
-                CASE WHEN $10::varchar = 'core-meta' THEN '# core meta complete' ELSE '# core algorithm complete' END,
-                COALESCE(NULLIF($5, ''), 'Recall the reusable algorithm shape.'), $9, NOW())
-        ON CONFLICT (slug) DO UPDATE SET
+        INSERT INTO recall_question
+            (problem_slug, algorithm_slug, title, prompt, target,
+             target_kind, card, content_hash)
+            VALUES ($1, $2, $3, $4, $5, 'catalog', $6::jsonb,
+                md5('catalog:' || $1::varchar) || md5('catalog-v2:' || $1::varchar))
+        ON CONFLICT (content_hash) DO UPDATE SET
+            problem_slug = EXCLUDED.problem_slug,
             algorithm_slug = EXCLUDED.algorithm_slug,
             title = EXCLUDED.title,
-            difficulty = EXCLUDED.difficulty,
-            description = EXCLUDED.description,
-            code = EXCLUDED.code,
-            tags = EXCLUDED.tags,
-            leetcode_examples = EXCLUDED.leetcode_examples,
-            source_type = EXCLUDED.source_type,
-            question_type = EXCLUDED.question_type,
-            missing = EXCLUDED.missing,
-            hint = EXCLUDED.hint,
-            display_order = EXCLUDED.display_order,
-            updated_at = NOW()
+            prompt = EXCLUDED.prompt,
+            target = EXCLUDED.target,
+            target_kind = EXCLUDED.target_kind,
+            card = EXCLUDED.card
         """,
-        rows["problem"],
+        catalog_rows,
     )
 
-    # Core problems dropped from the code catalog. A problem some recall or ghost question was
-    # built from is kept (those FKs are ON DELETE RESTRICT) rather than aborting boot.
-    current_slugs = [row[0] for row in rows["problem"]]
+    # Keep retired catalog questions if an answer snapshot still names them.
+    current_slugs = [row[0] for row in rows["recall_question"]]
     await conn.execute(
         """
-        DELETE FROM problem p
-        WHERE p.source_type IN ('core-catalog', 'core-meta')
-          AND p.slug <> ALL($1::text[])
-          AND NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.slug)
-          AND NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.slug)
+        DELETE FROM recall_question p
+        WHERE p.target_kind = 'catalog'
+          AND p.card->>'sourceType' IN ('core-catalog', 'core-meta')
+          AND p.problem_slug <> ALL($1::text[])
+          AND NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.problem_slug AND q.target_kind IS DISTINCT FROM 'catalog')
+          AND NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.problem_slug)
         """,
         current_slugs,
     )
     kept = await conn.fetch(
-        "SELECT slug FROM problem WHERE source_type IN ('core-catalog', 'core-meta') AND slug <> ALL($1::text[])",
+        "SELECT problem_slug AS slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' IN ('core-catalog', 'core-meta') AND problem_slug <> ALL($1::text[])",
         current_slugs,
     )
     if kept:
         logger.warning(
-            "Kept %d retired core problem(s) that still have submissions: %s",
+            "Kept %d retired core question(s) that still have submissions: %s",
             len(kept),
             ", ".join(row["slug"] for row in kept),
         )

@@ -91,9 +91,15 @@ export function SettingsView() {
       </SectionForm>
 
       <SectionForm section="practice" settings={settings} onSaved={load} eyebrow="Practice" title="What practice asks for"
-        copy="Read by the practice screen when it requests questions.">
+        copy="Read by the practice screen for questions and Total Recall assistance.">
         {(value, set) => (
           <>
+            <fieldset className="tune-control admin-fieldset">
+              <legend className="tune-control-label">Total Recall assistance</legend>
+              <ToggleControl label="Ghost script" checked={value.ghostScriptEnabled}
+                onChange={(ghostScriptEnabled) => set({ ...value, ghostScriptEnabled })} />
+              <span className="tune-control-description">Show faint inline code suggestions when the live coach is on. Turn this off to keep coaching without code suggestions.</span>
+            </fieldset>
             <fieldset className="tune-control admin-fieldset">
               <legend className="tune-control-label">Modalities on</legend>
               {MODALITIES.map((modality) => (

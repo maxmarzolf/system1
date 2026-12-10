@@ -86,7 +86,7 @@ sequenceDiagram
 | Modality | Graded against | Correctness decided by | Jev calls |
 |---|---|---|---|
 | `mcq` | stored `mcq_question` | Jev (answer key flags disagreement; fallback) | 1–2 |
-| `total-recall` | stored `problem` reference | Jev, after code-check overrides | 1–2 |
+| `total-recall` | catalog `recall_question` prompt and target | Jev, after code-check overrides | 1–2 |
 | `ghost-rep` | the target typed over | exact typed match (deterministic directive) | 0 |
 | `microdrill` | stored `microdrill_question` | Jev, after code-check overrides | 1–2 |
 | `ladder` | stored `ladder_question` | Jev, after code-check overrides | 1–2 |

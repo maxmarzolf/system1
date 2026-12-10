@@ -8,10 +8,11 @@
   the answer, the question or ``live_coach_used``, except ``missedLineCount``, which the adaptive
   flow reads; it is now the code-computed ``missedLines`` signal. Answers graded before that
   signal get a ``missedLines`` row outside their grade holding the client's count, so stored
-  evaluations read back unchanged.
+  evaluations read back unchanged. The legacy question copies saved by 0021 can differ between
+  answers to the same question, so their original context is archived per submission.
 
-The upgrade stops if an answer still holds 0021's legacy copies (``legacyCard``…), if a question's
-answers name different cards, or if any answer's ``card_key`` would change.
+The upgrade stops if a question's answers name different cards or if any answer's ``card_key``
+would change.
 
 Revision ID: 0026
 Revises: 0025
@@ -69,16 +70,30 @@ async def _has_column(connection, table: str, column: str) -> bool:
     ))
 
 
-async def _check_legacy_copies(connection) -> None:
-    legacy = await connection.fetch(
-        "SELECT id FROM submission WHERE modality_context ?| $1::text[] ORDER BY id", list(LEGACY_KEYS)
-    )
-    if legacy:
-        listed = ", ".join(str(row["id"]) for row in legacy[:10])
-        raise RuntimeError(
-            f"{len(legacy)} submissions still hold 0021's legacy question copies in modality_context ({listed}); "
-            "move them to their question rows before dropping the column."
+async def _archive_legacy_copies(connection) -> None:
+    # These are per-answer snapshots. A shared MCQ row cannot hold all of them.
+    await connection.execute("""
+        CREATE TABLE IF NOT EXISTS submission_legacy_question_context (
+            submission_id BIGINT PRIMARY KEY REFERENCES submission(id) ON DELETE CASCADE,
+            context JSONB NOT NULL CHECK (jsonb_typeof(context) = 'object')
         )
+    """)
+    await connection.execute("""
+        INSERT INTO submission_legacy_question_context (submission_id, context)
+        SELECT id, modality_context FROM submission
+        WHERE modality_context ?| $1::text[]
+        ON CONFLICT (submission_id) DO NOTHING
+    """, list(LEGACY_KEYS))
+    lost = await connection.fetch("""
+        SELECT s.id FROM submission s
+        LEFT JOIN submission_legacy_question_context saved ON saved.submission_id = s.id
+        WHERE s.modality_context ?| $1::text[]
+          AND saved.context IS DISTINCT FROM s.modality_context
+        ORDER BY s.id
+    """, list(LEGACY_KEYS))
+    if lost:
+        listed = ", ".join(str(row["id"]) for row in lost[:10])
+        raise RuntimeError(f"{len(lost)} submissions would lose legacy question context: {listed}.")
 
 
 async def _move_cards(connection) -> None:
@@ -181,7 +196,7 @@ async def _backfill_missed_lines(connection) -> None:
 
 async def _migrate(connection) -> None:
     if await _has_column(connection, "submission", "modality_context"):
-        await _check_legacy_copies(connection)
+        await _archive_legacy_copies(connection)
     if await _has_column(connection, "submission", "card_id"):
         await _move_cards(connection)
     if await _has_column(connection, "submission", "modality_context"):

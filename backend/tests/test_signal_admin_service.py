@@ -193,7 +193,7 @@ async def test_samples_come_from_each_modalitys_stored_items(repo, monkeypatch) 
         return [{"id": f"{modality}-1", "prompt": "Fill it.", "reference": "x = 1"}]
 
     async def recall():
-        return [{"slug": "two_sum", "title": "Two Sum", "description": "Find it.", "code": "a\n{{missing}}", "missing": "b"}]
+        return [{"slug": "two_sum", "title": "Two Sum", "prompt": "Find it.", "target": "a\nb"}]
 
     monkeypatch.setattr(service.multiple_choice_repository, "fetch_recent_multiple_choice_problems", mcqs)
     monkeypatch.setattr(service.exercise_repository, "fetch_recent_exercises", exercises)

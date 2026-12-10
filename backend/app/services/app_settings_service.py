@@ -7,8 +7,9 @@ Three sections, each one versioned JSON document (``app_setting``):
   Journey competency decays on days without practice (and after how many days it is flagged).
 - ``generation``: the specimen style generated recall cards are written in, and the model each
   provider uses for MCQ generation.
-- ``practice``: what the practice screen asks for: MCQ set size and order, playlist order, and
-  which modalities and algorithms are switched off (``practice_availability`` enforces them).
+- ``practice``: what the practice screen asks for: MCQ set size and order, playlist order,
+  Total Recall ghost script, and which modalities and algorithms are switched off
+  (``practice_availability`` enforces them).
 
 A section that was never saved uses its defaults; a saved section is merged over them, so a
 setting added later gets its default until it is edited.
@@ -67,6 +68,7 @@ class PracticeSettingsModel(BaseModel):
     mcqQuestionCount: int = Field(default=5, ge=1, le=30)
     mcqFlowMode: Literal["random", "progressive"] = "random"
     playlistOrder: Literal["curated", "google-15", "solution-length", "family", "difficulty", "mastery"] = "mastery"
+    ghostScriptEnabled: bool = True
     # Switched off: never offered, generated or graded until switched back on.
     disabledModalities: list[str] = Field(default_factory=list)
     disabledAlgorithms: list[str] = Field(default_factory=list)

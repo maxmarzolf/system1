@@ -22,6 +22,8 @@ class SkillMapDrillPayload(TypedDict, total=False):
 	hint: str
 	tags: list[str]
 	explanation: str
+	templatePrompts: dict[str, str]
+	templateTargets: dict[str, str]
 
 
 class SkillMapCardGenerationContext(TypedDict):
@@ -29,6 +31,8 @@ class SkillMapCardGenerationContext(TypedDict):
 	historySummary: dict[str, Any]
 	patternProgress: PatternProgressSummary
 	explanation: str
+	templatePrompts: dict[str, str]
+	templateTargets: dict[str, str]
 
 
 class MultipleChoiceChoicePayload(TypedDict):

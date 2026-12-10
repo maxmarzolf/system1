@@ -272,7 +272,7 @@ async def _core_problem_and_submission(attempt_id: int | None, problem_slug: str
     try:
         if attempt_id is None:
             return await conn.fetchrow(
-                "SELECT slug, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+                "SELECT problem_slug AS slug, target AS code, algorithm_slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'core-catalog' ORDER BY (card->>'displayOrder')::integer LIMIT 1"
             )
         linked = await conn.fetchrow(
             """

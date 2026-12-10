@@ -14,6 +14,7 @@ import {
   type SignalAdminCatalog,
 } from './api'
 import { ThemeProvider } from '@/app/theme'
+import { usePracticeSettings } from '@/api/queries'
 import { mockFetch } from '@/test/fetch'
 
 const signal = (overrides: Partial<AdminSignal> = {}): AdminSignal => ({
@@ -80,7 +81,12 @@ const SETTINGS = {
     value: { specimen: { typeHints: 'omit', comments: 'omit', variableNames: 'readable' }, mcqModels: { claude: 'claude-haiku-4-5', openai: '', gemma: '' } },
     version: 2,
   },
-  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
+  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', ghostScriptEnabled: true, disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
+}
+
+const PracticeSettingsReader = () => {
+  const { data } = usePracticeSettings()
+  return <output data-testid="ghost-script-setting">{data?.ghostScriptEnabled ? 'on' : 'off'}</output>
 }
 
 function routes(overrides: { catalogStatus?: number; write?: { status: number; body: unknown } } = {}) {
@@ -115,6 +121,7 @@ function routes(overrides: { catalogStatus?: number; write?: { status: number; b
       result: { status: 'scored', raw: 0.7, score: 70, confidence: 0.9, note: '' }, model: 'jev-test',
     }) },
     { match: '/api/admin/settings', method: 'GET', body: SETTINGS },
+    { match: '/api/catalog/practice-settings', body: SETTINGS.practice.value },
     { method: 'PUT', match: '/api/admin/settings/', status, respond: (url, init) => {
       record(url, init)
       return overrides.write?.body ?? { value: JSON.parse(String(init?.body)).value, version: 1 }
@@ -521,6 +528,8 @@ describe('AdminPage: code modalities and settings', () => {
 
   it('edits server settings section by section', async () => {
     const { sent } = routes()
+    render(<PracticeSettingsReader />)
+    await waitFor(() => expect(screen.getByTestId('ghost-script-setting')).toHaveTextContent('on'))
     renderAdmin('/admin?view=settings')
     const grading = (await screen.findByText('How answers are graded')).closest('section') as HTMLElement
     expect(within(grading).getByText('Defaults (never saved)')).toBeInTheDocument()
@@ -546,6 +555,8 @@ describe('AdminPage: code modalities and settings', () => {
 
     const practice = screen.getByText('What practice asks for').closest('section') as HTMLElement
     await userEvent.selectOptions(within(practice).getByLabelText('MCQ order'), 'progressive')
+    expect(within(practice).getByRole('checkbox', { name: 'Ghost script' })).toBeChecked()
+    await userEvent.click(within(practice).getByRole('checkbox', { name: 'Ghost script' }))
     // Switches: every modality and algorithm starts on; unticking one switches it off.
     expect(within(practice).getByRole('checkbox', { name: 'Ghost' })).toBeChecked()
     await userEvent.click(within(practice).getByRole('checkbox', { name: 'Ghost' }))
@@ -553,8 +564,9 @@ describe('AdminPage: code modalities and settings', () => {
     await userEvent.click(within(practice).getByRole('button', { name: 'Save practice' }))
     await within(practice).findByText('Saved. Applies from the next request.')
     expect(sent.at(-1)?.body).toMatchObject({
-      value: { mcqFlowMode: 'progressive', disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
+      value: { mcqFlowMode: 'progressive', ghostScriptEnabled: false, disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
     })
+    expect(screen.getByTestId('ghost-script-setting')).toHaveTextContent('off')
   })
 
   it('reports settings conflicts and load failures', async () => {

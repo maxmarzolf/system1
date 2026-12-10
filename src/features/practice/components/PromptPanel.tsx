@@ -6,7 +6,7 @@ import Skeleton from '@/shared/components/Skeleton'
 
 const PROMPT_LINES = ['w95 tall', 'w80', 'w60']
 
-/** The left panel: the MCQ question, or the recall prompt (an explanation for skeleton cards). */
+/** The left panel: the MCQ question or the stored recall prompt. */
 /** The card's title under the section label, in small type. */
 const Topic = ({ topic }: { topic: string }) => <p className="prompt-topic">TOPIC: {topic}</p>
 
@@ -78,9 +78,10 @@ export default function PromptPanel({ mode, hasDeck, loading, error, onRetry, mc
         <div className="drill-fade-in">
           <div className="prompt-surface-section">
             <div className="prompt-section-content">
-              <span className="prompt-section-label">{explanation !== null ? 'Explanation' : 'Prompt'}</span>
+              <span className="prompt-section-label">Prompt</span>
               <Topic topic={topic} />
-              <p className="prompt prompt-surface-body">{explanation ?? prompt}</p>
+              <p className="prompt prompt-surface-body">{prompt}</p>
+              {explanation !== null && <p className="hint">{explanation}</p>}
             </div>
           </div>
         </div>

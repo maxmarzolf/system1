@@ -11,11 +11,14 @@ async def fetch_static_playlist_drills(playlist_slug: str, order_slug: str) -> l
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT p.slug AS id, p.question_type, p.title, p.difficulty,
-                   p.description AS prompt, p.code AS solution, p.missing, p.hint, p.tags,
-                   p.generation_context AS metadata, ppo.metadata AS playlist_metadata
+            SELECT p.problem_slug AS id, p.card->>'questionType' AS question_type,
+                   p.title, p.card->>'difficulty' AS difficulty,
+                   p.prompt, p.target AS solution, p.card->>'missing' AS missing,
+                   p.card->>'hint' AS hint,
+                   ARRAY(SELECT jsonb_array_elements_text(COALESCE(p.card->'tags', '[]'::jsonb))) AS tags,
+                   p.card->'generationContext' AS metadata, ppo.metadata AS playlist_metadata
             FROM playlist_problem_order ppo
-            JOIN problem p ON p.slug = ppo.problem_slug
+            JOIN recall_question p ON p.id = ppo.recall_question_id
             WHERE ppo.playlist_slug = $1 AND ppo.order_slug = $2
             ORDER BY ppo.position ASC
             """,
@@ -30,12 +33,12 @@ async def fetch_playlist_catalog_rows() -> list[dict[str, Any]]:
         rows = await conn.fetch(
             """
             SELECT pl.slug, pl.title, pl.description, pl.show_on_skill_map,
-                   pl.static_deck, p.slug AS id, p.title AS item_title,
-                   p.generation_context AS item_metadata
+                   pl.static_deck, p.problem_slug AS id, p.title AS item_title,
+                   p.card->'generationContext' AS item_metadata
             FROM playlist pl
             JOIN playlist_problem_order ppo
               ON ppo.playlist_slug = pl.slug AND ppo.order_slug = 'curated'
-            JOIN problem p ON p.slug = ppo.problem_slug
+            JOIN recall_question p ON p.id = ppo.recall_question_id
             ORDER BY pl.slug ASC, ppo.position ASC
             """
         )
@@ -57,36 +60,41 @@ async def delete_static_playlist_aliases(slugs: list[str]) -> None:
         )
 
 
-async def upsert_generated_problem(
+async def upsert_generated_recall_question(
     *, card_id: str, question_type: str, title: str, difficulty: str,
     prompt: str, solution: str, missing: str, hint: str, tags: list[str],
     generation_context_json: str,
 ) -> None:
+    card = {
+        "difficulty": difficulty,
+        "sourceType": "generated-llm",
+        "questionType": question_type,
+        "missing": missing,
+        "hint": hint,
+        "tags": tags,
+        "leetcodeExamples": [],
+        "generationContext": json.loads(generation_context_json),
+    }
     async with acquire_connection() as conn:
         await conn.execute(
             """
-            INSERT INTO problem (
-                slug, algorithm_slug, title, difficulty, description, code, tags,
-                leetcode_examples, source_type, question_type, missing,
-                hint, generation_context, updated_at
+            INSERT INTO recall_question (
+                problem_slug, algorithm_slug, title, prompt, target,
+                target_kind, card, content_hash
             )
             VALUES (
                 $1,
-                COALESCE((SELECT slug FROM algorithm WHERE slug = ANY($9::text[]) LIMIT 1), 'meta'),
-                $3, $4, $5, $6, $9, '[]'::jsonb, 'generated-llm', $2,
-                $7, $8, $10::jsonb, NOW()
+                COALESCE((SELECT slug FROM algorithm WHERE slug = ANY($5::text[]) LIMIT 1), 'meta'),
+                $2, $3, $4, 'catalog', $6::jsonb,
+                md5('catalog:' || $1::varchar) || md5('catalog-v2:' || $1::varchar)
             )
-            ON CONFLICT (slug) DO UPDATE SET
+            ON CONFLICT (content_hash) DO UPDATE SET
+                problem_slug = EXCLUDED.problem_slug,
                 algorithm_slug = EXCLUDED.algorithm_slug, title = EXCLUDED.title,
-                difficulty = EXCLUDED.difficulty, description = EXCLUDED.description,
-                code = EXCLUDED.code, tags = EXCLUDED.tags,
-                source_type = EXCLUDED.source_type, question_type = EXCLUDED.question_type,
-                missing = EXCLUDED.missing, hint = EXCLUDED.hint,
-                generation_context = EXCLUDED.generation_context,
-                updated_at = NOW()
+                prompt = EXCLUDED.prompt, target = EXCLUDED.target,
+                target_kind = EXCLUDED.target_kind, card = EXCLUDED.card
             """,
-            card_id, question_type, title, difficulty, prompt, solution,
-            missing, hint, tags, generation_context_json,
+            card_id, title, prompt, solution, tags, json.dumps(card),
         )
 
 
@@ -104,11 +112,22 @@ async def seed_static_playlist(
             "skeletonApplicability": item.get("skeletonApplicability"),
         })
         examples = metadata.get("plainEnglishPromptDetail", {}).get("leetcodeExamples", [])
+        prompt = str((metadata.get("templatePrompts") or {}).get("algorithm") or item["prompt"])
+        target = str((metadata.get("templateTargets") or {}).get("algorithm") or item["solution"])
+        target = target.replace("{{missing}}", str(item["missing"]))
+        card = {
+            "difficulty": item["difficulty"],
+            "sourceType": "static-playlist",
+            "questionType": item.get("questionType", "playlist:static"),
+            "missing": item["missing"],
+            "hint": item["hint"],
+            "tags": item["tags"],
+            "leetcodeExamples": examples,
+            "generationContext": metadata,
+        }
         problem_rows.append((
             item["id"], item.get("family") or "meta", item["title"],
-            item["difficulty"], item["prompt"], item["solution"], item["tags"],
-            json.dumps(examples), item.get("questionType", "playlist:static"),
-            item["missing"], item["hint"], json.dumps(metadata),
+            prompt, target, json.dumps(card),
         ))
 
     items_by_id = {str(item["id"]): item for item in items}
@@ -135,22 +154,18 @@ async def seed_static_playlist(
             )
             await conn.executemany(
                 """
-                INSERT INTO problem (
-                    slug, algorithm_slug, title, difficulty, description, code, tags,
-                    leetcode_examples, source_type, question_type, missing,
-                    hint, generation_context, updated_at
+                INSERT INTO recall_question (
+                    problem_slug, algorithm_slug, title, prompt, target,
+                    target_kind, card, content_hash
                 )
                 VALUES ($1, COALESCE((SELECT slug FROM algorithm WHERE slug = $2), 'meta'),
-                        $3, $4, $5, $6, $7, $8::jsonb, 'static-playlist', $9,
-                        $10, $11, $12::jsonb, NOW())
-                ON CONFLICT (slug) DO UPDATE SET
+                        $3, $4, $5, 'catalog', $6::jsonb,
+                        md5('catalog:' || $1::varchar) || md5('catalog-v2:' || $1::varchar))
+                ON CONFLICT (content_hash) DO UPDATE SET
+                    problem_slug = EXCLUDED.problem_slug,
                     algorithm_slug = EXCLUDED.algorithm_slug, title = EXCLUDED.title,
-                    difficulty = EXCLUDED.difficulty, description = EXCLUDED.description,
-                    code = EXCLUDED.code, tags = EXCLUDED.tags,
-                    leetcode_examples = EXCLUDED.leetcode_examples,
-                    source_type = EXCLUDED.source_type, question_type = EXCLUDED.question_type,
-                    missing = EXCLUDED.missing, hint = EXCLUDED.hint,
-                    generation_context = EXCLUDED.generation_context, updated_at = NOW()
+                    prompt = EXCLUDED.prompt, target = EXCLUDED.target,
+                    target_kind = EXCLUDED.target_kind, card = EXCLUDED.card
                 """,
                 problem_rows,
             )
@@ -158,25 +173,28 @@ async def seed_static_playlist(
             await conn.executemany(
                 """
                 INSERT INTO playlist_problem_order (
-                    playlist_slug, order_slug, problem_slug, position, metadata
-                ) VALUES ($1, $2, $3, $4, $5::jsonb)
+                    playlist_slug, order_slug, recall_question_id, position, metadata
+                ) VALUES ($1, $2,
+                    (SELECT id FROM recall_question WHERE problem_slug = $3 AND target_kind = 'catalog'),
+                    $4, $5::jsonb)
                 """,
                 order_rows,
             )
 
 
-async def fetch_problem_for_cards(card_ids: list[str | None]) -> dict[str, Any] | None:
-    """The stored problem a recall card was served from: the first card id that names one."""
+async def fetch_recall_question_for_cards(card_ids: list[str | None]) -> dict[str, Any] | None:
+    """The stored recall question a card was served from."""
     candidates = problem_slug_candidates(card_ids)
     if not candidates:
         return None
     async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
-            SELECT slug, algorithm_slug, title, description, code, missing, generation_context
-            FROM problem
-            WHERE slug = ANY($1::text[])
-            ORDER BY array_position($1::text[], slug::text)
+            SELECT problem_slug AS slug, algorithm_slug, title, prompt, target,
+                   card->>'missing' AS missing, card->'generationContext' AS generation_context
+            FROM recall_question
+            WHERE target_kind = 'catalog' AND problem_slug = ANY($1::text[])
+            ORDER BY array_position($1::text[], problem_slug::text)
             LIMIT 1
             """,
             candidates,
@@ -190,14 +208,15 @@ async def fetch_problem_for_cards(card_ids: list[str | None]) -> dict[str, Any] 
 
 
 async def fetch_recall_samples(limit: int = 60) -> list[dict[str, Any]]:
-    """Core catalog problems, for trying a recall signal draft on /admin."""
+    """Core catalog questions, for trying a recall signal draft on /admin."""
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT slug, title, description, code, missing, generation_context
-            FROM problem
-            WHERE source_type IN ('core-catalog', 'core-meta')
-            ORDER BY algorithm_slug, display_order NULLS LAST, slug
+            SELECT problem_slug AS slug, title, prompt, target,
+                   card->>'missing' AS missing, card->'generationContext' AS generation_context
+            FROM recall_question
+            WHERE target_kind = 'catalog' AND card->>'sourceType' IN ('core-catalog', 'core-meta')
+            ORDER BY algorithm_slug, (card->>'displayOrder')::integer NULLS LAST, problem_slug
             LIMIT $1
             """,
             limit,

@@ -114,7 +114,7 @@ async def code_question_id(conn: Any, modality: str, question: CodeQuestion) -> 
     return int(await conn.fetchval(
         f"""
         INSERT INTO {table} ({', '.join(_CODE_COLUMNS)})
-        VALUES ((SELECT slug FROM problem WHERE slug = $1), $2, $3, $4, $5, $6, $7::text::jsonb, $8)
+        VALUES ((SELECT problem_slug FROM recall_question WHERE problem_slug = $1 AND target_kind = 'catalog'), $2, $3, $4, $5, $6, $7::text::jsonb, $8)
         ON CONFLICT (content_hash) DO UPDATE SET content_hash = EXCLUDED.content_hash
         RETURNING id
         """,

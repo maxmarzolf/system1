@@ -1,6 +1,6 @@
-import { api, ApiError, unwrap } from '@/api/client'
+import { api, ApiError, queryClient, unwrap } from '@/api/client'
 import type { Modality } from '@/shared/modality'
-import type { PracticeSettings } from '@/api/queries'
+import { queryKeys, type PracticeSettings } from '@/api/queries'
 
 export type SignalPrimitive = 'choice' | 'score' | 'noul'
 export type SignalRole = 'dimension' | 'modifier' | 'diagnostic'
@@ -237,8 +237,11 @@ export type SettingsKey = keyof AdminSettings
 
 export const fetchAdminSettings = async () => unwrap(await api.GET('/api/admin/settings')) as unknown as AdminSettings
 
-export const saveSettingsSection = async <K extends SettingsKey>(section: K, value: AdminSettings[K]['value'], version: number) =>
-  unwrap(
+export const saveSettingsSection = async <K extends SettingsKey>(section: K, value: AdminSettings[K]['value'], version: number) => {
+  const saved = unwrap(
     await api.PUT('/api/admin/settings/{section}', { params: { path: { section } }, body: { value, version } }),
   ) as unknown as AdminSettings[K]
+  if (section === 'practice') queryClient.setQueryData(queryKeys.practiceSettings, saved.value)
+  return saved
+}
 

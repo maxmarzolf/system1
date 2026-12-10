@@ -2398,6 +2398,10 @@
             "title": "Disabledmodalities",
             "type": "array"
           },
+          "ghostScriptEnabled": {
+            "title": "Ghostscriptenabled",
+            "type": "boolean"
+          },
           "mcqFlowMode": {
             "title": "Mcqflowmode",
             "type": "string"
@@ -2414,7 +2418,8 @@
         "required": [
           "mcqQuestionCount",
           "mcqFlowMode",
-          "playlistOrder"
+          "playlistOrder",
+          "ghostScriptEnabled"
         ],
         "title": "PracticeSettings",
         "type": "object"
@@ -4812,7 +4817,7 @@
     },
     "/api/catalog/practice-settings": {
       "get": {
-        "description": "What the practice screen asks for (MCQ set size and order, playlist order), set on /admin.",
+        "description": "What the practice screen asks for, set on /admin.",
         "operationId": "get_practice_settings_api_catalog_practice_settings_get",
         "responses": {
           "200": {

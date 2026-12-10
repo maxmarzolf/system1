@@ -43,7 +43,7 @@ async def _core_problem() -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         return dict(await conn.fetchrow(
-            "SELECT slug, title, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+            "SELECT problem_slug AS slug, title, prompt, target AS code, algorithm_slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'core-catalog' ORDER BY (card->>'displayOrder')::integer LIMIT 1"
         ))
     finally:
         await conn.close()
@@ -135,7 +135,8 @@ def test_the_same_recall_question_is_stored_once_and_a_new_variant_again() -> No
 
     first, second, variant = result["rows"]
     assert first["recall_question_id"] == second["recall_question_id"] != variant["recall_question_id"]
-    assert (first["problem_slug"], first["recall_prompt"], first["target_kind"]) == (problem["slug"], "Recall it.", "full")
+    assert (first["problem_slug"], first["recall_prompt"], first["target_kind"]) == (problem["slug"], problem["prompt"], "full")
+    assert variant["recall_prompt"] == problem["prompt"]  # client copy cannot change Jev's prompt
     assert first["recall_target"] and first["card_id"] == card_id
     # The question practises its source problem's algorithm; tags are not stored.
     assert first["recall_algorithm"] == problem["algorithm_slug"]

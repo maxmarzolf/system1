@@ -287,7 +287,7 @@ async def samples(modality: str) -> list[dict[str, Any]]:
             for item in await exercise_repository.fetch_recent_exercises(modality)
         ]
     return [
-        {"id": problem["slug"], "title": problem["title"], "prompt": problem["description"], "reference": recall_reference(problem)}
+        {"id": problem["slug"], "title": problem["title"], "prompt": problem["prompt"], "reference": recall_reference(problem)}
         for problem in await unified_catalog_repository.fetch_recall_samples()
     ]
 

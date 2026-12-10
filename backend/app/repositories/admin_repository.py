@@ -20,9 +20,9 @@ async def count_practice_history_rows() -> dict[str, int]:
                 (SELECT COUNT(*)::int FROM submission) AS submission,
                 (SELECT COUNT(*)::int FROM submission_evaluation) AS submission_evaluation,
                 (SELECT COUNT(*)::int FROM submission_signal) AS submission_signal,
-                (SELECT COUNT(*)::int FROM recall_question) AS recall_question,
+                (SELECT COUNT(*)::int FROM recall_question WHERE target_kind IS DISTINCT FROM 'catalog') AS recall_question,
                 (SELECT COUNT(*)::int FROM ghost_question) AS ghost_question,
-                (SELECT COUNT(*)::int FROM problem WHERE source_type = 'generated-llm') AS generated_problems
+                (SELECT COUNT(*)::int FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'generated-llm') AS generated_problems
             """
         )
 
@@ -42,10 +42,9 @@ async def count_practice_history_rows() -> dict[str, int]:
 async def truncate_practice_history_tables() -> None:
     async with acquire_connection() as conn:
         async with conn.transaction():
-            # The evaluation and signal rows belong to submissions, and recall and ghost questions
-            # exist only because they were answered; clear them together. (MCQs and exercises are
-            # generated content and stay.)
+            # Keep catalog questions, including core and playlist rows.
             await conn.execute(
-                "TRUNCATE TABLE submission_signal, submission_evaluation, submission, recall_question, ghost_question RESTART IDENTITY"
+                "TRUNCATE TABLE submission_legacy_question_context, submission_signal, submission_evaluation, submission, ghost_question RESTART IDENTITY"
             )
-            await conn.execute("DELETE FROM problem WHERE source_type = 'generated-llm'")
+            await conn.execute("DELETE FROM recall_question WHERE target_kind IS DISTINCT FROM 'catalog'")
+            await conn.execute("DELETE FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'generated-llm'")

@@ -14,7 +14,7 @@ from app.models import (
     SkillMapNode,
 )
 from app.repositories.coach_repository import insert_generated_multiple_choice_question_rows
-from app.repositories.unified_catalog_repository import upsert_generated_problem
+from app.repositories.unified_catalog_repository import upsert_generated_recall_question
 from app.services import history_service
 from app.services import drill_generation_service
 from app.services import practice_availability, session_service
@@ -46,14 +46,19 @@ async def _persist_skill_map_drills(
             "historySummary": progress_summary.get("overall", {}),
             "patternProgress": progress_summary.get("patterns", {}).get(pattern_slug, {}),
             "explanation": str(drill.get("explanation", "") or ""),
+            "templatePrompts": drill.get("templatePrompts", {}),
+            "templateTargets": drill.get("templateTargets", {}),
         }
-        await upsert_generated_problem(
+        prompt = str((drill.get("templatePrompts") or {}).get("algorithm") or drill["prompt"])
+        target = str((drill.get("templateTargets") or {}).get("algorithm") or drill["solution"])
+        target = target.replace("{{missing}}", str(drill["missing"]))
+        await upsert_generated_recall_question(
             card_id=drill["id"],
             question_type=str(drill.get("questionType") or "skill-map"),
             title=drill["title"],
             difficulty=drill["difficulty"],
-            prompt=drill["prompt"],
-            solution=drill["solution"],
+            prompt=prompt,
+            solution=target,
             missing=drill["missing"],
             hint=drill["hint"],
             tags=drill["tags"],
