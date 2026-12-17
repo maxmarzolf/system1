@@ -1,6 +1,6 @@
 import { useCallback, useReducer, useRef } from 'react'
 import { api, unwrap } from '@/api/client'
-import { saveFlowConfig, type FlowConfig, type FlowGenerationContext, type FlowRecommendation, type FlowStage } from './practiceFlow'
+import { type FlowGenerationContext, type FlowRecommendation, type FlowStage } from './practiceFlow'
 import {
   createRunId,
   flowReducer,
@@ -72,7 +72,6 @@ export type FlowChange = 'start' | 'move' | 'stop'
 export function usePracticeFlowControls(
   flowState: PracticeFlowStateApi,
   options: {
-    config: FlowConfig
     card: Flashcard
     deck: Flashcard[]
     canStart: boolean
@@ -80,7 +79,7 @@ export function usePracticeFlowControls(
   },
 ) {
   const { flow, dispatch, versionRef, loadRecommendation } = flowState
-  const { config, card, deck, canStart, onChange } = options
+  const { card, deck, canStart, onChange } = options
 
   const apply = (move: FlowMove, change: FlowChange) => {
     dispatch({ type: 'flowChanged', flow: move.flow })
@@ -93,12 +92,11 @@ export function usePracticeFlowControls(
   const start = async () => {
     const started = ++versionRef.current
     if (!canStart) return
-    saveFlowConfig(config)
     const recommendation = await loadRecommendation(card.id, 0, 0, deck, [])
     if (versionRef.current !== started) return
     loaded(recommendation)
-    if (config.mode === 'adaptive' && !recommendation) return
-    apply(planFlowStart(config, card, recommendation, createRunId()), 'start')
+    if (!recommendation) return
+    apply(planFlowStart(card, recommendation, createRunId()), 'start')
   }
 
   const stop = () => {
@@ -113,7 +111,7 @@ export function usePracticeFlowControls(
     const recommendation = await loadRecommendation(flow.anchorCardId, flow.step + 1, flow.cycle, deck, flow.completedAnchorIds)
     if (versionRef.current !== advanced) return
     loaded(recommendation)
-    if (flow.config.mode === 'adaptive' && !recommendation) return
+    if (!recommendation) return
     apply(planFlowAdvance(flow, deck, recommendation), 'move')
   }
 
@@ -130,7 +128,8 @@ export function usePracticeFlowControls(
     const recommendation = await loadRecommendation(card.id, 0, 0, deck, [])
     if (versionRef.current !== activated) return
     loaded(recommendation)
-    apply(planFlowAtStage(config, card, stage, createRunId()), 'start')
+    if (!recommendation) return
+    apply(planFlowAtStage(card, stage, createRunId()), 'start')
   }
 
   return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.recommendationLoading, flowState.recommendationError) }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FlowConfig, FlowRecommendation } from './practiceFlow'
+import type { FlowRecommendation } from './practiceFlow'
 import {
   FLOW_RECOMMENDATION_UNAVAILABLE, flowReducer, flowStatusText, initialFlowState,
   planFlowAdvance, planFlowAtStage, planFlowStart, planStageJump,
@@ -7,8 +7,6 @@ import {
 import { EMPTY_FLOW_MICRODRILL_ACTION_STATE, emptySkillMapCard, type Flashcard } from '../lib/types'
 
 const card = (id: string): Flashcard => ({ ...emptySkillMapCard, id, title: `Card ${id}`, solution: 'a = 1\nb = 2' })
-const custom: FlowConfig = { mode: 'custom', blocks: [{ stage: 'recall', count: 1 }, { stage: 'multiple-choice', count: 1 }], randomStages: ['recall'] }
-const adaptive: FlowConfig = { ...custom, mode: 'adaptive' }
 const recommendation: FlowRecommendation = {
   stage: 'ghost', cycle: 1, nextCardId: null, reason: 'Repair the latest weak attempt.', focusSignal: 'Decision order', evidenceCount: 1,
   mastery: { phase: 'remediate', proficiency: 25, mastered: false, recentAverage: 40, consecutiveSuccesses: 0,
@@ -17,7 +15,7 @@ const recommendation: FlowRecommendation = {
 }
 
 describe('flowReducer', () => {
-  const started = flowReducer(initialFlowState, { type: 'flowChanged', flow: planFlowStart(custom, card('a'), null, 'run-1').flow })
+  const started = flowReducer(initialFlowState, { type: 'flowChanged', flow: planFlowStart(card('a'), recommendation, 'run-1').flow })
 
   it('holds a backend recommendation or reports it unavailable', () => {
     let state = flowReducer(initialFlowState, { type: 'recommendationRequested' })
@@ -42,35 +40,34 @@ describe('flowReducer', () => {
 })
 
 describe('flow planning', () => {
-  it('starts a custom flow at its first block', () => {
-    const { flow } = planFlowStart(custom, card('a'), null, 'run')
-    expect(flow).toMatchObject({ stage: 'recall', cycle: 1, completedAnchorIds: [] })
+  it('starts at the recommended stage', () => {
+    const { flow } = planFlowStart(card('a'), recommendation, 'run')
+    expect(flow).toMatchObject({ stage: 'ghost', cycle: 1, completedAnchorIds: [] })
     expect(flow.focus.missedLines.map((line) => line.lineNumber)).toEqual([1, 2])
   })
 
   it('uses the backend recommendation for adaptive stages and the next card', () => {
-    const { flow } = planFlowStart(adaptive, card('a'), recommendation, 'run')
+    const { flow } = planFlowStart(card('a'), recommendation, 'run')
     expect(flow.stage).toBe('ghost')
     const move = planFlowAdvance(flow, [card('a'), card('b')], { ...recommendation, stage: 'recall', cycle: 2, nextCardId: 'b' })
     expect(move.newAnchor?.id).toBe('b')
     expect(move.flow).toMatchObject({ anchorCardId: 'b', stage: 'recall', cycle: 2, step: 1, completedAnchorIds: ['a'] })
   })
 
-  it('advances custom flows locally and supports direct jumps', () => {
-    const { flow } = planFlowStart(custom, card('a'), null, 'run')
-    expect(planFlowAdvance(flow, [card('a'), card('b')], null).flow.stage).toBe('multiple-choice')
+  it('advances from recommendations and supports direct jumps', () => {
+    const { flow } = planFlowStart(card('a'), recommendation, 'run')
+    expect(planFlowAdvance(flow, [card('a'), card('b')], { ...recommendation, stage: 'multiple-choice' }).flow.stage).toBe('multiple-choice')
     expect(planStageJump(flow, 'microdrill').flow).toMatchObject({ stage: 'microdrill', step: 1 })
-    expect(planFlowAtStage(custom, card('a'), 'multiple-choice', 'run').flow.config.mode).toBe('adaptive')
+    expect(planFlowAtStage(card('a'), 'multiple-choice', 'run').flow.stage).toBe('multiple-choice')
   })
 })
 
 describe('flowStatusText', () => {
-  it('describes each mode and exposes a recommendation error', () => {
+  it('describes adaptive progress and exposes a recommendation error', () => {
     expect(flowStatusText(null, null, true)).toBe('Loading prior attempts…')
     expect(flowStatusText(null, null, false, FLOW_RECOMMENDATION_UNAVAILABLE)).toBe(FLOW_RECOMMENDATION_UNAVAILABLE)
-    const { flow } = planFlowStart(custom, card('a'), null, 'run')
-    expect(flowStatusText(flow, null, false)).toBe('Cycle 1 · Rep 1 of 2 · Total Recall')
-    expect(flowStatusText({ ...flow, config: { ...custom, mode: 'random' } }, null, false)).toMatch(/^Rep 1 · /)
-    expect(flowStatusText({ ...flow, config: adaptive }, recommendation.mastery, false)).toMatch(/25% proficiency · evidence across 0 modalities/)
+    const { flow } = planFlowStart(card('a'), recommendation, 'run')
+    expect(flowStatusText(flow, null, false)).toBe('Loading recommendation · Ghost')
+    expect(flowStatusText(flow, recommendation.mastery, false)).toMatch(/25% proficiency · evidence across 0 modalities/)
   })
 })

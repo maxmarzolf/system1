@@ -2,9 +2,9 @@
 
 System 1 is a practice app for coding-interview algorithms. You recall code from memory, get graded, and track where you're weak over time.
 
-- **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter opens Total Recall with the code editor focused. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive or custom **flows** that mix all four modalities.
+- **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive **flows** that mix all four modalities.
 - **Journey** (`/`, the home page): a 3D *competency terrain* (each algorithm's average signal score per day, fading 2% a day without practice), a daily work grid, and the full stored evaluation of each submission on any day.
-- **Tune** (`/tune`): personal preferences: code editor, AI completion, hotkeys.
+- **Tune** (`/tune`): personal preferences: choose the core algorithm families in random practice decks, code editor, AI completion, hotkeys.
 - **Evolve** (`/evolve`): run and review the AlphaEvolve MCQ prompt experiment. See [the experiment guide](examples/openevolve_mcq_prompt/README.md).
 - **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults and Total Recall ghost script visibility.
 

@@ -25,10 +25,15 @@ def _json_object(value):
     return {}
 
 
-async def random_problem_drills(count: int):
+async def random_problem_drills(count: int, *, core_families_only: bool = False, family_slugs: list[str] | None = None):
     safe_count = max(1, min(int(count or 10), 30))
     available = await practice_availability.availability()
-    rows = await fetch_random_problem_practice_rows(safe_count, exclude_algorithms=sorted(available.disabled_algorithms))
+    rows = await fetch_random_problem_practice_rows(
+        safe_count,
+        exclude_algorithms=sorted(available.disabled_algorithms),
+        core_families_only=core_families_only,
+        family_slugs=family_slugs if core_families_only else None,
+    )
     return {
         "drills": [build_core_algorithm_drill(row) for row in rows],
         "llmUsed": False,

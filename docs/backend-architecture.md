@@ -94,7 +94,7 @@ Generated MCQs, microdrills and Ladder rungs are stored when they are generated,
 
 ### Adaptive flow: `POST /api/coach/flow-control`
 
-`flow_control.recommend` reads up to 20 recent saved submissions for the anchor card, including MCQ and microdrill answers tagged with that flow anchor. It derives mastery from the latest eight attempts and generation context from the latest six. A miss selects a remediation modality; a sound result proves untested modalities before progressing. Once mastered, it selects the next uncompleted card from the supplied deck order. The response includes the stage, next card id, reason, and weakest scored non-correctness signal below 80 from the latest attempt, when present. Custom and random stage order remain browser preferences.
+`flow_control.recommend` reads up to 20 recent saved submissions for the anchor card, including MCQ and microdrill answers tagged with that flow anchor. It derives mastery from the latest eight attempts and generation context from the latest six. A miss selects a remediation modality; a sound result proves untested modalities before progressing. Once mastered, it selects the next uncompleted card from the supplied deck order. The response includes the stage, next card id, reason, and weakest scored non-correctness signal below 80 from the latest attempt, when present.
 
 ### MCQ generation: `POST /api/coach/multiple-choice-drills`
 
@@ -123,7 +123,7 @@ The `practice` section's `disabledModalities` and `disabledAlgorithms` switch a 
 
 - **Refused (409, `modality_disabled` / `algorithm_disabled`, raised as `contracts.errors.PracticeDisabledError`):** grading an answer (`pipeline.evaluate`, after the context names the algorithm), generating an MCQ set, microdrill or ladder rung, and an algorithm's own deck (`/coach/problem-drills/{slug}`, or a skill-map request whose every node is off).
 - **Left out:** random, tag, playlist and skill-map decks drop switched-off algorithms; the adaptive flow (`flow_control.next_stage`) passes a switched-off stage to the one after it, and never asks to prove an untested modality that is off.
-- **The browser** reads the same settings (`/api/catalog/practice-settings`): the practice page skips switched-off question types and hotkeys and leaves the ladder closed, custom and random Flows drop switched-off stages (`flowConfig.applyAvailability`), Tune marks them "off in /admin", and Journey disables Practise for a switched-off algorithm.
+- **The browser** reads the same settings (`/api/catalog/practice-settings`): the practice page skips switched-off question types and hotkeys and leaves the ladder closed, and Journey disables Practise for a switched-off algorithm.
 
 Nothing is deleted: past answers still show in history and Journey. Unit tests run with everything on (`tests/conftest.py`); integration tests read the real settings.
 
@@ -137,7 +137,7 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 
 ### Drills
 
-- Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`.
+- Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`. The random deck accepts `coreFamiliesOnly=true` and repeatable `family=<slug>` filters; the repository applies them before random ordering.
 - Generated drills go through `coach_orchestration_service` → `drill_generation_service` → `core/generator/`. They fall back to template drills when no provider is available.
 - The streaming endpoint returns server-sent events; the generator yields framework-free strings and the endpoint wraps them.
 

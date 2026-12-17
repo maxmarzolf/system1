@@ -6,12 +6,15 @@ import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch } from '@/test/fetch'
 import { drill, evaluation, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
-import { DEFAULT_FLOW, saveFlowConfig, type FlowConfig } from './flow/practiceFlow'
 
 const SLOW = { timeout: 6000 }
 
-function setup(attempt: (body: Record<string, unknown>) => boolean, config: FlowConfig = DEFAULT_FLOW) {
-  saveFlowConfig(config)
+const expectQuestionPanel = () => {
+  expect(document.querySelector('.question_panel .question_label')).toHaveTextContent('Question')
+  expect(document.querySelector('.prompt-surface-panel, .prompt-section-label')).toBeNull()
+}
+
+function setup(attempt: (body: Record<string, unknown>) => boolean) {
   const attempts: Record<string, unknown>[] = []
   const fetch = mockFetch([
     { match: '/api/coach/provider-default', body: { provider: 'openai' } },
@@ -72,12 +75,44 @@ const continueRecallOrGhostFlow = async () => {
 }
 
 describe('practice flow', () => {
+  it('lets modality hotkeys override an adaptive Flow, then follows Coach on Continue', async () => {
+    const { attempts } = setup(() => false)
+    await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+
+    pressKey('ArrowRight', { metaKey: true })
+    pressKey('ArrowRight', { metaKey: true })
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
+
+    pressKey('ArrowDown', { metaKey: true })
+    pressKey('ArrowDown', { metaKey: true })
+    expect(await screen.findByRole('radiogroup', { name: 'Answer choices' }, SLOW)).toBeInTheDocument()
+
+    pressKey('ArrowLeft', { metaKey: true })
+    pressKey('ArrowLeft', { metaKey: true })
+    expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
+
+    pressKey('ArrowUp', { metaKey: true })
+    pressKey('ArrowUp', { metaKey: true })
+    await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+    typeCode('def f(nums, k):\n    return 0')
+    submitKey()
+    await waitFor(() => expect(attempts[0]).toMatchObject({
+      modality: 'total-recall', signals: { flow: { anchorCardId: 'a', stage: 'recall' } },
+    }), SLOW)
+    await continueRecallOrGhostFlow()
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
+  }, 30000)
+
   it('adapts from a recall miss to ghost reps, a microdrill and an MCQ', async () => {
+    localStorage.setItem('practice-flow-v1', JSON.stringify({
+      mode: 'custom', blocks: [{ stage: 'multiple-choice', count: 1 }], randomStages: ['multiple-choice'],
+    }))
     const { attempts, fetch } = setup(() => false)
     await waitFor(() => expect(screen.getByLabelText('Question type')).toHaveTextContent('Total Recall'))
 
     // Recall, missed.
     await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+    expectQuestionPanel()
     await waitFor(() => expect(document.querySelector('.cm-editor')).not.toBeNull(), SLOW)
     typeCode('def f(nums, k):\n    return 0')
     submitKey()
@@ -86,6 +121,7 @@ describe('practice flow', () => {
 
     // Ghost reps on the missed lines.
     expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
+    expectQuestionPanel()
     await waitFor(() => expect(document.querySelector('.cm-recall-ghost-text')).toHaveTextContent('total = sum(nums[:k])'))
     typeCode('def f(nums, k):\n    total = sum(nums[:k])\n    return total')
     submitKey()
@@ -95,6 +131,7 @@ describe('practice flow', () => {
 
     // Microdrill: fill the blank.
     expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
+    expectQuestionPanel()
     expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Blank 1, line 1'), { target: { value: 'sum(nums[:k])' } })
     expect(screen.queryByLabelText('Flow configuration')).toBeNull()
@@ -114,9 +151,13 @@ describe('practice flow', () => {
     expect(document.querySelector('.flow-coach-transition')).toBeNull()
   }, 30000)
 
-  it('runs a custom MCQ-only flow', async () => {
-    const { attempts } = setup(() => true, { ...DEFAULT_FLOW, mode: 'custom', blocks: [{ stage: 'multiple-choice', count: 1 }] })
+  it('starts a Flow directly in MCQ and follows the adaptive recommendation', async () => {
+    const { attempts } = setup(() => true)
+    await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+    pressKey('ArrowDown', { metaKey: true })
+    pressKey('ArrowDown', { metaKey: true })
     const choices = await screen.findByRole('radiogroup', { name: 'Answer choices' }, SLOW)
+    expectQuestionPanel()
     await userEvent.click(within(choices).getByText('A min-heap of size k'))
     submitKey()
     await waitFor(() => expect(attempts[0]).toMatchObject({ modality: 'mcq', selectedChoiceId: 'A' }), SLOW)
@@ -125,6 +166,6 @@ describe('practice flow', () => {
     submitKey()
     expect(document.querySelector('.mcq-feedback-correct')).not.toBeNull()
     continueFlow()
-    expect(await screen.findByRole('radiogroup', { name: 'Answer choices' }, SLOW)).toBeInTheDocument()
+    expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
   }, 30000)
 })

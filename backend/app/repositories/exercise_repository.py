@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from app.repositories.base import acquire_connection
 
-COLUMNS = "id, algorithm_slug, prompt, reference, metadata, generation_trace, created_at"
 TABLES = {"microdrill": "microdrill_question", "ladder": "ladder_question"}
 
 
@@ -20,6 +19,15 @@ def _table(modality: str) -> str:
         return TABLES[modality]
     except KeyError:
         raise ValueError(f"{modality!r} has no exercise table") from None
+
+
+def _question_column(modality: str) -> str:
+    _table(modality)
+    return "question" if modality == "microdrill" else "prompt"
+
+
+def _columns(modality: str) -> str:
+    return f"id, algorithm_slug, {_question_column(modality)} AS prompt, reference, metadata, generation_trace, created_at"
 
 
 class StoredExercise(TypedDict):
@@ -71,9 +79,9 @@ async def insert_exercise_row(
     item_id = f"{modality}-{datetime.now(tz=timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}"
     row = await conn.fetchrow(
         f"""
-        INSERT INTO {_table(modality)} (id, algorithm_slug, prompt, reference, metadata, generation_trace)
+        INSERT INTO {_table(modality)} (id, algorithm_slug, {_question_column(modality)}, reference, metadata, generation_trace)
         VALUES ($1, (SELECT slug FROM algorithm WHERE slug = $2), $3, $4, $5::text::jsonb, $6::text::jsonb)
-        RETURNING {COLUMNS}
+        RETURNING {_columns(modality)}
         """,
         item_id,
         algorithm_slug,
@@ -109,11 +117,11 @@ async def insert_exercise(
 
 async def fetch_exercise(item_id: str, modality: str) -> StoredExercise | None:
     async with acquire_connection() as conn:
-        row = await conn.fetchrow(f"SELECT {COLUMNS} FROM {_table(modality)} WHERE id = $1", item_id)
+        row = await conn.fetchrow(f"SELECT {_columns(modality)} FROM {_table(modality)} WHERE id = $1", item_id)
     return stored_exercise(row, modality) if row else None
 
 
 async def fetch_recent_exercises(modality: str, limit: int = 25) -> list[StoredExercise]:
     async with acquire_connection() as conn:
-        rows = await conn.fetch(f"SELECT {COLUMNS} FROM {_table(modality)} ORDER BY created_at DESC LIMIT $1", limit)
+        rows = await conn.fetch(f"SELECT {_columns(modality)} FROM {_table(modality)} ORDER BY created_at DESC LIMIT $1", limit)
     return [stored_exercise(row, modality) for row in rows]

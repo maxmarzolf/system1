@@ -60,7 +60,7 @@ async def _insert(conn: asyncpg.Connection) -> None:
     )
     for algorithm, question_id in QUESTIONS.items():
         await conn.execute(
-            """INSERT INTO mcq_question (id, question_text, fingerprint, algorithm_slug) VALUES ($1, 'q', $1, $2)
+            """INSERT INTO mcq_question (id, question, fingerprint, algorithm_slug) VALUES ($1, 'q', $1, $2)
                ON CONFLICT (id) DO NOTHING""",
             question_id, algorithm,
         )

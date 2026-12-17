@@ -43,7 +43,7 @@ async def _core_problem() -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         return dict(await conn.fetchrow(
-            "SELECT problem_slug AS slug, title, prompt, target AS code, algorithm_slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'core-catalog' ORDER BY (card->>'displayOrder')::integer LIMIT 1"
+            "SELECT problem_slug AS slug, title, question AS prompt, target AS code, algorithm_slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'core-catalog' ORDER BY (card->>'displayOrder')::integer LIMIT 1"
         ))
     finally:
         await conn.close()
@@ -57,7 +57,7 @@ async def _read(interaction: str) -> dict:
             """
             SELECT s.id, COALESCE(r.card_id, m.card_id) AS card_id, s.recall_question_id, s.microdrill_question_id,
                    s.mcq_question_id, r.algorithm_slug AS recall_algorithm, r.target AS recall_target,
-                   r.prompt AS recall_prompt, r.problem_slug, r.target_kind, m.prompt AS drill_prompt,
+                   r.question AS recall_prompt, r.problem_slug, r.target_kind, m.question AS drill_prompt,
                    m.reference AS drill_reference, m.metadata AS drill_metadata, m.algorithm_slug AS drill_algorithm
             FROM submission s
             LEFT JOIN recall_question r ON r.id = s.recall_question_id
@@ -93,7 +93,7 @@ async def _mcq(question_id: str, *, delete: bool = False) -> None:
             return
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
+            INSERT INTO mcq_question (id, question, choices, correct_choice_id, fingerprint, algorithm_slug)
             VALUES ($1, 'Pick one', '[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}]'::jsonb, 'A', $1,
                     'sliding-window')
             """,

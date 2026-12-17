@@ -4,6 +4,8 @@
  */
 import { api, unwrap } from '@/api/client'
 import type { SkillMapNode } from '@/shared/data/skill-map'
+import { ALL_CORE_FAMILY_SLUGS } from '@/shared/settings/practiceDeckTuning'
+import type { CoreAlgorithmFamilySlug } from '@/shared/settings/practiceDeckTuning'
 import type { McqFlowMode, PlaylistOrder } from '@/api/queries'
 import type { FlowGenerationContext } from './flow/practiceFlow'
 import { getPrimaryPatternTag, patternLabelFromSlug } from './lib/patterns'
@@ -20,8 +22,17 @@ export const requestCoreAlgorithmDrills = async (algorithmSlug: string) =>
     'Unable to load core algorithms',
   ) as unknown as SkillMapDrillsResponse
 
-export const requestRandomCoreAlgorithmDrills = async (count = 10) =>
-  unwrap(await api.GET('/api/coach/problem-drills', { params: { query: { count } } }), 'Unable to load core algorithms') as unknown as SkillMapDrillsResponse
+export const requestRandomCoreAlgorithmDrills = async (
+  count = 10,
+  coreFamiliesOnly = false,
+  selectedCoreFamilies: readonly CoreAlgorithmFamilySlug[] = ALL_CORE_FAMILY_SLUGS,
+) => unwrap(await api.GET('/api/coach/problem-drills', {
+  params: { query: {
+    count,
+    ...(coreFamiliesOnly ? { coreFamiliesOnly: true } : {}),
+    ...(coreFamiliesOnly && selectedCoreFamilies.length < ALL_CORE_FAMILY_SLUGS.length ? { family: [...selectedCoreFamilies] } : {}),
+  } },
+}), 'Unable to load core algorithms') as unknown as SkillMapDrillsResponse
 
 export const requestCoreAlgorithmDrillsByTag = async (tagSlug: string, count = 10) =>
   unwrap(

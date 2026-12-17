@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 
 type TuneSectionProps = {
+  id?: string
   eyebrow: string
   title: string
   copy: string
   action?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }
 
 export type SelectOption<T extends string> = {
@@ -21,10 +22,10 @@ type SelectControlProps<T extends string> = {
   description?: string
 }
 
-export function TuneSection({ eyebrow, title, copy, action, children }: TuneSectionProps) {
+export function TuneSection({ id, eyebrow, title, copy, action, children }: TuneSectionProps) {
   return (
-    <section className="tune-section">
-      <div className="tune-section-header">
+    <section id={id} className="tune-section">
+      <div className={`tune-section-header${children == null ? ' tune-section-header-only' : ''}`}>
         <div>
           <p className="tune-eyebrow">{eyebrow}</p>
           <h3>{title}</h3>
@@ -32,7 +33,7 @@ export function TuneSection({ eyebrow, title, copy, action, children }: TuneSect
         </div>
         {action ? <div className="tune-section-action">{action}</div> : null}
       </div>
-      <div className="tune-section-body">{children}</div>
+      {children != null && <div className="tune-section-body">{children}</div>}
     </section>
   )
 }

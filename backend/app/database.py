@@ -163,7 +163,7 @@ async def _write_taxonomy(conn: asyncpg.Connection, rows: dict[str, list[tuple[A
     await conn.executemany(
         """
         INSERT INTO recall_question
-            (problem_slug, algorithm_slug, title, prompt, target,
+            (problem_slug, algorithm_slug, title, question, target,
              target_kind, card, content_hash)
             VALUES ($1, $2, $3, $4, $5, 'catalog', $6::jsonb,
                 md5('catalog:' || $1::varchar) || md5('catalog-v2:' || $1::varchar))
@@ -171,7 +171,7 @@ async def _write_taxonomy(conn: asyncpg.Connection, rows: dict[str, list[tuple[A
             problem_slug = EXCLUDED.problem_slug,
             algorithm_slug = EXCLUDED.algorithm_slug,
             title = EXCLUDED.title,
-            prompt = EXCLUDED.prompt,
+            question = EXCLUDED.question,
             target = EXCLUDED.target,
             target_kind = EXCLUDED.target_kind,
             card = EXCLUDED.card

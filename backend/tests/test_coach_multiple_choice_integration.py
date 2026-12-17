@@ -24,7 +24,7 @@ async def _fetch_question_row(database_url: str, question_id: str) -> asyncpg.Re
     try:
         return await conn.fetchrow(
             """
-            SELECT id, question_text, explanation, choices, correct_choice_id, algorithm_slug, created_at
+            SELECT id, question, explanation, choices, correct_choice_id, algorithm_slug, created_at
             FROM mcq_question
             WHERE id = $1
             """,
@@ -51,13 +51,13 @@ def test_multiple_choice_route_persists_generated_question(monkeypatch: pytest.M
 
     request_token = uuid4().hex[:10]
     question_id = f"mcq-itest-{request_token}"
-    question_text = f"Which invariant prevents infinite loops in binary search? ({request_token})"
+    question = f"Which invariant prevents infinite loops in binary search? ({request_token})"
     question_payload = {
         "id": question_id,
         "title": "Binary Search Invariant",
         "algorithm": "Binary Search",
         "difficulty": "Med.",
-        "question": question_text,
+        "question": question,
         "choices": [
             {"id": "A", "text": "Use left <= right and tighten bounds each step."},
             {"id": "B", "text": "Always move both pointers together."},
@@ -136,7 +136,7 @@ def test_multiple_choice_route_persists_generated_question(monkeypatch: pytest.M
     try:
         assert row is not None
         assert row["id"] == question_id
-        assert row["question_text"] == question_text
+        assert row["question"] == question
         assert row["explanation"] == "Monotonic bounds updates guarantee termination."
         assert json.loads(row["choices"]) == question_payload["choices"]
         assert row["correct_choice_id"] == "A"

@@ -119,8 +119,8 @@ def catalog(monkeypatch):
     calls: list[tuple] = []
 
     def rows(name):
-        async def fetch(*args, **_kwargs):
-            calls.append((name, args))
+        async def fetch(*args, **kwargs):
+            calls.append((name, args, kwargs))
             return [{"slug": f"{name}-row"}]
 
         return fetch
@@ -140,12 +140,16 @@ async def test_catalog_drills_clamp_counts_and_build_cards(catalog) -> None:
         {"id": "fetch_random_problem_practice_rows-row"}
     ]
     await problem_practice_service.random_problem_drills(0)
+    await problem_practice_service.random_problem_drills(10, core_families_only=True)
+    await problem_practice_service.random_problem_drills(10, core_families_only=True, family_slugs=["graphs", "heap"])
     await problem_practice_service.problem_drills_for_tag("heap", -5)
     await problem_practice_service.problem_drills_for_algorithm("heap")
     assert catalog[0][1] == (30,)
     assert catalog[1][1] == (10,)
-    assert catalog[2][1] == ("heap", 1)
-    assert [call[0] for call in catalog[3:]] == ["fetch_problem_practice_rows"]
+    assert catalog[2][2]["core_families_only"] is True
+    assert catalog[3][2]["family_slugs"] == ["graphs", "heap"]
+    assert catalog[4][1] == ("heap", 1)
+    assert [call[0] for call in catalog[5:]] == ["fetch_problem_practice_rows"]
 
 
 async def test_static_playlist_drills_merge_metadata(monkeypatch) -> None:
@@ -210,15 +214,18 @@ def test_problem_drills_endpoint_routes_by_tag(client, monkeypatch) -> None:
         seen.append(f"tag:{tag}:{count}")
         return {"drills": [], "llmUsed": False}
 
-    async def random(count):
-        seen.append(f"random:{count}")
+    async def random(count, *, core_families_only=False, family_slugs=None):
+        seen.append(f"random:{count}:{core_families_only}:{family_slugs}")
         return {"drills": [], "llmUsed": False}
 
     monkeypatch.setattr(problem_practice_service, "problem_drills_for_tag", by_tag)
     monkeypatch.setattr(problem_practice_service, "random_problem_drills", random)
     assert client.get("/api/coach/problem-drills?tag=%20heap%20&count=3").status_code == 200
     assert client.get("/api/coach/problem-drills?tag=%20").status_code == 200
-    assert seen == ["tag:heap:3", "random:10"]
+    assert client.get("/api/coach/problem-drills?coreFamiliesOnly=true").status_code == 200
+    assert client.get("/api/coach/problem-drills?coreFamiliesOnly=true&family=graphs&family=heap").status_code == 200
+    assert client.get("/api/coach/problem-drills?coreFamiliesOnly=true&family=meta").status_code == 422
+    assert seen == ["tag:heap:3", "random:10:False:None", "random:10:True:[]", "random:10:True:['graphs', 'heap']"]
 
 
 def test_stream_endpoint_returns_event_stream(client, monkeypatch, skill_map_request) -> None:

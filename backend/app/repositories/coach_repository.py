@@ -20,8 +20,9 @@ _PRACTICE_HISTORY_SELECT = f"""
     SELECT
         a.id AS "attemptId",
         a.card_key AS "cardId",
-        COALESCE(a.card_title, q.question_text, a.card_key, '') AS "cardTitle",
-        COALESCE(q.question_text, NULLIF(a.generated_card->>'prompt', ''), '') AS question,
+        COALESCE(a.card_title, NULLIF(a.question, ''), a.card_key, '') AS "cardTitle",
+        COALESCE(NULLIF(a.question, ''), NULLIF(a.generated_card->>'question', ''),
+                 NULLIF(a.generated_card->>'prompt', ''), '') AS question,
         a.correct_answer AS "correctAnswer",
         a.answer AS "userAnswer",
         a.successful,
@@ -42,7 +43,6 @@ _PRACTICE_HISTORY_SELECT = f"""
         a.generated_card AS "generatedCard",
         a.created_at
     FROM {SUBMISSION_WITH_QUESTION} a
-    LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
 """
 
 
@@ -187,7 +187,7 @@ async def insert_generated_multiple_choice_question_rows(
             row = await conn.fetchrow(
                 f"""
                 INSERT INTO mcq_question
-                    (id, question_text, explanation, choices, correct_choice_id, algorithm_slug, fingerprint, created_at,
+                    (id, question, explanation, choices, correct_choice_id, algorithm_slug, fingerprint, created_at,
                      generation_trace)
                 VALUES ($1, $2, $3, $4::jsonb, $5, (SELECT slug FROM algorithm WHERE slug = $6), $7, $8, $9::jsonb)
                 ON CONFLICT (fingerprint) DO UPDATE SET fingerprint = EXCLUDED.fingerprint

@@ -51,18 +51,31 @@ def test_migrations_form_one_linear_chain_from_the_baseline() -> None:
 
 
 @pytest.mark.integration
-def test_recall_question_has_only_the_original_columns() -> None:
-    async def columns() -> set[str]:
+def test_practice_question_tables_share_a_question_column() -> None:
+    async def columns() -> dict[str, set[str]]:
         await _boot()
-        return {row["column_name"] for row in await _fetch(
+        rows = await _fetch(
             "SELECT column_name FROM information_schema.columns "
             "WHERE table_schema = 'public' AND table_name = 'recall_question'"
-        )}
+        )
+        result = {"recall_question": {row["column_name"] for row in rows}}
+        for table in ("ghost_question", "microdrill_question", "mcq_question"):
+            rows = await _fetch(
+                "SELECT column_name FROM information_schema.columns "
+                f"WHERE table_schema = 'public' AND table_name = '{table}'"
+            )
+            result[table] = {row["column_name"] for row in rows}
+        return result
 
-    assert _run_integration(columns) == {
-        "id", "problem_slug", "title", "prompt", "target", "target_kind",
+    actual = _run_integration(columns)
+    assert actual["recall_question"] == {
+        "id", "problem_slug", "title", "question", "target", "target_kind",
         "card", "content_hash", "created_at", "algorithm_slug", "card_id",
     }
+    for table in ("ghost_question", "microdrill_question", "mcq_question"):
+        assert "question" in actual[table]
+        assert "prompt" not in actual[table]
+    assert "question_text" not in actual["mcq_question"]
 
 
 def test_baseline_is_idempotent_sql_with_the_current_columns() -> None:

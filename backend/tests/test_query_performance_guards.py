@@ -17,7 +17,7 @@ async def _connect_db() -> asyncpg.Connection:
 async def _seed_performance_fixture(conn: asyncpg.Connection) -> None:
     await conn.execute(
         """
-        INSERT INTO mcq_question (id, question_text, fingerprint)
+        INSERT INTO mcq_question (id, question, fingerprint)
         VALUES ('mcq-fx-perf-q', 'Performance fixture question', 'fx-perf-fingerprint-q')
         ON CONFLICT (id) DO NOTHING
         """

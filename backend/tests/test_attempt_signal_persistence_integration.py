@@ -70,7 +70,7 @@ async def _seed_problem(question_id: str) -> None:
     try:
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint)
+            INSERT INTO mcq_question (id, question, choices, correct_choice_id, fingerprint)
             VALUES ($1, 'Which state is sufficient?', '[{"id": "A", "text": "Every subarray"}, {"id": "B", "text": "Current value"}, {"id": "C", "text": "Best prefix result"}, {"id": "D", "text": "A sorted copy"}]'::jsonb, 'C', $1)
             """,
             question_id,

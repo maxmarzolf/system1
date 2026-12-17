@@ -77,14 +77,13 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
             f"""
             SELECT
                 COALESCE(a.generated_card_id, a.multiple_choice_problem_id) AS tracked_card_id,
-                COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS card_title,
+                COALESCE(a.card_title, NULLIF(a.question, ''), a.multiple_choice_problem_id) AS card_title,
                 a.algorithm_slug,
                 a.successful,
                 a.created_at,
                 a.modality,
                 a.live_coach_used
             FROM {SUBMISSION_WITH_QUESTION} a
-            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             ORDER BY a.created_at DESC
             """
         )
@@ -300,7 +299,8 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.multiple_choice_problem_id,
                 a.problem_slug,
                 COALESCE(a.card_title, a.generated_card_id, a.multiple_choice_problem_id) AS title,
-                COALESCE(q.question_text, NULLIF(a.generated_card->>'question', ''), NULLIF(a.generated_card->>'prompt', ''), '') AS question,
+                COALESCE(NULLIF(a.question, ''), NULLIF(a.generated_card->>'question', ''),
+                         NULLIF(a.generated_card->>'prompt', ''), '') AS question,
                 q.choices AS multiple_choice_choices,
                 q.correct_choice_id AS multiple_choice_correct_choice_id,
                 q.generation_trace AS multiple_choice_generation_trace

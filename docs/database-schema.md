@@ -60,7 +60,7 @@ erDiagram
     }
     mcq_question {
         varchar id PK
-        text question_text
+        text question
         text explanation
         jsonb choices "[{id, text}], in served order"
         varchar correct_choice_id
@@ -75,7 +75,7 @@ erDiagram
         varchar problem_slug "catalog slug or snapshot source slug"
         varchar algorithm_slug FK "what it practises, nullable"
         text title
-        text prompt "served to learner and Jev"
+        text question "served to learner and Jev"
         text target "referenceSolution for catalog rows"
         varchar target_kind "catalog or snapshot target kind"
         jsonb card "card and catalog metadata, nullable"
@@ -87,13 +87,14 @@ erDiagram
         bigserial id PK
         varchar problem_slug "source catalog slug, nullable"
         varchar card_id
+        text question
         text target
         char content_hash UK
     }
     microdrill_question {
         varchar id PK
         varchar algorithm_slug FK "nullable"
-        text prompt
+        text question
         text reference "the correct solution"
         jsonb metadata "template, answers, cardTitle…"
         varchar card_id "deck card it was generated for, nullable"
@@ -218,12 +219,12 @@ erDiagram
 | Table | Holds | Written by |
 |---|---|---|
 | `algorithm` | One row per algorithm family (sliding window, heap, …). Signals scoped to an algorithm refer to its slug. | Seed (overwrites) |
-| `recall_question` (catalog rows) | Practice cards and their authoritative `prompt` and `target` reference. Catalog rows have `target_kind = 'catalog'`; core and playlist rows are seeded, and generated rows are inserted during practice. | Seed / generation |
+| `recall_question` (catalog rows) | Practice cards and their authoritative `question` and `target` reference. Catalog rows have `target_kind = 'catalog'`; core and playlist rows are seeded, and generated rows are inserted during practice. | Seed / generation |
 | `playlist`, `playlist_problem_order` | Ordered decks of catalog recall questions. A playlist can have several named orders (`order_slug`). | Seed |
 
 ### Content rules
 
-- **`recall_question` is the home for Total Recall content:** rows with `target_kind = 'catalog'` supply the displayed prompt and reference target. Other rows snapshot the exact question attached to a submission.
+- **`recall_question` is the home for Total Recall content:** rows with `target_kind = 'catalog'` supply the displayed question and reference target. Other rows snapshot the exact question attached to a submission.
 - **Catalog metadata lives in `card`:** `sourceType` records `core-catalog`, `core-meta`, `static-playlist` or `generated-llm`; generated cards also retain `generationContext`.
 - **Playlists only organize:** `playlist_problem_order.recall_question_id` references `recall_question.id` and does not copy content.
 - **Answer questions keep a snapshot:** noncatalog `recall_question` and `ghost_question` rows store the card and graded target, so history remains stable when catalog content changes.
@@ -240,7 +241,7 @@ Every answer points at the question it answered, in one table per question type.
 |---|---|---|
 | `mcq_question` | A generated MCQ: its `choices` array (four `{id, text}` objects, in served order), the answer key (`correct_choice_id`), and the algorithm it was generated for (`algorithm_slug`, when known). `fingerprint` deduplicates identical questions. `generation_trace` holds the LLM exchanges that generated it (prompt, payload, reply, usage, timing, failed attempts); `[]` for questions made before migration 0010. `legacy_card` keeps the card older clients sent with an answer (before 0021). MCQ grading scopes signals by `algorithm_slug`, falling back to the submitted card tags when needed. | Generated during practice |
 | `recall_question`, `ghost_question` (answer snapshots) | A Total Recall or Ghost question exactly as asked. `target` is the exact text graded against, `target_kind` the template it came from, `card` the card as shown, and `algorithm_slug` the practised algorithm. `content_hash` deduplicates identical snapshots. | `POST /api/attempts`, just before the submission |
-| `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`prompt`), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. Migration 0021 also creates question rows for older answers with no stored exercise, marked `fromLegacySubmission`; their exact drill prompt was not saved, so the card prompt is used. | Generated during practice |
+| `microdrill_question`, `ladder_question` | A generated microdrill or Ladder rung: the task (`question` for microdrills, `prompt` for Ladder), the correct solution (`reference`), modality details in `metadata` (a microdrill's template, blank answers and `cardTitle`; a rung's starter code, technique and index) and `generation_trace`. An answer to a drill the server never stored (an older client's copy) stores the browser's copy as a new row with `metadata = {"fromClient": true}`. Migration 0021 also creates question rows for older answers with no stored exercise, marked `fromLegacySubmission`; their exact drill prompt was not saved, so the card prompt is used. | Generated during practice |
 
 ## Practice records
 
@@ -352,3 +353,4 @@ Elapsed time and submission columns:
 - **`0028`** adds catalog fields to `recall_question`, removes the old problem foreign keys and playlist ordering rows, and drops `problem` without copying its content. Startup seeds core and static questions directly into `recall_question`; new generated questions are written there directly.
 - **`0029`** clears catalog rows from any database where an earlier `0028` run copied them, then forces a fresh seed from code. Existing answer snapshots remain untouched.
 - **`0030`** keeps only the original 11 `recall_question` columns, moves catalog metadata into `card`, identifies catalog rows with `target_kind = 'catalog'`, and points playlist items at `recall_question.id`.
+- **`0031`** names the learner-facing text `question` in `recall_question`, `ghost_question`, `microdrill_question`, and `mcq_question`.

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { vs, vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { FLOW_STAGES, applyAvailability, disabledStages, loadFlowConfig, type FlowStage } from './flow/practiceFlow'
+import { FLOW_STAGES, disabledStages, type FlowStage } from './flow/practiceFlow'
 import RelatedLeetCodeDrawer from './components/RelatedLeetCodeDrawer'
 import { resolveRelatedLeetCodeSet } from '@/shared/data/related-leetcode'
 import { loadStoredCodeEditorTuning, saveStoredCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
+import { loadStoredPracticeDeckTuning } from '@/shared/settings/practiceDeckTuning'
 import { DEFAULT_PRACTICE_SETTINGS, usePracticeSettings } from '@/api/queries'
 import { useConfiguredProviderLabel } from '@/shared/lib/llmProviderDefault'
 import TopNav from '@/app/TopNav'
@@ -22,7 +23,7 @@ import { useMultipleChoiceHotkeys } from './modalities/mcq/useMultipleChoiceHotk
 import { usePracticePanels } from './hooks/usePracticePanels'
 import { usePracticeFocus } from './hooks/usePracticeFocus'
 import MultipleChoicePanel from './modalities/mcq/MultipleChoicePanel'
-import PromptPanel from './components/PromptPanel'
+import QuestionPanel from './components/QuestionPanel'
 import RecallPanel from './modalities/recall/RecallPanel'
 import SessionSummary from './components/SessionSummary'
 import SubmissionFailureModal from './components/SubmissionFailureModal'
@@ -43,9 +44,7 @@ import { INLINE_FEEDBACK_ENABLED, emptySkillMapCard, EMPTY_FLOW_MICRODRILL_ACTIO
 
 function PracticePage() {
   const { state: arrivalState } = useLocation()
-  const startTotalRecallOnArrival = (arrivalState as { startTotalRecall?: boolean } | null)?.startTotalRecall === true
   const startFlowOnArrival = (arrivalState as { startFlow?: boolean } | null)?.startFlow === true
-  const autoStartedRecallRef = useRef(false)
   const autoStartedFlowRef = useRef(false)
   const { theme } = useTheme()
   const { focus: practiceFocus } = usePracticeFocus()
@@ -54,7 +53,6 @@ function PracticePage() {
   const [mcqRequestId, setMcqRequestId] = useState(0)
   const [supportLayer, setSupportLayer] = useState<SupportLayer>('none')
   const [inlineEnabled, setInlineEnabled] = useState(false)
-  const [flowConfig] = useState(loadFlowConfig)
   const flowState = usePracticeFlowState()
   const practiceFlow = flowState.flow
   const flowMicroDrillPrimaryActionRef = useRef<() => void>(() => undefined)
@@ -63,6 +61,7 @@ function PracticePage() {
   // Always "Auto": an empty provider lets the server use its configured one.
   const requestLlmProvider = ''
   const [codeEditorTuning, setCodeEditorTuning] = useState(() => loadStoredCodeEditorTuning())
+  const [practiceDeckTuning] = useState(loadStoredPracticeDeckTuning)
   const syntaxTheme = theme === 'light-high-contrast' ? vs : vscDarkPlus
   // MCQ set size and order, and playlist order, are server settings (/admin).
   const practiceSettingsQuery = usePracticeSettings()
@@ -71,11 +70,10 @@ function PracticePage() {
   // Modalities switched off on /admin are never offered: not as a question type, a Flow stage or the ladder.
   const disabledModalities = practiceSettings.disabledModalities
   const offStages = useMemo(() => disabledStages(disabledModalities), [disabledModalities])
-  const availableFlowConfig = useMemo(() => applyAvailability(flowConfig, offStages), [flowConfig, offStages])
   const enabledQuestionTypes = QUESTION_TYPES.filter((type) => questionTypeEnabled(type, disabledModalities))
   const flowStageContentRef = useRef<HTMLDivElement | null>(null)
   const { focusedCardPending, focusedCardNotFound, requestedQuestionType } = practiceFocus
-  const recallDeck = useRecallDeck(practiceFocus, practiceSettings.playlistOrder, requestLlmProvider)
+  const recallDeck = useRecallDeck(practiceFocus, practiceSettings.playlistOrder, requestLlmProvider, practiceDeckTuning.coreFamiliesOnly, practiceDeckTuning.selectedCoreFamilies)
   const filteredDeck = recallDeck.deck
   const skillMapLoading = recallDeck.loading
   const mcqDeck = useMultipleChoiceDeck(
@@ -197,7 +195,6 @@ function PracticePage() {
   const mcq = isFlowActive ? flowMcq : sessionMcq
   const mcqView = mcq.viewOf(activeMultipleChoiceCard)
   const flowControls = usePracticeFlowControls(flowState, {
-    config: availableFlowConfig,
     card,
     deck: filteredDeck,
     canStart: hasRecallDeck && offStages.length < FLOW_STAGES.length,
@@ -285,15 +282,6 @@ function PracticePage() {
     // Flow stages should begin as soon as they are selected; standalone recall still begins from preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCardId, currentPracticeMode, practiceFlow?.cycle, practiceFlow?.stage, practiceFlow?.step, session.position])
-
-  useEffect(() => {
-    if (!startTotalRecallOnArrival || startFlowOnArrival || autoStartedRecallRef.current || skillMapLoading || !hasRecallDeck || focusedCardPending || focusedCardNotFound) return
-    autoStartedRecallRef.current = true
-    recall.start()
-    focusStageEditor('recall')
-    // The earlier card and session effects have reset the new deck before this arrival action runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startTotalRecallOnArrival, startFlowOnArrival, skillMapLoading, hasRecallDeck, focusedCardPending, focusedCardNotFound, activeCardId])
 
   const toggleAiCompletion = () => {
     setCodeEditorTuning((prev) => ({ ...prev, aiCompletion: !prev.aiCompletion }))
@@ -488,14 +476,14 @@ function PracticePage() {
     />
   ) : (
     <div className="card-grid">
-      <PromptPanel
+      <QuestionPanel
         mode={currentPracticeMode}
         hasDeck={hasDeck}
         loading={activeLoading}
         error={activeError}
         onRetry={isFlowActive ? flowMcqDeck.retry : null}
         mcqCard={activeMultipleChoiceCard}
-        prompt={practicePrompt}
+        question={practicePrompt}
         explanation={skeletonReference ? skeletonReference.explanation : null}
         topic={cardMeta.headerTitle}
         syntaxTheme={syntaxTheme}

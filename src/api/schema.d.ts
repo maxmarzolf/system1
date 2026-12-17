@@ -4,6 +4,111 @@
  */
 
 export interface paths {
+    "/api/admin/prompt-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prompt Questions */
+        get: operations["prompt_questions_api_admin_prompt_questions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-questions/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prompt Cards
+         * @description Cards with a stored anchor and target, ready for Admin generation.
+         */
+        get: operations["prompt_cards_api_admin_prompt_questions_cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-questions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Prompt */
+        post: operations["preview_prompt_api_admin_prompt_questions_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-questions/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Publish Prompt */
+        put: operations["publish_prompt_api_admin_prompt_questions_publish_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-questions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Prompt */
+        post: operations["restore_prompt_api_admin_prompt_questions_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-questions/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prompt Versions */
+        get: operations["prompt_versions_api_admin_prompt_questions_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/reset-practice-history": {
         parameters: {
             query?: never;
@@ -439,6 +544,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/coach/prompt-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Practice Prompt Question */
+        get: operations["practice_prompt_question_api_coach_prompt_question_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/coach/provider-default": {
         parameters: {
             query?: never;
@@ -769,6 +891,10 @@ export interface components {
             mode: components["schemas"]["GameMode"];
             /** Multiplechoiceproblemid */
             multipleChoiceProblemId?: string | null;
+            /** Promptquestionid */
+            promptQuestionId?: number | null;
+            /** Promptversion */
+            promptVersion?: number | null;
             /** Question */
             question?: string | null;
             /** Selectedchoiceid */
@@ -1289,6 +1415,11 @@ export interface components {
         };
         /** FlowMicroDrillRequest */
         FlowMicroDrillRequest: {
+            /**
+             * Cardid
+             * @default
+             */
+            cardId?: string;
             /** Cardtitle */
             cardTitle: string;
             /**
@@ -1342,6 +1473,10 @@ export interface components {
             language: string;
             /** Prompt */
             prompt: string;
+            /** Promptquestionid */
+            promptQuestionId?: number | null;
+            /** Promptversion */
+            promptVersion?: number | null;
             /** Solution */
             solution: string;
             /** Template */
@@ -1514,6 +1649,10 @@ export interface components {
             explanation?: string;
             /** Id */
             id: string;
+            /** Promptquestionid */
+            promptQuestionId?: number | null;
+            /** Promptversion */
+            promptVersion?: number | null;
             /** Question */
             question: string;
             /**
@@ -1559,6 +1698,11 @@ export interface components {
              * @default openai
              */
             llmProvider?: string;
+            /**
+             * Publishedquestion
+             * @default
+             */
+            publishedQuestion?: string;
             /**
              * Questiontype
              * @default skill-map-mcq
@@ -1793,6 +1937,117 @@ export interface components {
             severity?: string;
         } & {
             [key: string]: unknown;
+        };
+        /** PromptCardResponse */
+        PromptCardResponse: {
+            /** Anchorquestion */
+            anchorQuestion: string;
+            /** Cardid */
+            cardId: string;
+            /** Title */
+            title: string;
+        };
+        /** PromptPreviewRequest */
+        PromptPreviewRequest: {
+            /** Cardid */
+            cardId: string;
+            /**
+             * Focus
+             * @default
+             */
+            focus?: string;
+            /**
+             * Llmprovider
+             * @default
+             */
+            llmProvider?: string;
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+        };
+        /** PromptPreviewResponse */
+        PromptPreviewResponse: {
+            /** Cardtitle */
+            cardTitle: string;
+            /** Generationtrace */
+            generationTrace: {
+                [key: string]: unknown;
+            }[];
+            /** Question */
+            question: string;
+        };
+        /** PromptPublishRequest */
+        PromptPublishRequest: {
+            /** Cardid */
+            cardId: string;
+            /** Cardtitle */
+            cardTitle: string;
+            /** Expectedversion */
+            expectedVersion?: number | null;
+            /**
+             * Generated
+             * @default false
+             */
+            generated?: boolean;
+            /** Generationtrace */
+            generationTrace?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+            /** Question */
+            question: string;
+        };
+        /** PromptQuestionResponse */
+        PromptQuestionResponse: {
+            /** Cardid */
+            cardId: string;
+            /** Cardtitle */
+            cardTitle: string;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: number;
+            /**
+             * Modality
+             * @enum {string}
+             */
+            modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+            /** Question */
+            question: string;
+            /** Updatedat */
+            updatedAt: string;
+            /** Version */
+            version: number;
+        };
+        /** PromptRestoreRequest */
+        PromptRestoreRequest: {
+            /** Expectedversion */
+            expectedVersion: number;
+        };
+        /** PromptVersionResponse */
+        PromptVersionResponse: {
+            /** Action */
+            action: string;
+            /** Createdat */
+            createdAt: string;
+            /** Generationtrace */
+            generationTrace: {
+                [key: string]: unknown;
+            }[];
+            /** Question */
+            question: string;
+            /** Restoredfrom */
+            restoredFrom: number | null;
+            /** Usedcount */
+            usedCount: number;
+            /** Version */
+            version: number;
         };
         /**
          * Provenance
@@ -2652,6 +2907,192 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    prompt_questions_api_admin_prompt_questions_get: {
+        parameters: {
+            query?: {
+                modality?: ("total-recall" | "ghost-rep" | "mcq" | "microdrill") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptQuestionResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prompt_cards_api_admin_prompt_questions_cards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptCardResponse"][];
+                };
+            };
+        };
+    };
+    preview_prompt_api_admin_prompt_questions_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_prompt_api_admin_prompt_questions_publish_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptQuestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_prompt_api_admin_prompt_questions_restore_post: {
+        parameters: {
+            query: {
+                cardId: string;
+                modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+                version: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptQuestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prompt_versions_api_admin_prompt_questions_versions_get: {
+        parameters: {
+            query: {
+                cardId: string;
+                modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVersionResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reset_practice_history_api_admin_reset_practice_history_post: {
         parameters: {
             query?: never;
@@ -3427,6 +3868,8 @@ export interface operations {
             query?: {
                 count?: number;
                 tag?: string | null;
+                coreFamiliesOnly?: boolean;
+                family?: string[];
             };
             header?: never;
             path?: never;
@@ -3472,6 +3915,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillMapDrillsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    practice_prompt_question_api_coach_prompt_question_get: {
+        parameters: {
+            query: {
+                cardId: string;
+                modality: "total-recall" | "ghost-rep" | "mcq" | "microdrill";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptQuestionResponse"] | null;
                 };
             };
             /** @description Validation Error */

@@ -56,6 +56,8 @@ SUBMISSION_WITH_QUESTION = """(
         ) AS card_key,
         COALESCE(sq_recall.problem_slug, sq_ghost.problem_slug) AS problem_slug,
         COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card) AS generated_card,
+        COALESCE(sq_recall.question, sq_ghost.question, sq_mcq.question,
+                 sq_microdrill.question, sq_ladder.prompt) AS question,
         -- The card's title, or for an exercise the title of the card it was generated for.
         COALESCE(
             NULLIF(COALESCE(sq_recall.card, sq_ghost.card, sq_mcq.legacy_card)->>'title', ''),
@@ -99,7 +101,7 @@ def answers_for_card_sql(param: str, alias: str = "a") -> str:
     )"""
 
 
-_CODE_COLUMNS = ("problem_slug", "algorithm_slug", "title", "prompt", "target", "target_kind", "card", "content_hash")
+_CODE_COLUMNS = ("problem_slug", "algorithm_slug", "title", "question", "target", "target_kind", "card", "content_hash")
 
 
 async def code_question_id(conn: Any, modality: str, question: CodeQuestion) -> int:

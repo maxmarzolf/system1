@@ -9,6 +9,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { queryClient } from '@/api/client'
 import type { PlaylistOrder } from '@/api/queries'
+import { ALL_CORE_FAMILY_SLUGS } from '@/shared/settings/practiceDeckTuning'
+import type { CoreAlgorithmFamilySlug } from '@/shared/settings/practiceDeckTuning'
 import type { PracticeFocus } from '../lib/focus'
 import {
   requestCoreAlgorithmDrills,
@@ -56,11 +58,18 @@ function useDeck<T>(
 }
 
 /** The recall deck for the URL focus. A generated skill-map deck streams in drill by drill. */
-export function useRecallDeck(focus: PracticeFocus, googlePlaylistOrder: PlaylistOrder, llmProvider: string): Deck<Flashcard> {
+export function useRecallDeck(
+  focus: PracticeFocus,
+  googlePlaylistOrder: PlaylistOrder,
+  llmProvider: string,
+  coreFamiliesOnly = false,
+  selectedCoreFamilies: readonly CoreAlgorithmFamilySlug[] = ALL_CORE_FAMILY_SLUGS,
+): Deck<Flashcard> {
   const { focusedTagSlug, focusedPatternSlug, requestedPlaylist, requestedQuestionType } = focus
   const queryKey = [
     'practice-deck', 'recall', requestedQuestionType, focusedPatternSlug, focusedTagSlug,
-    focus.requestedSkillMapSignature, focus.requestedTemplateMode, googlePlaylistOrder, llmProvider,
+    focus.requestedSkillMapSignature, focus.requestedTemplateMode, googlePlaylistOrder, llmProvider, coreFamiliesOnly,
+    coreFamiliesOnly ? selectedCoreFamilies.join(',') : '',
   ]
 
   return useDeck<Flashcard>(queryKey, !focus.focusedCardPending && !focus.focusedCardNotFound, async (signal, key) => {
@@ -75,7 +84,7 @@ export function useRecallDeck(focus: PracticeFocus, googlePlaylistOrder: Playlis
     try {
       if (focusedTagSlug && !requestedPlaylist) return { drills: (await requestCoreAlgorithmDrillsByTag(focusedTagSlug, 10)).drills, error: '' }
       if (focusedPatternSlug && !requestedPlaylist) return { drills: (await requestCoreAlgorithmDrills(focusedPatternSlug)).drills, error: '' }
-      if (!requestedPlaylist) return { drills: (await requestRandomCoreAlgorithmDrills(10)).drills, error: '' }
+      if (!requestedPlaylist) return { drills: (await requestRandomCoreAlgorithmDrills(10, coreFamiliesOnly, selectedCoreFamilies)).drills, error: '' }
       if (requestedPlaylist.staticDeck) {
         const order = requestedPlaylist.slug === 'google' ? googlePlaylistOrder : 'mastery'
         return { drills: (await requestStaticPlaylistDrills(requestedPlaylist.slug, order)).drills, error: '' }
@@ -88,6 +97,7 @@ export function useRecallDeck(focus: PracticeFocus, googlePlaylistOrder: Playlis
       return { drills: streamed.drills, error: '' }
     } catch {
       if (requestedPlaylist?.staticDeck) return { drills: [], error: 'Static playlist is unavailable right now.' }
+      if (!requestedPlaylist && coreFamiliesOnly) return { drills: [], error: 'Core algorithm cards are unavailable right now.' }
       try {
         return { drills: (await requestSkillMapDrills(body)).drills, error: '' }
       } catch (error) {

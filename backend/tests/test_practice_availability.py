@@ -136,7 +136,7 @@ async def test_generators_refuse_switched_off_modalities_and_algorithms(switched
 async def test_decks_leave_switched_off_algorithms_out(switched_off, monkeypatch) -> None:
     excluded = {}
 
-    async def random_rows(count, *, exclude_algorithms=None):
+    async def random_rows(count, *, exclude_algorithms=None, core_families_only=False, family_slugs=None):
         excluded["random"] = exclude_algorithms
         return []
 

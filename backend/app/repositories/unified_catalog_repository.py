@@ -13,7 +13,7 @@ async def fetch_static_playlist_drills(playlist_slug: str, order_slug: str) -> l
             """
             SELECT p.problem_slug AS id, p.card->>'questionType' AS question_type,
                    p.title, p.card->>'difficulty' AS difficulty,
-                   p.prompt, p.target AS solution, p.card->>'missing' AS missing,
+                   p.question AS prompt, p.target AS solution, p.card->>'missing' AS missing,
                    p.card->>'hint' AS hint,
                    ARRAY(SELECT jsonb_array_elements_text(COALESCE(p.card->'tags', '[]'::jsonb))) AS tags,
                    p.card->'generationContext' AS metadata, ppo.metadata AS playlist_metadata
@@ -79,7 +79,7 @@ async def upsert_generated_recall_question(
         await conn.execute(
             """
             INSERT INTO recall_question (
-                problem_slug, algorithm_slug, title, prompt, target,
+                problem_slug, algorithm_slug, title, question, target,
                 target_kind, card, content_hash
             )
             VALUES (
@@ -91,7 +91,7 @@ async def upsert_generated_recall_question(
             ON CONFLICT (content_hash) DO UPDATE SET
                 problem_slug = EXCLUDED.problem_slug,
                 algorithm_slug = EXCLUDED.algorithm_slug, title = EXCLUDED.title,
-                prompt = EXCLUDED.prompt, target = EXCLUDED.target,
+                question = EXCLUDED.question, target = EXCLUDED.target,
                 target_kind = EXCLUDED.target_kind, card = EXCLUDED.card
             """,
             card_id, title, prompt, solution, tags, json.dumps(card),
@@ -155,7 +155,7 @@ async def seed_static_playlist(
             await conn.executemany(
                 """
                 INSERT INTO recall_question (
-                    problem_slug, algorithm_slug, title, prompt, target,
+                    problem_slug, algorithm_slug, title, question, target,
                     target_kind, card, content_hash
                 )
                 VALUES ($1, COALESCE((SELECT slug FROM algorithm WHERE slug = $2), 'meta'),
@@ -164,7 +164,7 @@ async def seed_static_playlist(
                 ON CONFLICT (content_hash) DO UPDATE SET
                     problem_slug = EXCLUDED.problem_slug,
                     algorithm_slug = EXCLUDED.algorithm_slug, title = EXCLUDED.title,
-                    prompt = EXCLUDED.prompt, target = EXCLUDED.target,
+                    question = EXCLUDED.question, target = EXCLUDED.target,
                     target_kind = EXCLUDED.target_kind, card = EXCLUDED.card
                 """,
                 problem_rows,
@@ -190,7 +190,7 @@ async def fetch_recall_question_for_cards(card_ids: list[str | None]) -> dict[st
     async with acquire_connection() as conn:
         row = await conn.fetchrow(
             """
-            SELECT problem_slug AS slug, algorithm_slug, title, prompt, target,
+            SELECT problem_slug AS slug, algorithm_slug, title, question AS prompt, target,
                    card->>'missing' AS missing, card->'generationContext' AS generation_context
             FROM recall_question
             WHERE target_kind = 'catalog' AND problem_slug = ANY($1::text[])
@@ -212,7 +212,7 @@ async def fetch_recall_samples(limit: int = 60) -> list[dict[str, Any]]:
     async with acquire_connection() as conn:
         rows = await conn.fetch(
             """
-            SELECT problem_slug AS slug, title, prompt, target,
+            SELECT problem_slug AS slug, title, question AS prompt, target,
                    card->>'missing' AS missing, card->'generationContext' AS generation_context
             FROM recall_question
             WHERE target_kind = 'catalog' AND card->>'sourceType' IN ('core-catalog', 'core-meta')

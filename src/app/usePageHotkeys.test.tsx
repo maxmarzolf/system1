@@ -10,7 +10,7 @@ function Harness() {
   return (
     <>
       <output data-testid="path">{location.pathname}</output>
-      <output data-testid="arrival">{location.state?.startTotalRecall ? 'start' : 'normal'}</output>
+      <output data-testid="arrival">{location.state?.startFlow ? 'start' : 'normal'}</output>
       <input aria-label="field" />
     </>
   )
@@ -55,7 +55,7 @@ describe('usePageHotkeys', () => {
     }
   })
 
-  it('opens Total Recall from every other page with Cmd+Enter', () => {
+  it('starts adaptive Practice from every other page with Cmd+Enter', () => {
     for (const source of ['/', '/tune', '/evolve', '/admin', '/elsewhere']) {
       const { unmount } = renderAt(source)
       expect(press('Enter').defaultPrevented).toBe(true)

@@ -25,14 +25,16 @@
   color: var(--hc-fg);
 }
 
-.prompt {
+.prompt,
+.question_body {
   color: var(--hc-fg);
   margin-bottom: 1.5rem;
   font-size: 1.1rem;
   line-height: 1.7;
 }
 
-.prompt-bar {
+.prompt-bar,
+.question_bar {
   border-left: 3px solid var(--hc-accent);
   padding-left: 0.75rem;
 }

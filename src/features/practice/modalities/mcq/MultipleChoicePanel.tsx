@@ -23,7 +23,7 @@ export default function MultipleChoicePanel({ hasDeck, loading, error, card, att
         loading ? (
           <div className="multiple-choice-card" role="status" aria-label="Generating answer choices">
             <div className="mcq-section-heading" aria-hidden="true">
-              <span className="prompt-section-label">Choose one answer</span>
+              <span className="answer_label">Choose one answer</span>
             </div>
             <div className="multiple-choice-options">
               {['A', 'B', 'C', 'D'].map((choice) => (
@@ -42,7 +42,7 @@ export default function MultipleChoicePanel({ hasDeck, loading, error, card, att
       ) : card ? (
         <div className="multiple-choice-card">
           <div className="mcq-section-heading">
-            <span className="prompt-section-label">Choose one answer</span>
+            <span className="answer_label">Choose one answer</span>
           </div>
           <div className="multiple-choice-options" role="radiogroup" aria-label="Answer choices">
             {card.choices.map((choice) => {

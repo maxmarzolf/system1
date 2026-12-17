@@ -60,3 +60,30 @@ def test_other_core_practice_queries_exclude_generated_and_playlist_rows(monkeyp
     assert len(connection.fetch_calls) == 2
     for query, _args in connection.fetch_calls:
         _assert_core_inventory_only(query)
+
+
+def test_random_core_families_exclude_meta_before_shuffling(monkeypatch) -> None:
+    connection = _install_connection(monkeypatch)
+
+    asyncio.run(repository.fetch_random_problem_practice_rows(10, core_families_only=True))
+
+    query, args = connection.fetch_calls[0]
+    assert "p.target_kind = 'catalog'" in query
+    assert "p.card->>'sourceType' = 'core-catalog'" in query
+    assert "p.algorithm_slug <> 'meta'" in query
+    assert "ORDER BY random()" in query
+    assert args == (10, [])
+
+
+def test_random_core_families_limit_selection_in_sql(monkeypatch) -> None:
+    connection = _install_connection(monkeypatch)
+
+    asyncio.run(repository.fetch_random_problem_practice_rows(
+        10, core_families_only=True, family_slugs=["sliding-window", "graphs"]
+    ))
+
+    query, args = connection.fetch_calls[0]
+    assert "p.card->>'sourceType' = 'core-catalog'" in query
+    assert "p.algorithm_slug = ANY($3::text[])" in query
+    assert query.index("p.algorithm_slug = ANY($3::text[])") < query.index("ORDER BY random()")
+    assert args == (10, [], ["sliding-window", "graphs"])

@@ -18,13 +18,14 @@ const drill = (id: string) => ({ id, title: id })
 describe('useRecallDeck', () => {
   it('loads a tag deck once and reports when it finished', async () => {
     const fetch = mockFetch([{ match: '/api/coach/problem-drills?tag=heap', body: { drills: [drill('a')] } }])
-    const { result, rerender } = renderHook(() => useRecallDeck(focusFor('focusTag=heap'), 'mastery', ''))
+    const { result, rerender } = renderHook(() => useRecallDeck(focusFor('focusTag=heap'), 'mastery', '', true))
     expect(result.current.loading).toBe(true)
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.deck).toEqual([drill('a')])
     expect(result.current.loadedAt).toBeGreaterThan(0)
     rerender()
     expect(fetch.calls).toHaveLength(1)
+    expect(fetch.calls[0].url).not.toContain('coreFamiliesOnly')
   })
 
   it('switches decks when the focus changes', async () => {
@@ -37,6 +38,42 @@ describe('useRecallDeck', () => {
     rerender({ query: 'focusPattern=sliding-window' })
     expect(result.current.deck).toEqual([]) // never the previous focus's cards
     await waitFor(() => expect(result.current.deck).toEqual([drill('focused')]))
+  })
+
+  it('reloads a random deck when core families are selected', async () => {
+    const fetch = mockFetch([
+      { match: '/api/coach/problem-drills?count=10&coreFamiliesOnly=true', body: { drills: [drill('core')] } },
+      { match: '/api/coach/problem-drills?count=10', body: { drills: [drill('mixed')] } },
+    ])
+    const { result, rerender } = renderHook(({ coreOnly }) => useRecallDeck(focusFor(''), 'mastery', '', coreOnly), {
+      initialProps: { coreOnly: false },
+    })
+    await waitFor(() => expect(result.current.deck).toEqual([drill('mixed')]))
+    rerender({ coreOnly: true })
+    await waitFor(() => expect(result.current.deck).toEqual([drill('core')]))
+    expect(fetch.calls.map(({ url }) => url)).toEqual([
+      expect.stringContaining('/api/coach/problem-drills?count=10'),
+      expect.stringContaining('/api/coach/problem-drills?count=10&coreFamiliesOnly=true'),
+    ])
+  })
+
+  it('sends selected families as repeatable query parameters', async () => {
+    const fetch = mockFetch([{ match: '/api/coach/problem-drills', body: { drills: [drill('selected')] } }])
+    const { result } = renderHook(() => useRecallDeck(focusFor(''), 'mastery', '', true, ['graphs', 'two-pointers']))
+    await waitFor(() => expect(result.current.deck).toEqual([drill('selected')]))
+    const url = new URL(fetch.calls[0].url)
+    expect(url.searchParams.get('coreFamiliesOnly')).toBe('true')
+    expect(url.searchParams.getAll('family')).toEqual(['graphs', 'two-pointers'])
+  })
+
+  it('does not generate an unrestricted fallback when the restricted deck fails', async () => {
+    const fetch = mockFetch([
+      { match: '/api/coach/problem-drills?count=10&coreFamiliesOnly=true', status: 503, body: {} },
+    ])
+    const { result } = renderHook(() => useRecallDeck(focusFor(''), 'mastery', '', true))
+    await waitFor(() => expect(result.current.error).toBe('Core algorithm cards are unavailable right now.'))
+    expect(result.current.deck).toEqual([])
+    expect(fetch.calls).toHaveLength(1)
   })
 
   it('names an unavailable static playlist', async () => {

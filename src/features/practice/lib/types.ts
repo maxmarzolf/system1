@@ -1,4 +1,4 @@
-import type { FlowConfig, FlowGenerationContext, FlowStage, SubmissionModality } from '../flow/practiceFlow'
+import type { FlowGenerationContext, FlowStage, SubmissionModality } from '../flow/practiceFlow'
 import type { SkillMapNode } from '@/shared/data/skill-map'
 import type { McqFlowMode } from '@/api/queries'
 import type { SubmitResponse } from '@/shared/evaluation/evaluation'
@@ -67,7 +67,6 @@ export type PracticeFlowState = {
   anchorTitle: string
   cycle: number
   stage: FlowStage
-  config: FlowConfig
   step: number
   runId: string
   focus: MultipleChoiceSpecimenFocus

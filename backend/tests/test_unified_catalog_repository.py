@@ -94,7 +94,7 @@ def test_upsert_generated_recall_question_writes_catalog_row(monkeypatch):
     query, args = connection.execute_calls[0]
     assert "INSERT INTO recall_question" in query
     assert "generated_skill_map_cards" not in query
-    assert "prompt" in query and "target" in query
+    assert "question" in query and "target" in query
     assert args[0] == "generated-1"
 
 

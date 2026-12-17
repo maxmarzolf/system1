@@ -1,7 +1,7 @@
 """One place to decide the next adaptive practice step from saved submissions.
 
-The browser still owns the current screen and custom/random sequences. Adaptive
-mastery, remediation, generation context, and the next card live here. The policy
+The browser owns the current screen. Adaptive mastery, remediation, generation
+context, and the next card live here. The policy
 is deliberately small so it can be changed without moving data between layers.
 """
 
