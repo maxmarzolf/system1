@@ -283,6 +283,28 @@ class _DrillStreamParser:
         return new
 
 
+def _with_missing_placeholder(solution: str, missing: str) -> str | None:
+    """The solution with its ``{{missing}}`` placeholder, or ``None`` if it can't have one.
+
+    Models often return the complete solution with the missing line written in, instead of the
+    placeholder. When ``missing`` is one line and exactly one line of the solution is that code,
+    that line is where the placeholder belongs, so it is put there, keeping the indentation.
+    """
+    if not missing:
+        return None
+    if "{{missing}}" in solution:
+        return solution
+    if "\n" in missing:
+        return None
+    lines = solution.split("\n")
+    matches = [index for index, line in enumerate(lines) if line.strip() == missing]
+    if len(matches) != 1:
+        return None
+    line = lines[matches[0]]
+    lines[matches[0]] = line[: len(line) - len(line.lstrip())] + "{{missing}}"
+    return "\n".join(lines)
+
+
 def _process_raw_drill(
     raw: Any,
     index: int,
@@ -292,9 +314,9 @@ def _process_raw_drill(
 ) -> SkillMapDrillPayload | None:
     if not isinstance(raw, dict):
         return None
-    solution = str(raw.get("solution", "")).strip()
     missing = str(raw.get("missing", "")).strip()
-    if "{{missing}}" not in solution or not missing:
+    solution = _with_missing_placeholder(str(raw.get("solution", "")).strip(), missing)
+    if solution is None:
         return None
     tags_raw = raw.get("tags", [])
     tags = [str(tag).strip() for tag in tags_raw if str(tag).strip()] if isinstance(tags_raw, list) else []
