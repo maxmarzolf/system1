@@ -109,7 +109,7 @@ Each generated question type has one module in `core/generator/`. It owns everyt
 
 | Type | Module | Entry point | Reply check | Retries |
 |---|---|---|---|---|
-| Total recall cards | `recall` | `build_generator_context` (prompt and payload), then batch or streamed calls | `_process_raw_drill`, template fallbacks | its own streaming fallback |
+| Total recall cards | `recall` | `build_generator_context` (prompt and payload), then batch or streamed calls | `_process_raw_drill`, which puts `{{missing}}` on the solution line the model wrote in place of it (when exactly one line matches `missing`); template fallbacks | its own streaming fallback |
 | MCQ | `mcq` | `question_request` / `progressive_set_request` | `_process_multiple_choice_card` | `complete_json_with_fallback` |
 | Microdrill | `microdrill` | `generate` | `parse` | `complete_json_with_fallback` |
 | Ladder rung | `ladder` | `generate` | `parse` (also rejects a repeat of a recent question) | two tries per provider; the second adds the `retry` piece |
@@ -124,7 +124,7 @@ Ghost reps and the catalog decks aren't generated: ghost reuses the recall card,
 
 Every `core/llm` call logs its provider, model, latency and tokens at INFO. Inside a `capture_llm_exchanges()` block it is also recorded as an exchange: settings, system prompt, payload, raw reply, parsed reply, usage, latency, and any error (failed attempts included). API keys and headers are never recorded.
 
-- Generation: each MCQ's exchanges are stored in `mcq_question.generation_trace`.
+- Generation: each generated MCQ, microdrill and Ladder rung stores its exchanges, retries included, in its question row's `generation_trace` (`mcq_question`, `microdrill_question`, `ladder_question`).
 - Grading: `submission_service` captures the pipeline's LLM calls (the feedback writer) into `evaluation.llmTrace`. Jev calls are in `evaluation.jevTrace` with the state and full questions sent, the answers, usage, latency and attempts.
 - `GET /api/history/submissions` returns `generationTrace` with each submission; Journey's Submission Detail shows all three under **Model calls**.
 
@@ -154,7 +154,7 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 
 ### Drills
 
-- Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`. The random deck accepts `coreFamiliesOnly=true` and repeatable `family=<slug>` filters; the repository applies them before random ordering.
+- Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`. The random deck accepts `coreFamiliesOnly=true` and repeatable `family=<slug>` filters. `problem_practice_service` refuses an unknown or `meta` family (the endpoint returns 422), and the repository applies the filters before random ordering.
 - Generated drills go through `coach_orchestration_service` → `drill_generation_service` → `core/generator/`. They fall back to template drills when no provider is available.
 - The streaming endpoint returns server-sent events; the generator yields framework-free strings and the endpoint wraps them.
 
