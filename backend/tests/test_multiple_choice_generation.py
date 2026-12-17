@@ -497,7 +497,7 @@ def _random_request(count: int) -> MultipleChoiceDrillsRequest:
 async def test_a_random_set_fans_out_one_concurrent_call_per_question_from_different_angles() -> None:
     import threading
 
-    from app.core.generator.mcq_prompt import QUESTION_ANGLES
+    from app.core.generator.mcq import QUESTION_ANGLES
 
     count = 3
     # Every call waits for the others: sequential calls would time the barrier out.

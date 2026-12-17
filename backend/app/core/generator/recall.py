@@ -1,4 +1,10 @@
-"""Skill-map drill generation: LLM drills, fallbacks and streaming."""
+"""Total recall card generation (skill-map drills): the prompt, LLM drills, fallbacks and streaming.
+
+The prompt text is :data:`PIECES`; :func:`build_generator_context` picks the keys, fills the
+placeholders and builds the payload. The rest of this module runs the calls (batch and streamed),
+turns each reply into a drill and supplies template fallbacks. Its helpers are
+:mod:`prompts`, :mod:`inline_notes`, :mod:`code_style` and :mod:`text`.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +30,7 @@ from app.core.focused_core_algorithm_cards import (
 from app.contracts.coaching import SkillMapDrillsRequest, SkillMapNode, TemplateMode
 from app.core.taxonomy import slugify
 from app.core.llm import LlmUnavailableError, stream_openai_text
+from app.core.generator.prompt_pieces import Pieces, render
 from app.core.generator.types import (
     CORE_SHAPE_TEMPLATE_KEY,
     GeneratorContext,
@@ -65,6 +72,84 @@ from app.core.generator.prompts import (
     template_prompt_map,
     template_targets_for_drill,
 )
+
+
+# ─── What to ask the model ───
+# Recall-card prompt text, as named pieces (see :mod:`app.core.generator.prompt_pieces`).
+# ``build_generator_context`` picks the keys and fills the placeholders.
+
+PIECES: Pieces = {
+    "role": "You generate focused Python practice cards for coding interview preparation.",
+    "shape": (
+        'Return only a top-level JSON object shaped exactly like {"drills": [...]}. '
+        "The drills array must contain exactly the requested count of objects with keys "
+        "id, title, difficulty, prompt, templatePrompts, templateTargets, solution, missing, hint, tags. "
+        "Do not return a single drill object without the drills wrapper."
+    ),
+    "coverage": (
+        "Generate exactly one drill for each skillMap entry, in the same order as the skillMap array. "
+        "Do not generate a second drill for any pattern until every provided skillMap entry has one drill."
+    ),
+    "focused": (
+        "For questionType skill-map-targeted, treat each skillMap entry as target-locked: "
+        "preserve order, use exactly the provided pattern and first method, keep prompt <= 8 words, "
+        "hint <= 12 words, and make the target a reusable 4-8 line skeleton rather than a story problem."
+    ),
+    "move": "Each drill must teach one reusable LeetCode move from the provided skill map, not a story problem.",
+    "playlist": (
+        "If a skillMap entry has questionTitle, generate for that exact question title and keep the returned title exactly equal to questionTitle. "
+        "For those playlist entries, treat pattern as the core algorithm shape and methods as implementation hints."
+    ),
+    "variety": (
+        "Use the generationSeed and shuffled method order to vary titles, snippets, missing lines, and selected methods across calls. "
+        "Make them concise and pattern-first. Prioritize patterns with low readiness or high error rates, "
+        "then fill remaining slots across remaining patterns."
+    ),
+    "missing": "The solution must include exactly one '{{missing}}' placeholder, and missing must be the exact code that replaces it.",
+    "prompt-length": "The prompt must be very short: {prompt_words} words or fewer.",
+    "targets": "templateTargets may include algorithm, coreShape, and inline.",
+    "core-shape": (
+        "The coreShape target is a question-specific reusable skeleton worth memorizing beneath the full solution. "
+        "coreShape must remove story glue, setup clutter, and one-off wrapper code when those are not part of the reusable algorithm. "
+        "For nested DFS/backtracking, prefer the helper skeleton itself, such as def dfs(i): with base case, skip/take branches, recurse, and undo. "
+        "For other patterns, keep the minimal loop/recurrence/frontier/boundary skeleton that transfers to nearby LeetCode problems. "
+        "coreShape must still be Python-like and executable when practical, but it may use generic names like n, path, state, left, right, or record(path)."
+    ),
+    "inline": (
+        "Inline is a separate progressive helper layer. If you include templateTargets.inline, it should be the algorithm target with one aligned conceptual task for every nonempty code line. "
+        "Any comments or explanatory notes in generated targets should be short '#' comments or aligned side-notes so the UI can render them only in Inline mode. "
+        "Each Inline task should gently describe what the user should accomplish next without revealing exact code, identifiers, or syntax. "
+        "Inline tasks must be one concise sentence of 16 words or fewer and include the function signature, routine temporaries, guards, assignments, returns, and loop headers. "
+        "Never use generic notes like 'update state for next decision', 'move through core step', or 'return final answer'. "
+        "Decision notes must avoid legacy mode labels."
+    ),
+    "pep8": (
+        "All generated Python targets must follow PEP 8: 4-space indentation, snake_case names, spaces around operators, spaces after commas, "
+        "and readable names like queue, output, and neighbor instead of q, out, and ngbr."
+    ),
+    "specimen-style": "{specimen_style}",
+    "template-targets": (
+        "When you return templateTargets, make algorithm the full specimen, coreShape the memorized skeleton, and inline the annotated full specimen."
+    ),
+    "template-prompts": (
+        "templatePrompts must be an object keyed by algorithm, coreShape, and inline when those targets are provided. "
+        "Each templatePrompts value should briefly say why the pattern helps and then name the key move. "
+        "For example, a binary search prompt should feel like 'exploit sorted data; discard half each step.' "
+        "Keep each templatePrompts value concise, ideally {template_prompt_min_words} to {prompt_words} words, "
+        "and make it describe the exact provided template target, not a legacy or story prompt."
+    ),
+    "snippets": "Keep snippets short enough to memorize, but realistic enough to reuse in senior-level interviews.",
+    "tags": (
+        "Tags must include 'skill-map' and a slug for the pattern. "
+        "For playlist entries, also include the playlistSlug and a slug for the questionTitle."
+    ),
+}
+PROMPT_KEYS = (
+    "role", "shape", "coverage", "move", "playlist", "variety", "missing", "prompt-length", "targets", "core-shape", "inline",
+    "pep8", "specimen-style", "template-targets", "template-prompts", "snippets", "tags",
+)
+# A focused (skill-map-targeted) deck locks each entry to its target, right after coverage.
+PROMPT_KEYS_FOCUSED = PROMPT_KEYS[:3] + ("focused",) + PROMPT_KEYS[3:]
 
 
 def _focused_source_method(source_node: Any) -> str:
@@ -327,53 +412,14 @@ def build_generator_context(
     active_tuning = tuning or GeneratorTuning()
     playlist_request = is_playlist_request(body)
     focused_request = is_focused_request(body)
-    focused_rule = (
-        "For questionType skill-map-targeted, treat each skillMap entry as target-locked: "
-        "preserve order, use exactly the provided pattern and first method, keep prompt <= 8 words, "
-        "hint <= 12 words, and make the target a reusable 4-8 line skeleton rather than a story problem. "
-        if focused_request
-        else ""
-    )
-    system_prompt = (
-        "You generate focused Python practice cards for coding interview preparation. "
-        "Return only a top-level JSON object shaped exactly like {\"drills\": [...]}. "
-        "The drills array must contain exactly the requested count of objects with keys "
-        "id, title, difficulty, prompt, templatePrompts, templateTargets, solution, missing, hint, tags. "
-        "Do not return a single drill object without the drills wrapper. "
-        "Generate exactly one drill for each skillMap entry, in the same order as the skillMap array. "
-        "Do not generate a second drill for any pattern until every provided skillMap entry has one drill. "
-        f"{focused_rule}"
-        "Each drill must teach one reusable LeetCode move from the provided skill map, not a story problem. "
-        "If a skillMap entry has questionTitle, generate for that exact question title and keep the returned title exactly equal to questionTitle. "
-        "For those playlist entries, treat pattern as the core algorithm shape and methods as implementation hints. "
-        "Use the generationSeed and shuffled method order to vary titles, snippets, missing lines, and selected methods across calls. "
-        "Make them concise and pattern-first. Prioritize patterns with low readiness or high error rates, "
-        "then fill remaining slots across remaining patterns. "
-        "The solution must include exactly one '{{missing}}' placeholder, and missing must be the exact code that replaces it. "
-        f"The prompt must be very short: {active_tuning.output.concise_prompt_words} words or fewer. "
-        "templateTargets may include algorithm, coreShape, and inline. "
-        "The coreShape target is a question-specific reusable skeleton worth memorizing beneath the full solution. "
-        "coreShape must remove story glue, setup clutter, and one-off wrapper code when those are not part of the reusable algorithm. "
-        "For nested DFS/backtracking, prefer the helper skeleton itself, such as def dfs(i): with base case, skip/take branches, recurse, and undo. "
-        "For other patterns, keep the minimal loop/recurrence/frontier/boundary skeleton that transfers to nearby LeetCode problems. "
-        "coreShape must still be Python-like and executable when practical, but it may use generic names like n, path, state, left, right, or record(path). "
-        "Inline is a separate progressive helper layer. If you include templateTargets.inline, it should be the algorithm target with one aligned conceptual task for every nonempty code line. "
-        "Any comments or explanatory notes in generated targets should be short '#' comments or aligned side-notes so the UI can render them only in Inline mode. "
-        "Each Inline task should gently describe what the user should accomplish next without revealing exact code, identifiers, or syntax. "
-        "Inline tasks must be one concise sentence of 16 words or fewer and include the function signature, routine temporaries, guards, assignments, returns, and loop headers. "
-        "Never use generic notes like 'update state for next decision', 'move through core step', or 'return final answer'. "
-        "Decision notes must avoid legacy mode labels. "
-        "All generated Python targets must follow PEP 8: 4-space indentation, snake_case names, spaces around operators, spaces after commas, and readable names like queue, output, and neighbor instead of q, out, and ngbr. "
-        f"{specimen_style_prompt(body.specimenTuning)} "
-        "When you return templateTargets, make algorithm the full specimen, coreShape the memorized skeleton, and inline the annotated full specimen. "
-        "templatePrompts must be an object keyed by algorithm, coreShape, and inline when those targets are provided. "
-        "Each templatePrompts value should briefly say why the pattern helps and then name the key move. "
-        "For example, a binary search prompt should feel like 'exploit sorted data; discard half each step.' "
-        f"Keep each templatePrompts value concise, ideally {max(8, active_tuning.output.concise_prompt_words - 4)} to {active_tuning.output.concise_prompt_words} words, "
-        "and make it describe the exact provided template target, not a legacy or story prompt. "
-        "Keep snippets short enough to memorize, but realistic enough to reuse in senior-level interviews. "
-        "Tags must include 'skill-map' and a slug for the pattern. "
-        "For playlist entries, also include the playlistSlug and a slug for the questionTitle."
+    system_prompt = render(
+        PIECES,
+        PROMPT_KEYS_FOCUSED if focused_request else PROMPT_KEYS,
+        {
+            "prompt_words": active_tuning.output.concise_prompt_words,
+            "template_prompt_min_words": max(8, active_tuning.output.concise_prompt_words - 4),
+            "specimen_style": specimen_style_prompt(body.specimenTuning),
+        },
     )
 
     rng = random.SystemRandom()

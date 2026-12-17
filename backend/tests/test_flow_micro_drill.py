@@ -13,6 +13,8 @@ def stored(monkeypatch):
         return {"id": f"{fields['modality']}-1", **fields}
 
     monkeypatch.setattr(service.exercise_repository, "insert_exercise", insert_exercise)
+    # Retries without waiting.
+    monkeypatch.setattr(service.microdrill, "RETRY_DELAYS_SECONDS", (0.0, 0.0))
     return items
 
 
@@ -25,7 +27,7 @@ async def test_flow_micro_drill_reconstructs_solution_and_preserves_focus(monkey
         captured["system_prompt"] = prompt
         captured.update(payload)
         return {"prompt": "Return the updated total.", "template": "def add(total, value):\n    return ___ + ___", "answers": ["total", "value"], "language": "python"}
-    monkeypatch.setattr(service, "call_llm_json", generate)
+    monkeypatch.setattr(service, "call_llm_json_with", generate)
     result = await service.generate_flow_micro_drill(FlowMicroDrillRequest(
         cardTitle="Sum",
         prompt="Add",
@@ -57,7 +59,7 @@ async def test_flow_micro_drill_reconstructs_solution_and_preserves_focus(monkey
 @pytest.mark.parametrize("payload", [None, {}, {"prompt": "Task", "template": "return ___", "answers": []}, {"prompt": "Task", "template": "return ___", "answers": ["a\nb"]}])
 async def test_invalid_generation_is_retryable(monkeypatch, payload):
     monkeypatch.setattr(service, "llm_provider_available", lambda _: True)
-    monkeypatch.setattr(service, "call_llm_json", lambda *args: payload)
+    monkeypatch.setattr(service, "call_llm_json_with", lambda *args: payload)
     with pytest.raises(service.MicroDrillGenerationError) as error:
         await service.generate_flow_micro_drill(FlowMicroDrillRequest(cardTitle="Sum", prompt="Add", target="return a + b"))
     assert str(error.value)

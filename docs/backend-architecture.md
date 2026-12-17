@@ -72,7 +72,7 @@ Top-level modules:
 | Grading (every modality) | `services/evaluation/` (`pipeline`, `context`, `contexts/{mcq,code}`, `jev`, `verdict`, `feedback`), `core/jev/client.py`, `services/jev_gateway.py`, `core/signals/` (`base`, `definitions`, `deterministic`, `spec`, `seed`, `defaults`, one module per modality), `core/code_checks.py`, `core/feedback_writer.py`, `services/signal_registry_service.py`, `domain/feedback_builder.py`. See [grading.md](grading.md) |
 | `/admin` | `services/signal_admin_service.py`, `services/app_settings_service.py`, `domain/signal_definition_rules.py`, `repositories/signal_definition_repository.py`, `repositories/app_setting_repository.py`, `endpoints/admin.py` |
 | Questions | `contracts/question_rows.py` (question tables per modality, `CodeQuestion` and its content hash), `repositories/question_repository.py` (`SUBMISSION_WITH_QUESTION` reader join, `link_question` on write), `repositories/exercise_repository.py` (`microdrill_question` / `ladder_question`, written when generated), `repositories/multiple_choice_repository.py` (`mcq_question`) |
-| Drills | `services/drill_generation_service.py` and `core/generator/` (generated cards and MCQs, split into `mcq`, `mcq_prompt`, `skill_map`, `prompts`, `inline_notes`, `code_style`, `text`, `types`), `services/problem_practice_service.py` (catalog drills), `services/micro_drill_service.py`, `services/sliding_window_ladder_service.py`, `services/inline_completion_service.py` |
+| Drills | `core/generator/`, one module per generated question type: `recall` (total recall cards; helpers `prompts`, `inline_notes`, `code_style`, `text`), `mcq`, `microdrill`, `ladder`, plus `prompt_pieces` and `types`. See [Generating questions](#generating-questions). The services store and serve them: `services/drill_generation_service.py`, `services/micro_drill_service.py`, `services/sliding_window_ladder_service.py`. Also `services/problem_practice_service.py` (catalog drills) and `services/inline_completion_service.py` |
 | Coach orchestration | `services/coach_orchestration_service.py` wires persistence callbacks into the drill and feedback services |
 | Adaptive flow | `services/flow_control.py` reads saved submissions through `repositories/coach_repository.py` and owns mastery, next modality, next anchor, and generation context |
 | Catalog content | `core/core_algorithm_catalog.py`, `core/core_algorithms.py` and `core/core_meta.py` (answer bank), `core/static_playlists.py`, `core/taxonomy_catalog.py`, `core/taxonomy.py` (slugs and aliases), `services/unified_catalog_service.py`, `services/catalog_service.py` |
@@ -98,10 +98,25 @@ Generated MCQs, microdrills and Ladder rungs are stored when they are generated,
 
 ### MCQ generation: `POST /api/coach/multiple-choice-drills`
 
-- `core/generator/mcq_prompt.py` builds what to ask; `core/generator/mcq.py` runs the calls and validates each card; `core/llm.complete_json_with_fallback` owns retries and the provider chain.
+- `core/generator/mcq.py` builds what to ask (its `PIECES`), runs the calls and validates each card; `core/llm.complete_json_with_fallback` owns retries and the provider chain.
 - A **random** set fans out into one concurrent call per question, each from a different angle (invariant, edge case, state update, common bug, tradeoff), so it takes about as long as one question. A **progressive** set (a Socratic chain) stays one call. A bad reply retries only its own question; the set fails only when a question still has no valid card.
 - The model is asked only for what the server can't derive (`title`, `skill`, `question`, `choices`, `correctChoiceId`, `explanation`).
 - Calls use the MCQ model from Admin → Settings → Generation (defaulting to `COACH_MCQ_*_MODEL`, Claude Haiku), via `LlmCall.models`; an unavailable model falls back to the provider model.
+
+### Generating questions
+
+Each generated question type has one module in `core/generator/`. It owns everything about asking the model for that type: the prompt text, the payload, the call settings (tokens, timeout, temperature) and the check on the reply. The services only add what services do: the availability guard, picking the provider, storing the question and the API response.
+
+| Type | Module | Entry point | Reply check | Retries |
+|---|---|---|---|---|
+| Total recall cards | `recall` | `build_generator_context` (prompt and payload), then batch or streamed calls | `_process_raw_drill`, template fallbacks | its own streaming fallback |
+| MCQ | `mcq` | `question_request` / `progressive_set_request` | `_process_multiple_choice_card` | `complete_json_with_fallback` |
+| Microdrill | `microdrill` | `generate` | `parse` | `complete_json_with_fallback` |
+| Ladder rung | `ladder` | `generate` | `parse` (also rejects a repeat of a recent question) | two tries per provider; the second adds the `retry` piece |
+
+Ghost reps and the catalog decks aren't generated: ghost reuses the recall card, and decks are handwritten (`core/focused_core_algorithm_cards.py`, `core/static_playlists.py`).
+
+**Prompt text is data.** Each module keeps its prompt in `PIECES`, a mapping of named pieces with `{placeholder}`s, and builds its system prompt with `prompt_pieces.render(PIECES, keys, values)`. The code picks keys (`source.card`, `phase.challenge`, `retry`) and fills values (`{angle}`, `{contract}`, `{prompt_words}`) but writes no prose, which `tests/test_prompt_pieces.py` checks. Any brace that isn't a lowercase `{name}` is literal, so JSON shapes and `{{missing}}` are written as the model sees them. The point is that the pieces can move into the database later without touching the generators: a store only has to return the same mapping. Two kinds of text stay as code for now, because they're filled into pieces: MCQ's `QUESTION_ANGLES` and the ladder's `RUNGS`.
 
 ### What went into and out of the models
 

@@ -108,6 +108,6 @@ async def test_micro_drill_wraps_provider_crashes(monkeypatch) -> None:
     def crash(*_args):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(micro_drill_service, "call_llm_json", crash)
+    monkeypatch.setattr(micro_drill_service, "call_llm_json_with", crash)
     with pytest.raises(micro_drill_service.MicroDrillGenerationError, match="failed"):
         await micro_drill_service.generate_flow_micro_drill(FlowMicroDrillRequest(cardTitle="t", prompt="p", target="x"))
