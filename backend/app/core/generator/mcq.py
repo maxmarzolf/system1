@@ -1,14 +1,17 @@
-"""Multiple-choice question generation: run the LLM requests, validate each card, persist.
+"""Multiple-choice question generation: the prompt, the LLM requests, validating each card.
 
-Concerns live apart:
-
-- what to ask the model is :mod:`app.core.generator.mcq_prompt`;
+- what to ask the model is :data:`PIECES`, assembled by :func:`question_request` (one question
+  from one angle) and :func:`progressive_set_request` (a whole Socratic chain);
 - retries and the provider chain are :func:`app.core.llm.complete_json_with_fallback`;
-- this module coordinates them and validates each card (:func:`_process_multiple_choice_card`).
+- each card is validated by :func:`_process_multiple_choice_card`.
 
 A random set fans out into one concurrent call per question, so it takes about as long as one
-question. A progressive set (a Socratic chain) stays one call. Each card's LLM exchanges,
-failed attempts included, are captured and handed to the persist callback with it.
+question. A progressive set (a Socratic chain) stays one call, because each question has to
+build on the one before it. Each card's LLM exchanges, failed attempts included, are captured
+and handed to the persist callback with it.
+
+The model is asked only for what the server cannot derive: ``id``, ``tags``, ``pattern`` and
+``difficulty`` are set from the request by :func:`_process_multiple_choice_card`.
 """
 
 from __future__ import annotations
@@ -17,16 +20,159 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
 from app.contracts.coaching import MultipleChoiceDrillsRequest, MultipleChoiceDrillsResponse, SkillMapNode
 from app.core.taxonomy import slugify
 from app.core.llm import CallJson, LlmCall, LlmUnavailableError, call_llm_json_with, capture_llm_exchanges, complete_json_with_fallback
-from app.core.generator.mcq_prompt import McqLlmRequest, progressive_set_request, question_request
+from app.core.generator import common
+from app.core.generator.prompt_pieces import Pieces, render
 from app.core.generator.types import MultipleChoiceQuestionPayload
 from app.core.generator.code_style import normalize_python_markdown_display
+
+# ─── What to ask the model ───
+
+PIECES: Pieces = {
+    **common.PIECES,
+    "role.single": "You write one multiple-choice card for algorithm pattern recognition and reasoning.",
+    "role.set": "You write multiple-choice cards for algorithm pattern recognition and reasoning.",
+    "fields": (
+        'title (short, pattern-first), skill (the one supplied method it tests), question, '
+        'choices (exactly four objects {"id": "A"|"B"|"C"|"D", "text": "..."}), correctChoiceId, '
+        "and explanation (why the answer is right, one or two sentences)"
+    ),
+    "shape.single": 'Return only a JSON object shaped like {"drill": {...}} where the drill has {fields}.',
+    "shape.set": 'Return only a JSON object shaped like {"drills": [...]} with exactly the requested count, where each drill has {fields}.',
+    "source.skill-map": (
+        "Anchor each drill on one specific method supplied in the skill map. "
+        "Set the drill's skill field to that exact method and isolate the decision that demonstrates it."
+    ),
+    "source.card": (
+        "Anchor every drill on the provided specimenContext. The specimen prompt and target code are the source of truth. "
+        "Questions should test why that exact specimen works: its invariant, state variables, loop or branch decisions, boundary handling, and likely implementation mistakes. "
+        "Do not drift into unrelated LeetCode problems or generic pattern trivia unless it directly explains the specimen."
+    ),
+    "source.algorithm": (
+        "Anchor each drill on the named algorithm pattern itself, not on an individual LeetCode problem. "
+        "Questions must test the broader algorithm pattern, invariant, tradeoff, state choice, boundary condition, or debugging insight, not a specific core algorithm memorized fact."
+    ),
+    "focus.missed-lines": (
+        "The provided specimenContext includes missed lines from the learner's prior recall attempt. "
+        "Treat those missed lines as the remediation target. Test why a missed line exists, what bug the drift causes, how to repair it, or what invariant it protects."
+    ),
+    "focus.attempts": (
+        "It also includes recentAttempts across recall, ghost, MCQ, and microdrill plus a weaknessSummary. "
+        "Use that cross-modality evidence to address the most persistent unresolved weakness, and avoid repeating recent questions."
+    ),
+    "phase.challenge": (
+        "The learner is proficient in this card space. Increase the challenge with an edge case, transfer case, competing invariant, tradeoff, or subtle bug, "
+        "while remaining strictly grounded in the same specimen and algorithm space. Do not switch to a different card."
+    ),
+    "phase.remediate": "Keep the question narrow and corrective before adding novelty.",
+    "angle": "Test {angle}; other cards in the same set cover other angles, so stay on this one.",
+    "chain": (
+        "Order the drills as a Socratic chain. Drill 1 should establish the key idea. "
+        "Each later drill must build directly on the immediately previous drill by deepening, challenging, or applying that prior concept. "
+        "The set should still be answerable one question at a time, but the sequence must feel intentionally cumulative."
+    ),
+    "style": (
+        "Prefer code-centered questions: show a compact Python snippet, loop condition, state update, return line, or one-line mutation when that makes the algorithm idea concrete; "
+        "a purely conceptual question is fine about one time in four. "
+        "Any Python snippets must be fenced as ```python blocks. "
+        "Keep snippets compact: at most 4 short lines in the question, and at most one short line per choice. "
+        "Make distractors plausible for adjacent patterns or common code-level mistakes."
+    ),
+    "difficulty.single": "Use the requested difficulty.",
+    "difficulty.set": "Use the requested difficulty for every drill.",
+}
+
+# One per question in a random set, cycled for larger sets, so parallel calls don't converge.
+# Filled into the "angle" piece.
+QUESTION_ANGLES = (
+    "the invariant the code maintains",
+    "a boundary or edge case",
+    "a state update or loop decision",
+    "a common implementation bug and how to repair it",
+    "complexity, or a tradeoff against an adjacent approach",
+)
+
+# Output budgets: generous for one question with a short snippet, scaled for a chain.
+SINGLE_QUESTION_MAX_TOKENS = 1200
+PER_QUESTION_MAX_TOKENS = 900
+CALL = LlmCall(timeout_seconds=60, temperature=0.7)
+
+
+@dataclass(frozen=True)
+class McqLlmRequest:
+    system_prompt: str
+    payload: dict[str, Any]
+    max_tokens: int
+
+
+def _focus_keys(body: MultipleChoiceDrillsRequest) -> list[str]:
+    """The learner pieces for a card-sourced request: missed lines, attempts, phase."""
+    if body.sourceMode != "card" or not body.specimen or not body.specimen.focus:
+        return []
+    focus = body.specimen.focus
+    keys = []
+    if focus.missedLines:
+        keys.append("focus.missed-lines")
+    if focus.recentAttempts or focus.weaknessSummary:
+        keys.append("focus.attempts")
+    if focus.phase in {"challenge", "mastered"}:
+        keys.append("phase.challenge")
+    elif focus.phase == "remediate":
+        keys.append("phase.remediate")
+    return keys
+
+
+def _prompt(body: MultipleChoiceDrillsRequest, *, single: bool, angle: str = "") -> str:
+    variant = "single" if single else "set"
+    keys = [
+        f"role.{variant}", "common.data-guard", f"shape.{variant}", f"source.{body.sourceMode}", *_focus_keys(body),
+        "angle" if single else "chain", "style", "common.pep8", f"difficulty.{variant}",
+    ]
+    return render(PIECES, keys, {"fields": PIECES["fields"], "angle": angle})
+
+
+def _skill_map_entry(node: SkillMapNode) -> dict[str, Any]:
+    return {"pattern": node.algorithm, "methods": node.skills, "patternSlug": slugify(node.algorithm)}
+
+
+def _base_payload(body: MultipleChoiceDrillsRequest, difficulty: str, seed: str) -> dict[str, Any]:
+    return {
+        "difficulty": difficulty,
+        "sourceMode": body.sourceMode,
+        "flowMode": body.flowMode,
+        "generationSeed": seed,
+        "specimenContext": body.specimen.model_dump() if body.sourceMode == "card" and body.specimen else None,
+    }
+
+
+def question_request(
+    body: MultipleChoiceDrillsRequest, node: SkillMapNode, index: int, difficulty: str, seed: str
+) -> McqLlmRequest:
+    """One question, from the angle at ``index``, about ``node``."""
+    angle = QUESTION_ANGLES[index % len(QUESTION_ANGLES)]
+    payload = {**_base_payload(body, difficulty, f"{seed}-{index + 1}"), "angle": angle, "skillMap": [_skill_map_entry(node)]}
+    return McqLlmRequest(_prompt(body, single=True, angle=angle), payload, SINGLE_QUESTION_MAX_TOKENS)
+
+
+def progressive_set_request(
+    body: MultipleChoiceDrillsRequest, nodes: list[SkillMapNode], difficulty: str, seed: str
+) -> McqLlmRequest:
+    """A Socratic chain of ``body.count`` questions, in one call."""
+    payload = {
+        **_base_payload(body, difficulty, seed),
+        "count": body.count,
+        "skillMap": [_skill_map_entry(node) for node in nodes],
+    }
+    return McqLlmRequest(_prompt(body, single=False), payload, PER_QUESTION_MAX_TOKENS * body.count + 300)
+
+
+# ─── Running the requests and checking each card ───
 
 LlmExchanges = list[dict[str, Any]]
 PersistGenerated = Callable[
@@ -185,7 +331,7 @@ async def generate_multiple_choice_drills_response(
     first_label = candidates[0][1]
     run_options = {
         "providers": providers,
-        "call": call or LlmCall(timeout_seconds=60, temperature=0.7),
+        "call": call or CALL,
         "call_json": call_llm_json,
         "retry_delays_seconds": retry_delays_seconds,
     }

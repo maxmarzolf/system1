@@ -215,6 +215,8 @@ def test_problem_drills_endpoint_routes_by_tag(client, monkeypatch) -> None:
         return {"drills": [], "llmUsed": False}
 
     async def random(count, *, core_families_only=False, family_slugs=None):
+        if "meta" in (family_slugs or []):
+            raise problem_practice_service.UnknownFamiliesError("Unknown core algorithm families: meta")
         seen.append(f"random:{count}:{core_families_only}:{family_slugs}")
         return {"drills": [], "llmUsed": False}
 
@@ -226,6 +228,11 @@ def test_problem_drills_endpoint_routes_by_tag(client, monkeypatch) -> None:
     assert client.get("/api/coach/problem-drills?coreFamiliesOnly=true&family=graphs&family=heap").status_code == 200
     assert client.get("/api/coach/problem-drills?coreFamiliesOnly=true&family=meta").status_code == 422
     assert seen == ["tag:heap:3", "random:10:False:None", "random:10:True:[]", "random:10:True:['graphs', 'heap']"]
+
+
+async def test_random_deck_refuses_unknown_core_families() -> None:
+    with pytest.raises(problem_practice_service.UnknownFamiliesError, match="meta, origami"):
+        await problem_practice_service.random_problem_drills(5, core_families_only=True, family_slugs=["heap", "origami", "meta"])
 
 
 def test_stream_endpoint_returns_event_stream(client, monkeypatch, skill_map_request) -> None:

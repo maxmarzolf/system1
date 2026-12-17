@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from app.core.generator import prompts, skill_map
+from app.core.generator import prompts, recall
 from app.core.generator import GeneratorRuntime, SkillMapDrillGenerator
 
 
@@ -45,7 +45,7 @@ def stream(skill_map_request, progress_summary, call_llm_json, persisted, availa
 
 
 def test_stream_parser_emits_each_complete_drill_once() -> None:
-    parser = skill_map._DrillStreamParser()
+    parser = recall._DrillStreamParser()
     payload = json.dumps({"drills": [{"id": "a", "s": "x { y } \"q\""}, {"id": "b"}], "note": "{not a drill}"})
     found: list[dict] = []
     for index in range(0, len(payload), 7):
@@ -55,7 +55,7 @@ def test_stream_parser_emits_each_complete_drill_once() -> None:
 
 
 def test_stream_parser_skips_broken_items() -> None:
-    parser = skill_map._DrillStreamParser()
+    parser = recall._DrillStreamParser()
     assert parser.feed('{"drills": [{"id": 1, "x": tru}, {"id": 2}]}') == [{"id": 2}]
 
 
@@ -87,9 +87,9 @@ def sse(*deltas: str) -> list[str]:
 
 
 async def test_stream_uses_openai_streaming(monkeypatch, skill_map_request, progress_summary, llm_drills_payload) -> None:
-    monkeypatch.setattr(skill_map.settings, "coach_openai_api_key", "sk")
+    monkeypatch.setattr(recall.settings, "coach_openai_api_key", "sk")
     text = json.dumps(llm_drills_payload)
-    monkeypatch.setattr(skill_map, "stream_openai_text", lambda *a: iter([text[:40], text[40:]]))
+    monkeypatch.setattr(recall, "stream_openai_text", lambda *a: iter([text[:40], text[40:]]))
     persisted: dict = {}
     events = await collect(stream(skill_map_request, progress_summary, lambda *a: None, persisted))
     assert [event for event, _ in events] == ["drill", "drill", "done"]
@@ -101,19 +101,19 @@ async def test_stream_uses_openai_streaming(monkeypatch, skill_map_request, prog
 async def test_stream_falls_back_to_json_call_when_streaming_breaks(
     monkeypatch, skill_map_request, progress_summary, llm_drills_payload
 ) -> None:
-    monkeypatch.setattr(skill_map.settings, "coach_openai_api_key", "sk")
+    monkeypatch.setattr(recall.settings, "coach_openai_api_key", "sk")
 
     def broken(*_args):
         raise OSError("connection reset")
         yield ""  # pragma: no cover
 
-    monkeypatch.setattr(skill_map, "stream_openai_text", broken)
+    monkeypatch.setattr(recall, "stream_openai_text", broken)
     events = await collect(stream(skill_map_request, progress_summary, lambda *a: llm_drills_payload, {}))
     assert events[-1] == ("done", {"count": 2, "llmUsed": True})
 
 
 async def test_stream_fills_missing_drills_from_fallback(monkeypatch, skill_map_request, progress_summary) -> None:
-    monkeypatch.setattr(skill_map.settings, "coach_openai_api_key", "")
+    monkeypatch.setattr(recall.settings, "coach_openai_api_key", "")
     persisted: dict = {}
     events = await collect(stream(skill_map_request, progress_summary, lambda *a: {"drills": [{"bad": 1}]}, persisted))
     assert events[-1] == ("done", {"count": 2, "llmUsed": False})
@@ -121,7 +121,7 @@ async def test_stream_fills_missing_drills_from_fallback(monkeypatch, skill_map_
 
 
 async def test_stream_reports_generation_errors(monkeypatch, skill_map_request, progress_summary) -> None:
-    monkeypatch.setattr(skill_map.settings, "coach_openai_api_key", "")
+    monkeypatch.setattr(recall.settings, "coach_openai_api_key", "")
 
     def explode(*_args):
         raise RuntimeError("boom")

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.contracts.coaching import (  # noqa: F401  (re-exported API schemas)
     FlowAttemptContext,
+    FlowMicroDrillRequest,
     GameMode,
     MultipleChoiceCard,
     MultipleChoiceChoice,
@@ -16,6 +17,8 @@ from app.contracts.coaching import (  # noqa: F401  (re-exported API schemas)
     MultipleChoiceSpecimenFocusLine,
     SkillMapDrillsRequest,
     SkillMapNode,
+    SlidingWindowLadderAttempt,
+    SlidingWindowLadderRequest,
     SubmissionModality,
     TemplateMode,
 )
@@ -292,21 +295,6 @@ class AdminResetPracticeHistoryResponse(BaseModel):
     after: dict[str, int] = {}
 
 
-class FlowMicroDrillRequest(BaseModel):
-    cardTitle: str
-    prompt: str
-    target: str = Field(min_length=1)
-    focus: str = ""
-    rep: int = Field(default=1, ge=1)
-    phase: Literal["establish", "remediate", "consolidate", "challenge", "mastered"] = "establish"
-    proficiency: int = Field(default=0, ge=0, le=100)
-    weaknessSummary: str = ""
-    recentAttempts: list[FlowAttemptContext] = Field(default_factory=list, max_length=8)
-    # The card's tags; the stored drill is filed under their algorithm.
-    tags: list[str] = Field(default_factory=list)
-    llmProvider: str = "openai"
-
-
 class FlowMicroDrillResponse(BaseModel):
     # The stored generated exercise; submit it as exerciseId so the answer is graded against it.
     id: str = ""
@@ -314,25 +302,6 @@ class FlowMicroDrillResponse(BaseModel):
     language: str
     template: str
     solution: str
-
-
-class SlidingWindowLadderAttempt(BaseModel):
-    rungIndex: int = Field(ge=0, le=4)
-    successful: bool
-    strength: str = Field(default="", max_length=400)
-    weakness: str = Field(default="", max_length=400)
-    question: str = Field(default="", max_length=500)
-
-
-class SlidingWindowLadderRequest(BaseModel):
-    cardTitle: str = Field(min_length=1, max_length=200)
-    cardPrompt: str = Field(default="", max_length=3000)
-    cardTarget: str = Field(default="", max_length=8000)
-    technique: Literal["fixed", "variable"]
-    rungIndex: int = Field(ge=0, le=4)
-    rep: int = Field(ge=1, le=10)
-    recentAttempts: list[SlidingWindowLadderAttempt] = Field(default_factory=list, max_length=8)
-    llmProvider: str = ""
 
 
 class SlidingWindowLadderResponse(BaseModel):

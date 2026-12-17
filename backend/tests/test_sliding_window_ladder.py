@@ -32,7 +32,7 @@ async def test_fixed_ladder_rewrites_each_question_with_card_and_recent_attempts
             "solution": "def add_char(counts, ch):\n    counts[ch] = counts.get(ch, 0) + 1",
         }
 
-    monkeypatch.setattr(service, "call_llm_json", generate)
+    monkeypatch.setattr(service, "call_llm_json_with", generate)
     result = await service.generate_ladder_question(SlidingWindowLadderRequest(
         cardTitle="567. Permutation in String",
         cardPrompt="Find a permutation",
@@ -74,7 +74,7 @@ async def test_variable_ladder_uses_valid_shrink_contract(monkeypatch):
             "solution": "def shortest(nums, target):\n    total = 0\n    best = len(nums) + 1\n    left = 0\n    for right, value in enumerate(nums):\n        total += value\n        while total >= target:\n            best = min(best, right - left + 1)\n            total -= nums[left]\n            left += 1\n    return 0 if best > len(nums) else best",
         }
 
-    monkeypatch.setattr(service, "call_llm_json", generate)
+    monkeypatch.setattr(service, "call_llm_json_with", generate)
     result = await service.generate_ladder_question(SlidingWindowLadderRequest(
         cardTitle="209. Minimum Size Subarray Sum", technique="variable", rungIndex=3, rep=1,
     ))
@@ -97,7 +97,7 @@ async def test_ladder_rewrites_a_repeated_question(monkeypatch):
             "solution": "def add_char(counts, ch):\n    counts[ch] = counts.get(ch, 0) + 1",
         }
 
-    monkeypatch.setattr(service, "call_llm_json", generate)
+    monkeypatch.setattr(service, "call_llm_json_with", generate)
     result = await service.generate_ladder_question(SlidingWindowLadderRequest(
         cardTitle="567. Permutation in String", technique="fixed", rungIndex=0, rep=2,
         recentAttempts=[{"rungIndex": 0, "successful": True, "question": "Add a character again."}],
@@ -118,8 +118,21 @@ async def test_ladder_rewrites_a_repeated_question(monkeypatch):
 async def test_invalid_ladder_question_is_retryable(monkeypatch, payload):
     monkeypatch.setattr(service, "resolve_available_llm_provider", lambda _: "openai")
     monkeypatch.setattr(service, "llm_provider_available", lambda _: True)
-    monkeypatch.setattr(service, "call_llm_json", lambda *args: payload)
+    monkeypatch.setattr(service, "call_llm_json_with", lambda *args: payload)
     with pytest.raises(service.LadderGenerationError):
         await service.generate_ladder_question(SlidingWindowLadderRequest(
             cardTitle="567. Permutation in String", technique="fixed", rungIndex=0, rep=1,
         ))
+
+
+@pytest.mark.asyncio
+async def test_ladder_wraps_provider_crashes(monkeypatch):
+    monkeypatch.setattr(service, "resolve_available_llm_provider", lambda _: "openai")
+    monkeypatch.setattr(service, "llm_provider_available", lambda _: True)
+
+    def crash(*_args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(service, "call_llm_json_with", crash)
+    with pytest.raises(service.LadderGenerationError, match="failed"):
+        await service.generate_ladder_question(SlidingWindowLadderRequest(cardTitle="W", technique="fixed", rungIndex=0, rep=1))
