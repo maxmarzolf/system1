@@ -101,3 +101,12 @@ def test_prompts_are_made_of_pieces_only(name, monkeypatch) -> None:
     built = prompts()
     assert built == rendered
     assert used == set(pieces)
+
+
+@pytest.mark.parametrize("name", GENERATORS)
+def test_every_prompt_has_the_common_pieces(name) -> None:
+    from app.core.generator import common
+
+    _pieces, prompts, _filled = GENERATORS[name]
+    for prompt in prompts():
+        assert all(text in prompt for text in common.PIECES.values()), prompt

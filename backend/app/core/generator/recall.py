@@ -30,6 +30,7 @@ from app.core.focused_core_algorithm_cards import (
 from app.contracts.coaching import SkillMapDrillsRequest, SkillMapNode, TemplateMode
 from app.core.taxonomy import slugify
 from app.core.llm import LlmUnavailableError, stream_openai_text
+from app.core.generator import common
 from app.core.generator.prompt_pieces import Pieces, render
 from app.core.generator.types import (
     CORE_SHAPE_TEMPLATE_KEY,
@@ -79,6 +80,7 @@ from app.core.generator.prompts import (
 # ``build_generator_context`` picks the keys and fills the placeholders.
 
 PIECES: Pieces = {
+    **common.PIECES,
     "role": "You generate focused Python practice cards for coding interview preparation.",
     "shape": (
         'Return only a top-level JSON object shaped exactly like {"drills": [...]}. '
@@ -123,10 +125,7 @@ PIECES: Pieces = {
         "Never use generic notes like 'update state for next decision', 'move through core step', or 'return final answer'. "
         "Decision notes must avoid legacy mode labels."
     ),
-    "pep8": (
-        "All generated Python targets must follow PEP 8: 4-space indentation, snake_case names, spaces around operators, spaces after commas, "
-        "and readable names like queue, output, and neighbor instead of q, out, and ngbr."
-    ),
+    "names": "Use readable names like queue, output, and neighbor instead of q, out, and ngbr.",
     "specimen-style": "{specimen_style}",
     "template-targets": (
         "When you return templateTargets, make algorithm the full specimen, coreShape the memorized skeleton, and inline the annotated full specimen."
@@ -145,11 +144,11 @@ PIECES: Pieces = {
     ),
 }
 PROMPT_KEYS = (
-    "role", "shape", "coverage", "move", "playlist", "variety", "missing", "prompt-length", "targets", "core-shape", "inline",
-    "pep8", "specimen-style", "template-targets", "template-prompts", "snippets", "tags",
+    "role", "common.data-guard", "shape", "coverage", "move", "playlist", "variety", "missing", "prompt-length", "targets",
+    "core-shape", "inline", "common.pep8", "names", "specimen-style", "template-targets", "template-prompts", "snippets", "tags",
 )
 # A focused (skill-map-targeted) deck locks each entry to its target, right after coverage.
-PROMPT_KEYS_FOCUSED = PROMPT_KEYS[:3] + ("focused",) + PROMPT_KEYS[3:]
+PROMPT_KEYS_FOCUSED = PROMPT_KEYS[:4] + ("focused",) + PROMPT_KEYS[4:]
 
 
 def _focused_source_method(source_node: Any) -> str:

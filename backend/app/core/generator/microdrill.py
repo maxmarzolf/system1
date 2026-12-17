@@ -13,11 +13,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.contracts.coaching import FlowMicroDrillRequest
+from app.core.generator import common
 from app.core.generator.prompt_pieces import Pieces, render
 from app.core.generator.types import GenerationError
 from app.core.llm import CallJson, LlmCall, call_llm_json_with, complete_json_with_fallback
 
 PIECES: Pieces = {
+    **common.PIECES,
     "role": "Create one self-contained coding reinforcement microdrill based on the supplied card and focus.",
     "anchor": "The card prompt and target are the immutable anchor.",
     "learner": "Use recentAttempts and weaknessSummary to repair the learner's unresolved weakness without repeating a recent task.",
@@ -37,7 +39,9 @@ PIECES: Pieces = {
     ),
     "no-explanation": "No explanation field.",
 }
-PROMPT_KEYS = ("role", "anchor", "learner", "difficulty", "variety", "shape", "blanks", "no-explanation")
+PROMPT_KEYS = (
+    "role", "common.data-guard", "anchor", "learner", "difficulty", "variety", "shape", "blanks", "common.pep8", "no-explanation",
+)
 
 CALL = LlmCall(max_tokens=1800, timeout_seconds=45, temperature=0.7)
 RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.4, 0.8)

@@ -27,6 +27,7 @@ from typing import Any
 from app.contracts.coaching import MultipleChoiceDrillsRequest, MultipleChoiceDrillsResponse, SkillMapNode
 from app.core.taxonomy import slugify
 from app.core.llm import CallJson, LlmCall, LlmUnavailableError, call_llm_json_with, capture_llm_exchanges, complete_json_with_fallback
+from app.core.generator import common
 from app.core.generator.prompt_pieces import Pieces, render
 from app.core.generator.types import MultipleChoiceQuestionPayload
 from app.core.generator.code_style import normalize_python_markdown_display
@@ -34,6 +35,7 @@ from app.core.generator.code_style import normalize_python_markdown_display
 # ─── What to ask the model ───
 
 PIECES: Pieces = {
+    **common.PIECES,
     "role.single": "You write one multiple-choice card for algorithm pattern recognition and reasoning.",
     "role.set": "You write multiple-choice cards for algorithm pattern recognition and reasoning.",
     "fields": (
@@ -78,7 +80,7 @@ PIECES: Pieces = {
     "style": (
         "Prefer code-centered questions: show a compact Python snippet, loop condition, state update, return line, or one-line mutation when that makes the algorithm idea concrete; "
         "a purely conceptual question is fine about one time in four. "
-        "Any Python snippets must be fenced as ```python blocks and follow PEP 8: 4-space indentation, snake_case names, spaces around binary operators, spaces after commas. "
+        "Any Python snippets must be fenced as ```python blocks. "
         "Keep snippets compact: at most 4 short lines in the question, and at most one short line per choice. "
         "Make distractors plausible for adjacent patterns or common code-level mistakes."
     ),
@@ -129,8 +131,8 @@ def _focus_keys(body: MultipleChoiceDrillsRequest) -> list[str]:
 def _prompt(body: MultipleChoiceDrillsRequest, *, single: bool, angle: str = "") -> str:
     variant = "single" if single else "set"
     keys = [
-        f"role.{variant}", f"shape.{variant}", f"source.{body.sourceMode}", *_focus_keys(body),
-        "angle" if single else "chain", "style", f"difficulty.{variant}",
+        f"role.{variant}", "common.data-guard", f"shape.{variant}", f"source.{body.sourceMode}", *_focus_keys(body),
+        "angle" if single else "chain", "style", "common.pep8", f"difficulty.{variant}",
     ]
     return render(PIECES, keys, {"fields": PIECES["fields"], "angle": angle})
 
