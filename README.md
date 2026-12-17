@@ -5,7 +5,6 @@ System 1 is a practice app for coding-interview algorithms. You recall code from
 - **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive **flows** that mix all four modalities.
 - **Journey** (`/`, the home page): a 3D *competency terrain* (each algorithm's average signal score per day, fading 2% a day without practice), a daily work grid, and the full stored evaluation of each submission on any day.
 - **Tune** (`/tune`): personal preferences: choose the core algorithm families in random practice decks, code editor, AI completion, hotkeys.
-- **Evolve** (`/evolve`): run and review the AlphaEvolve MCQ prompt experiment. See [the experiment guide](examples/openevolve_mcq_prompt/README.md).
 - **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults and Total Recall ghost script visibility.
 
 Grading:
@@ -23,7 +22,7 @@ Grading:
 | Frontend | React 19, Vite, TypeScript, react-router, CodeMirror, three.js | 5173 |
 | Backend | Python 3.12, FastAPI, asyncpg (raw SQL) | 3001 |
 | Database | PostgreSQL 16 | 5433 on the host, 5432 in Docker |
-| Runtime | Docker Compose (`flashcard-postgres`, `flashcard-backend`, `flashcard-frontend`, `flashcard-evolve`) | n/a |
+| Runtime | Docker Compose (`flashcard-postgres`, `flashcard-backend`, `flashcard-frontend`) | n/a |
 
 ## Getting started
 
@@ -54,8 +53,6 @@ Configuration lives in `backend/.env` (gitignored). The backend reads it only wh
 | `ADMIN_RESET_TOKEN` | Confirmation token for `npm run reset:practice-history`. |
 
 AI Completion also opens a live coaching WebSocket while a recall answer is being typed or reviewed after submission. The browser connects to `/api/coach/live-coaching`; the backend uses `COACH_OPENAI_API_KEY` (or `OPENAI_API_KEY`). The coaching prompt is in `backend/app/services/live_coach_service.py`, and the panel is in `src/LiveAiCoach.tsx`.
-
-The Evolve page uses a separate Compose service. Run `docker compose up -d --build evolve` to start it; see [the AlphaEvolve guide](examples/openevolve_mcq_prompt/README.md) for setup and run data.
 
 ## How it fits together
 
@@ -99,7 +96,7 @@ Docs ([index](docs/README.md)):
 | `backend/app/services/read_models/` | Journey: daily activity, submissions and competency |
 | `src/api/` | The typed API client: `client.ts` (openapi-fetch typed from the generated `schema.d.ts`, one `ApiError` for every error shape) and `queries.ts` (TanStack Query hooks for shared reads) |
 | `src/app/` | The shell: routes, TopNav, theme and the global styles (`app/styles/`, imported in cascade order) |
-| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the competency terrain), `admin/`, `tune/`, `evolve/` |
+| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the competency terrain), `admin/`, `tune/` |
 | `src/shared/` | Components, helpers, settings and catalogs used by more than one page |
 
 ## API

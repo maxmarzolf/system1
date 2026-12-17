@@ -7,7 +7,7 @@ The tables fall into four groups:
 - **Content catalog:** what you practice. Seeded from code at boot whenever the code catalogs change.
 - **Questions:** the question each answer answered, exactly as asked, one table per question type.
 - **Practice records:** what you did. Written by `POST /api/attempts`.
-- **Signal registry and settings:** how every modality's answers are graded, and the server-side grading, generation and practice settings. Signals are seeded once (insert-if-missing), then owned by `/admin`. See [grading.md](grading.md). The separate `signal_static` table holds a curated skill checklist.
+- **Signal registry and settings:** how every modality's answers are graded, and the server-side grading, generation and practice settings. Signals are seeded once (insert-if-missing), then owned by `/admin`. See [grading.md](grading.md).
 
 ## Entity relationships
 
@@ -182,14 +182,6 @@ erDiagram
         varchar source "jev | deterministic | llm-grader | answer-key"
         varchar model
     }
-    signal_static {
-        varchar signal_key PK "sliding-window-01-01, ..."
-        varchar algorithm_slug
-        smallint section_order
-        text section_title
-        smallint item_order
-        text signal_text
-    }
     signal_definition_revision {
         bigserial id PK
         varchar subject
@@ -263,7 +255,6 @@ Every answer points at the question it answered, in one table per question type.
 
 The registry tables make grading data-driven for every modality. See [backend-architecture.md](backend-architecture.md) for the code side.
 
-- **`signal_static`:** 159 ordered, self-contained sliding-window skill statements in 13 sections, derived from the curated checklist. Each statement has a stable key. This is reference content; it does not change live grading unless a future feature explicitly reads it.
 - **`signal_definition`:** one row per signal, keyed by `(modality, key)`, so modalities can share keys with the same meaning (`nearMiss`, `completionTime`). A signal is either a Jev question (`source = 'jev'`, with a `primitive`) or a deterministic implementation registered in code (`source = 'deterministic'`, with an `implementation` such as `completionTime`). The `signal_definition_source_fields_check` constraint enforces that split.
   - `scope` is `general` (applies to every item of the modality) or an algorithm slug (applies only to that algorithm's items). It is checked in code, not by a foreign key.
   - Signals are archived, never deleted: past evaluations refer to their keys.
@@ -354,3 +345,5 @@ Elapsed time and submission columns:
 - **`0029`** clears catalog rows from any database where an earlier `0028` run copied them, then forces a fresh seed from code. Existing answer snapshots remain untouched.
 - **`0030`** keeps only the original 11 `recall_question` columns, moves catalog metadata into `card`, identifies catalog rows with `target_kind = 'catalog'`, and points playlist items at `recall_question.id`.
 - **`0031`** names the learner-facing text `question` in `recall_question`, `ghost_question`, `microdrill_question`, and `mcq_question`.
+- **`0032`** adds `prompt_questions`, `prompt_revision`, and `prompt_version` for versioned learner-facing question text.
+- **`0033`** drops the unused `signal_static` table.

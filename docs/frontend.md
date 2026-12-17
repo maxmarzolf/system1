@@ -4,7 +4,7 @@ A React 19 + TypeScript app built with Vite (`src/`). It talks to the backend on
 
 ## Pages
 
-Routes are defined in `src/app/routes.tsx`; every page shares `TopNav` (the active page gets an underline). The navbar order lives in `src/app/navPages.ts`: Practice, Journey, Tune, Evolve, Admin. Cmd/Ctrl + A or D moves left or right through that order and wraps at either end (`usePageHotkeys`). Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality from any other page. `PageSweep` draws a faint sweep across the window in the direction of travel.
+Routes are defined in `src/app/routes.tsx`; every page shares `TopNav` (the active page gets an underline). The navbar order lives in `src/app/navPages.ts`: Practice, Journey, Tune, Admin. Cmd/Ctrl + A or D moves left or right through that order and wraps at either end (`usePageHotkeys`). Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality from any other page. `PageSweep` draws a faint sweep across the window in the direction of travel.
 
 | Route | Component | What it does |
 |---|---|---|
@@ -12,7 +12,6 @@ Routes are defined in `src/app/routes.tsx`; every page shares `TopNav` (the acti
 | `/practice` | `features/practice/PracticePage.tsx` | The practice screen: MCQ, Recall and Ghost question types, Inline notes, AI completion, and flows. The card is flat (no frame, header or Previous/Next buttons; its title shows as "TOPIC: …" under the Question or Prompt label) and has no toolbar: Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓), and the navbar shows the current type (or the flow's stage) |
 | `/tune` | `features/tune/TunePage.tsx` | Personal preferences (random deck pool, code editor, AI completion, hotkeys), stored in the browser and saved as you change them. Links to Admin → Settings for everything server-side |
 | `/admin` | `features/admin/AdminPage.tsx` | Grading and generation configuration: a rail of modalities (MCQ, Total Recall, Ghost, Microdrill, Ladder), each with its correctness question, signals by scope, history and Try; plus **Settings** (grading, generation, practice). Practice settings include the Total Recall ghost script switch, which hides inline code suggestions while leaving live coaching on. See [grading.md](grading.md) |
-| `/evolve` | `features/evolve/EvolvePage.tsx` | AlphaEvolve-style prompt runs for MCQ generation |
 
 `/coach-tuning` and `/submission-tuning` redirect to `/tune`; the old `/practice-history` redirects to `/`.
 
@@ -46,7 +45,6 @@ src/
     journey/      /            the competency terrain, the competency list, and the daily work history with its submission detail
     admin/        /admin       signals and settings for every modality
     tune/         /tune        personal preferences
-    evolve/       /evolve      OpenEvolve MCQ-prompt runs (talks to the evolve service on :3002)
   test/           Vitest setup and helpers
 ```
 

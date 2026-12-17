@@ -3,7 +3,6 @@ export const NAV_PAGES = [
   { label: 'Practice', path: '/practice' },
   { label: 'Journey', path: '/' },
   { label: 'Tune', path: '/tune' },
-  { label: 'Evolve', path: '/evolve' },
   { label: 'Admin', path: '/admin' },
 ] as const
 

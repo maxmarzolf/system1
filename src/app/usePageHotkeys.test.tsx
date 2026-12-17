@@ -34,14 +34,14 @@ describe('navPageIndex', () => {
   it('finds a page by path, ignoring a trailing slash', () => {
     expect(navPageIndex('/practice')).toBe(0)
     expect(navPageIndex('/')).toBe(1)
-    expect(navPageIndex('/admin/')).toBe(4)
+    expect(navPageIndex('/admin/')).toBe(3)
     expect(navPageIndex('/nowhere')).toBe(-1)
   })
 })
 describe('usePageHotkeys', () => {
   it('walks left with Cmd+A and wraps from Practice to Admin', () => {
     renderAt('/tune')
-    for (const expected of ['/', '/practice', '/admin', '/evolve', '/tune']) {
+    for (const expected of ['/', '/practice', '/admin', '/tune']) {
       expect(press('a').defaultPrevented).toBe(true)
       expect(path()).toBe(expected)
     }
@@ -49,14 +49,14 @@ describe('usePageHotkeys', () => {
 
   it('walks right with Cmd+D and wraps from Admin to Practice', () => {
     renderAt('/')
-    for (const expected of ['/tune', '/evolve', '/admin', '/practice', '/']) {
+    for (const expected of ['/tune', '/admin', '/practice', '/']) {
       expect(press('D').defaultPrevented).toBe(true)
       expect(path()).toBe(expected)
     }
   })
 
   it('starts adaptive Practice from every other page with Cmd+Enter', () => {
-    for (const source of ['/', '/tune', '/evolve', '/admin', '/elsewhere']) {
+    for (const source of ['/', '/tune', '/admin', '/elsewhere']) {
       const { unmount } = renderAt(source)
       expect(press('Enter').defaultPrevented).toBe(true)
       expect(path()).toBe('/practice')
@@ -83,7 +83,7 @@ describe('usePageHotkeys', () => {
     expect(press('d', {}, field).defaultPrevented).toBe(false)
     expect(path()).toBe('/tune')
     press('d', { metaKey: false, ctrlKey: true })
-    expect(path()).toBe('/evolve')
+    expect(path()).toBe('/admin')
   })
 
   it('ignores other keys and modifiers', () => {

@@ -342,7 +342,7 @@ async def _upgrade_in_subprocess(url: str) -> asyncio.subprocess.Process:
     )
 
 
-async def _fresh_database_upgrades(url: str) -> tuple[str, list[str], list[tuple[int, int]], list[str], bool]:
+async def _fresh_database_upgrades(url: str) -> tuple[str, list[str]]:
     # Two concurrent upgrades (the advisory lock serialises them), then a third.
     processes = [await _upgrade_in_subprocess(url) for _ in range(2)]
     assert [await process.wait() for process in processes] == [0, 0]
@@ -353,45 +353,23 @@ async def _fresh_database_upgrades(url: str) -> tuple[str, list[str], list[tuple
         tables = [row["table_name"] for row in await conn.fetch(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name"
         )]
-        section_counts = [
-            (row["section_order"], row["count"])
-            for row in await conn.fetch(
-                "SELECT section_order, COUNT(*) AS count FROM signal_static GROUP BY section_order ORDER BY section_order"
-            )
-        ]
-        endpoints = [
-            row["signal_text"]
-            for row in await conn.fetch(
-                "SELECT signal_text FROM signal_static WHERE signal_key IN ('sliding-window-01-01', 'sliding-window-13-10') ORDER BY signal_key"
-            )
-        ]
-        section_intro_exists = bool(await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
-            "WHERE table_name = 'signal_static' AND column_name = 'section_intro')"
-        ))
     finally:
         await conn.close()
-    return version, tables, section_counts, endpoints, section_intro_exists
+    return version, tables
 
 
 @pytest.mark.integration
 def test_migrations_run_twice_cleanly_on_a_fresh_database() -> None:
-    version, tables, section_counts, endpoints, section_intro_exists = _run_integration(
+    version, tables = _run_integration(
         lambda: _with_scratch_database(_fresh_database_upgrades)
     )
 
     script = ScriptDirectory.from_config(runner.alembic_config(settings.database_url))
     assert version == script.get_current_head()
-    for table in ("alembic_version", "seed_state", "submission", "recall_question", "signal_definition", "signal_static", "playlist"):
+    for table in ("alembic_version", "seed_state", "submission", "recall_question", "signal_definition", "playlist"):
         assert table in tables
     assert "problem" not in tables
-    assert [count for _section, count in section_counts] == [13, 12, 13, 7, 9, 17, 9, 14, 15, 9, 13, 18, 10]
-    assert sum(count for _section, count in section_counts) == 159
-    assert endpoints == [
-        "A sliding-window candidate answer is a contiguous subarray, substring, or time interval.",
-        "A sliding-window explanation identifies an alternative algorithm for inputs that break the window assumption.",
-    ]
-    assert section_intro_exists is False
+    assert "signal_static" not in tables
     assert not {"problem_skill", "problem_technique", "skill", "technique"} & set(tables)
 
 

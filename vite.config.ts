@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
+  publicDir: 'icons',
   plugins: [react()],
   // `@/` is `src/`, so a module imports `@/shared/lib/hotkeys` instead of a chain of `../`.
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
