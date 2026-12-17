@@ -4,6 +4,7 @@ import json
 
 from app.core.core_algorithm_practice import build_core_algorithm_drill
 from app.core.static_playlists import build_static_playlist_drills, normalize_static_playlist_slug
+from app.core.taxonomy_catalog import ALGORITHMS
 from app.repositories.problems_repository import (
     fetch_problem_practice_rows,
     fetch_problem_practice_rows_by_tag,
@@ -11,6 +12,10 @@ from app.repositories.problems_repository import (
 )
 from app.repositories.unified_catalog_repository import fetch_static_playlist_drills
 from app.services import practice_availability
+
+
+class UnknownFamiliesError(ValueError):
+    """A random-deck request named core algorithm families that don't exist."""
 
 
 def _json_object(value):
@@ -27,6 +32,10 @@ def _json_object(value):
 
 async def random_problem_drills(count: int, *, core_families_only: bool = False, family_slugs: list[str] | None = None):
     safe_count = max(1, min(int(count or 10), 30))
+    if core_families_only:
+        invalid = sorted(set(family_slugs or []) - (set(ALGORITHMS) - {"meta"}))
+        if invalid:
+            raise UnknownFamiliesError(f"Unknown core algorithm families: {', '.join(invalid)}")
     available = await practice_availability.availability()
     rows = await fetch_random_problem_practice_rows(
         safe_count,

@@ -23,7 +23,6 @@ from app.models import (
 from app.services import inline_completion_service, live_coach_service, micro_drill_service, sliding_window_ladder_service
 from app.services import coach_orchestration_service, flow_control, history_service
 from app.services import problem_practice_service
-from app.core.taxonomy_catalog import ALGORITHMS
 
 router = APIRouter(prefix="/api/coach", tags=["coach"])
 
@@ -83,13 +82,12 @@ async def coach_random_problem_drills(
 ):
     if tag and tag.strip():
         return await problem_practice_service.problem_drills_for_tag(tag.strip(), count)
-    if core_families_only:
-        invalid = sorted(set(family) - (set(ALGORITHMS) - {"meta"}))
-        if invalid:
-            raise HTTPException(status_code=422, detail=f"Unknown core algorithm families: {', '.join(invalid)}")
-    return await problem_practice_service.random_problem_drills(
-        count, core_families_only=core_families_only, family_slugs=family if core_families_only else None
-    )
+    try:
+        return await problem_practice_service.random_problem_drills(
+            count, core_families_only=core_families_only, family_slugs=family if core_families_only else None
+        )
+    except problem_practice_service.UnknownFamiliesError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get("/problem-drills/{algorithm_slug}", response_model=SkillMapDrillsResponse)
