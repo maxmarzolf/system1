@@ -13,7 +13,7 @@ import { useTheme } from '@/app/theme'
 import SlidingWindowLadder from './modalities/ladder/WindowLadderPanel'
 import { slidingWindowTechnique } from './modalities/ladder/windowLadderPlan'
 import MicroDrillCard from './modalities/microdrill/MicroDrillCard'
-import { buildFlowFocusSummary, buildFlowGhostScaffold, buildFlowGhostTarget, firstIncompleteGhostLineNumber, toMultipleChoiceFocusLines } from './lib/lineReview'
+import { buildFlowFocusSummary, buildFlowGhostScaffold, buildFlowGhostTarget, computeLineReview, firstIncompleteGhostLineNumber, toMultipleChoiceFocusLines } from './lib/lineReview'
 import { usePracticeFlowControls, usePracticeFlowState, type FlowChange } from './flow/usePracticeFlow'
 import { useMultipleChoiceAttempt } from './modalities/mcq/useMultipleChoiceAttempt'
 import { useRecallAttempt, type RecallSubmitted } from './modalities/recall/useRecallAttempt'
@@ -25,6 +25,7 @@ import { usePracticeFocus } from './hooks/usePracticeFocus'
 import MultipleChoicePanel from './modalities/mcq/MultipleChoicePanel'
 import QuestionPanel from './components/QuestionPanel'
 import RecallPanel from './modalities/recall/RecallPanel'
+import type { StuckPivotTarget } from './modalities/recall/LiveAiCoach'
 import SessionSummary from './components/SessionSummary'
 import SubmissionFailureModal from './components/SubmissionFailureModal'
 import { useFlowMultipleChoiceDeck, useMultipleChoiceDeck, useRecallDeck } from './hooks/useDecks'
@@ -298,6 +299,29 @@ function PracticePage() {
     if (!isGhostRep && closeEnough) completeCardInSession(sound, elapsedMs)
   }
 
+  const availableStuckPivots = useMemo<StuckPivotTarget[]>(
+    () => (['ghost', 'microdrill', 'multiple-choice'] as StuckPivotTarget[]).filter((stage) => !offStages.includes(stage)),
+    [offStages],
+  )
+
+  const handleStuckPivot = (targetStage: StuckPivotTarget, frontierLine: number) => {
+    const { reviews } = computeLineReview(practiceTarget, recall.input)
+    let missedLines = toMultipleChoiceFocusLines(reviews)
+    if (missedLines.length === 0) {
+      const refLines = practiceTarget.replace(/\r\n/g, '\n').split('\n')
+      const expected = (refLines[frontierLine - 1] ?? '').trimEnd()
+      if (expected.trim()) {
+        missedLines = [{ lineNumber: frontierLine, expected, actual: '', status: 'missing' }]
+      }
+    }
+    const focus = {
+      sequenceStage: 'recall' as const,
+      focusSummary: buildFlowFocusSummary(card.title, missedLines),
+      missedLines,
+    }
+    void flowControls.activateStage(targetStage, focus)
+  }
+
   const submitMultipleChoice = async () => {
     const mcqCard = activeMultipleChoiceCard
     if (currentPracticeMode !== 'multiple-choice' || !mcqCard || !hasDeck || hasAnsweredCurrent || (!isFlowActive && session.finished)) return
@@ -516,7 +540,9 @@ function PracticePage() {
           inFlow={isFlowActive}
           locked={hasAnsweredCurrent || (!isFlowActive && session.finished)}
           evaluating={totalRecallEvaluationPending}
-          aiCompletion={{ cardId: card.id, cardTitle: card.title, prompt: practicePrompt, provider: requestLlmProvider, historyKey: cardMeta.recallHistoryKey }}
+          aiCompletion={{ cardId: card.id, cardTitle: card.title, prompt: practicePrompt, provider: requestLlmProvider, historyKey: cardMeta.recallHistoryKey, tags: card.tags }}
+          availablePivots={availableStuckPivots}
+          onStuckPivot={handleStuckPivot}
         />
       )}
     </div>

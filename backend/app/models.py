@@ -66,6 +66,7 @@ class AttemptCreate(BaseModel):
     exerciseId: str | None = Field(default=None, max_length=80)
     modality: SubmissionModality | None = None
     liveCoachUsed: bool = False
+    liveCoachSessionId: int | None = Field(default=None, ge=1)
     activityFormat: Literal["recall", "multiple-choice", "code-completion"] | None = None
     signals: dict[str, Any] = Field(default_factory=dict)
     llmProvider: str = "openai"
@@ -218,6 +219,7 @@ class FlowMasterySummary(BaseModel):
     successfulModalities: int
     weaknesses: list[str]
     modality: dict[str, FlowModalitySummary]
+    selfCorrections: int = 0
 
 
 class FlowGenerationAttempt(BaseModel):

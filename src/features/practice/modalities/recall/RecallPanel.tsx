@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { CodeEditorTuning } from '@/shared/settings/codeEditorTuning'
 import RecallCodeEditor, { type RecallEditorLineMeta } from '@/features/practice/editor/RecallCodeEditor'
-import LiveAiCoach from './LiveAiCoach'
+import LiveAiCoach, { type StuckPivotTarget } from './LiveAiCoach'
 import type { AppTheme } from '@/app/theme'
 import type { RecallAttempt } from './useRecallAttempt'
 import { inlineDisplayLines, splitInlineAnnotationLine } from '@/features/practice/lib/inlineNotes'
@@ -20,7 +20,7 @@ const numberedLines = (text: string): RecallEditorLineMeta[] =>
  */
 export default function RecallPanel({
   hasDeck, loading, error, attempt, target, theme, tuning, ghostReps, ghostScriptEnabled, ghostStageLines, inlineEnabled, inlineTask,
-  inFlow, locked, evaluating, aiCompletion,
+  inFlow, locked, evaluating, aiCompletion, availablePivots, onStuckPivot,
 }: {
   hasDeck: boolean
   loading: boolean
@@ -40,9 +40,11 @@ export default function RecallPanel({
   locked: boolean
   /** A total-recall submission is being evaluated. */
   evaluating: boolean
-  aiCompletion: { cardId: string; cardTitle: string; prompt: string; provider: string; historyKey: string }
+  aiCompletion: { cardId: string; cardTitle: string; prompt: string; provider: string; historyKey: string; tags?: string[] }
+  availablePivots?: StuckPivotTarget[]
+  onStuckPivot?: (target: StuckPivotTarget, frontierLine: number) => void
 }) {
-  const { phase, input, latest, minHeight, error: submitError, aiCompletionStatus, editorRef, previewRef, change, onEnterKey, markAiCompletionShown, setAiCompletionStatus } = attempt
+  const { phase, input, latest, minHeight, error: submitError, aiCompletionStatus, editorRef, previewRef, change, onEnterKey, markAiCompletionShown, setLiveCoachSessionId, setAiCompletionStatus } = attempt
   const previewValue = useMemo(
     () => inlineDisplayLines(target).map(({ line }) => splitInlineAnnotationLine(line).code).join('\n').trimEnd(),
     [target],
@@ -170,9 +172,13 @@ export default function RecallPanel({
                 code={input}
                 language={tuning.language}
                 phase={phase}
+                tags={aiCompletion.tags}
                 feedback={attempt.feedback}
                 recentAttempts={attempt.history}
+                availablePivots={availablePivots}
                 onFeedbackShown={markAiCompletionShown}
+                onSessionStarted={setLiveCoachSessionId}
+                onPivot={onStuckPivot}
               />
             )}
           </div>

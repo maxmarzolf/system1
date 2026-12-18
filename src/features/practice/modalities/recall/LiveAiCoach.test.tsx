@@ -101,4 +101,35 @@ describe('LiveAiCoach', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry live coach' }))
     expect(FakeWebSocket.instances).toHaveLength(4)
   })
+
+  it('sends idle heartbeat, captures sessionId, and handles stuck pivot actions', () => {
+    const onSessionStarted = vi.fn()
+    const onPivot = vi.fn()
+    render(<LiveAiCoach {...props} onSessionStarted={onSessionStarted} onPivot={onPivot} />)
+    const socket = FakeWebSocket.instances[0]
+    act(() => socket.open())
+    act(() => socket.receive({ type: 'session', sessionId: 42 }))
+    expect(onSessionStarted).toHaveBeenCalledWith(42)
+
+    act(() => socket.receive({ type: 'feedback', sequence: 1, message: 'Return the sum.' }))
+    act(() => vi.advanceTimersByTime(20000))
+    expect(JSON.parse(socket.sent.at(-1) ?? '{}')).toMatchObject({ type: 'idle', sequence: 1, idleMs: 20000 })
+
+    act(() => socket.receive({
+      type: 'stuck',
+      sequence: 1,
+      frontierLine: 5,
+      frontierText: 'return root.val == target',
+      reason: 'idle_after_hint',
+      message: 'Paused at line 5 — want a targeted drill to unlock this step?',
+    }))
+    expect(screen.getByText('Paused at line 5 — want a targeted drill to unlock this step?')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ghost this line' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Quick Microdrill' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Quick MCQ' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ghost this line' }))
+    expect(JSON.parse(socket.sent.at(-1) ?? '{}')).toMatchObject({ type: 'pivot', target: 'ghost', frontierLine: 5 })
+    expect(onPivot).toHaveBeenCalledWith('ghost', 5)
+  })
 })

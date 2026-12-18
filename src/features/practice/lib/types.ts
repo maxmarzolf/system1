@@ -112,6 +112,7 @@ export type AttemptPayload = {
   modality: SubmissionModality | 'ladder'
   signals?: AttemptRequestSignals
   liveCoachUsed: boolean
+  liveCoachSessionId?: number | null
   outsideFlow?: boolean
   /** The stored microdrill or ladder rung this answers; the server grades against it. */
   exerciseId?: string

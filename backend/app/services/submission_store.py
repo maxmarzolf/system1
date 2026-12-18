@@ -13,6 +13,7 @@ from typing import Any
 from app.contracts.evaluation import Evaluation
 from app.contracts.submission import SubmissionRecord
 from app.models import AttemptCreate
+from app.repositories import live_coach_session_repository
 from app.repositories.attempts_repository import insert_submission_attempt_row
 from app.services.contracts import AttemptSaveResult
 
@@ -47,4 +48,8 @@ async def create_attempt(
         created_at=now,
     )
 
-    return {"saved": True, "attemptId": row["id"] if row else None}
+    attempt_id = int(row["id"]) if row and row.get("id") is not None else None
+    if body.liveCoachSessionId and attempt_id is not None:
+        await live_coach_session_repository.link_submission(body.liveCoachSessionId, attempt_id)
+
+    return {"saved": True, "attemptId": attempt_id}

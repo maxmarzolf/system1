@@ -123,6 +123,36 @@
   font-size: 0.82rem;
 }
 
+.live-ai-coach-escalation {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--hc-border-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.live-ai-coach-escalation-text {
+  font-size: 0.85rem;
+  color: var(--hc-fg-dim);
+}
+
+.live-ai-coach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.live-ai-coach-pivot,
+.live-ai-coach-dismiss {
+  font-size: 0.8rem;
+  padding: 0.3rem 0.65rem;
+}
+
+.live-ai-coach-dismiss {
+  opacity: 0.75;
+}
+
 .related-problems-drawer {
   position: fixed;
   top: 5.25rem;

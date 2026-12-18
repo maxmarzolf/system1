@@ -111,12 +111,17 @@ export function planFlowAdvance(
 }
 
 /** Jump the running flow directly to a modality. */
-export function planStageJump(flow: PracticeFlowState, stage: FlowStage): FlowMove {
-  return { flow: { ...flow, stage, step: flow.step + 1 } }
+export function planStageJump(flow: PracticeFlowState, stage: FlowStage, focus?: MultipleChoiceSpecimenFocus): FlowMove {
+  return { flow: { ...flow, stage, step: flow.step + 1, ...(focus ? { focus } : {}) } }
 }
 
 /** Start an adaptive flow on a card directly at a chosen modality. */
-export function planFlowAtStage(card: Flashcard, stage: FlowStage, runId: string): FlowMove {
+export function planFlowAtStage(
+  card: Flashcard,
+  stage: FlowStage,
+  runId: string,
+  focus?: MultipleChoiceSpecimenFocus,
+): FlowMove {
   return {
     flow: {
       anchorCardId: card.id,
@@ -125,7 +130,7 @@ export function planFlowAtStage(card: Flashcard, stage: FlowStage, runId: string
       cycle: 1,
       step: 0,
       runId,
-      focus: initialFlowFocus(card),
+      focus: focus ?? initialFlowFocus(card),
       completedAnchorIds: [],
     },
   }

@@ -29,6 +29,7 @@ export type SubmissionDraft = {
   exerciseId?: string
   supportLayer?: SupportLayer
   liveCoachUsed?: boolean
+  liveCoachSessionId?: number | null
   /** The flow context, or null outside a flow. */
   flowSignals?: Record<string, unknown> | null
   llmProvider: string
@@ -65,6 +66,7 @@ export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
     // Only the flow context: the server derives everything else about the answer.
     signals: draft.flowSignals ? { flow: draft.flowSignals } : {},
     liveCoachUsed: draft.liveCoachUsed ?? false,
+    liveCoachSessionId: draft.liveCoachSessionId ?? undefined,
     llmProvider: draft.llmProvider,
   }
 }

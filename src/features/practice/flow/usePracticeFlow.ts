@@ -115,11 +115,11 @@ export function usePracticeFlowControls(
     apply(planFlowAdvance(flow, deck, recommendation), 'move')
   }
 
-  const activateStage = async (stage: FlowStage) => {
+  const activateStage = async (stage: FlowStage, focus?: MultipleChoiceSpecimenFocus) => {
     if (!canStart || flow?.stage === stage) return
     const activated = ++versionRef.current
     if (flow) {
-      apply(planStageJump(flow, stage), 'move')
+      apply(planStageJump(flow, stage, focus), 'move')
       // A direct jump keeps the selected card and stage, but refreshes its evidence.
       const recommendation = await loadRecommendation(flow.anchorCardId, 0, flow.cycle, deck, flow.completedAnchorIds)
       if (versionRef.current === activated) loaded(recommendation)
@@ -129,7 +129,7 @@ export function usePracticeFlowControls(
     if (versionRef.current !== activated) return
     loaded(recommendation)
     if (!recommendation) return
-    apply(planFlowAtStage(card, stage, createRunId()), 'start')
+    apply(planFlowAtStage(card, stage, createRunId(), focus), 'start')
   }
 
   return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.recommendationLoading, flowState.recommendationError) }

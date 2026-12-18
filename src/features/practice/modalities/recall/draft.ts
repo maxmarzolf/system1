@@ -11,4 +11,5 @@ export const recallDraft = (payload: AttemptPayload, context: DraftCardContext &
   elapsedMs: payload.elapsedMs,
   supportLayer: payload.supportLayer,
   liveCoachUsed: payload.liveCoachUsed,
+  liveCoachSessionId: payload.liveCoachSessionId,
 })

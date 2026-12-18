@@ -355,6 +355,18 @@
             ],
             "title": "Generatedcardid"
           },
+          "liveCoachSessionId": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Livecoachsessionid"
+          },
           "liveCoachUsed": {
             "default": false,
             "title": "Livecoachused",
@@ -389,30 +401,6 @@
               }
             ],
             "title": "Multiplechoiceproblemid"
-          },
-          "promptQuestionId": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptquestionid"
-          },
-          "promptVersion": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptversion"
           },
           "question": {
             "anyOf": [
@@ -1508,6 +1496,11 @@
             "title": "Recentaverage",
             "type": "number"
           },
+          "selfCorrections": {
+            "default": 0,
+            "title": "Selfcorrections",
+            "type": "integer"
+          },
           "successfulModalities": {
             "title": "Successfulmodalities",
             "type": "integer"
@@ -1535,11 +1528,6 @@
       },
       "FlowMicroDrillRequest": {
         "properties": {
-          "cardId": {
-            "default": "",
-            "title": "Cardid",
-            "type": "string"
-          },
           "cardTitle": {
             "title": "Cardtitle",
             "type": "string"
@@ -1631,28 +1619,6 @@
           "prompt": {
             "title": "Prompt",
             "type": "string"
-          },
-          "promptQuestionId": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptquestionid"
-          },
-          "promptVersion": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptversion"
           },
           "solution": {
             "title": "Solution",
@@ -2019,28 +1985,6 @@
             "title": "Id",
             "type": "string"
           },
-          "promptQuestionId": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptquestionid"
-          },
-          "promptVersion": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptversion"
-          },
           "question": {
             "minLength": 1,
             "title": "Question",
@@ -2122,11 +2066,6 @@
           "llmProvider": {
             "default": "openai",
             "title": "Llmprovider",
-            "type": "string"
-          },
-          "publishedQuestion": {
-            "default": "",
-            "title": "Publishedquestion",
             "type": "string"
           },
           "questionType": {
@@ -2529,280 +2468,6 @@
           }
         },
         "title": "PrimaryFailure",
-        "type": "object"
-      },
-      "PromptCardResponse": {
-        "properties": {
-          "anchorQuestion": {
-            "title": "Anchorquestion",
-            "type": "string"
-          },
-          "cardId": {
-            "title": "Cardid",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "cardId",
-          "title",
-          "anchorQuestion"
-        ],
-        "title": "PromptCardResponse",
-        "type": "object"
-      },
-      "PromptPreviewRequest": {
-        "properties": {
-          "cardId": {
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Cardid",
-            "type": "string"
-          },
-          "focus": {
-            "default": "",
-            "maxLength": 1500,
-            "title": "Focus",
-            "type": "string"
-          },
-          "llmProvider": {
-            "default": "",
-            "title": "Llmprovider",
-            "type": "string"
-          },
-          "modality": {
-            "enum": [
-              "total-recall",
-              "ghost-rep",
-              "mcq",
-              "microdrill"
-            ],
-            "title": "Modality",
-            "type": "string"
-          }
-        },
-        "required": [
-          "cardId",
-          "modality"
-        ],
-        "title": "PromptPreviewRequest",
-        "type": "object"
-      },
-      "PromptPreviewResponse": {
-        "properties": {
-          "cardTitle": {
-            "title": "Cardtitle",
-            "type": "string"
-          },
-          "generationTrace": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Generationtrace",
-            "type": "array"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "question",
-          "cardTitle",
-          "generationTrace"
-        ],
-        "title": "PromptPreviewResponse",
-        "type": "object"
-      },
-      "PromptPublishRequest": {
-        "properties": {
-          "cardId": {
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Cardid",
-            "type": "string"
-          },
-          "cardTitle": {
-            "minLength": 1,
-            "title": "Cardtitle",
-            "type": "string"
-          },
-          "expectedVersion": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expectedversion"
-          },
-          "generated": {
-            "default": false,
-            "title": "Generated",
-            "type": "boolean"
-          },
-          "generationTrace": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "maxItems": 20,
-            "title": "Generationtrace",
-            "type": "array"
-          },
-          "modality": {
-            "enum": [
-              "total-recall",
-              "ghost-rep",
-              "mcq",
-              "microdrill"
-            ],
-            "title": "Modality",
-            "type": "string"
-          },
-          "question": {
-            "maxLength": 3000,
-            "minLength": 1,
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "cardId",
-          "cardTitle",
-          "modality",
-          "question"
-        ],
-        "title": "PromptPublishRequest",
-        "type": "object"
-      },
-      "PromptQuestionResponse": {
-        "properties": {
-          "cardId": {
-            "title": "Cardid",
-            "type": "string"
-          },
-          "cardTitle": {
-            "title": "Cardtitle",
-            "type": "string"
-          },
-          "createdAt": {
-            "title": "Createdat",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "modality": {
-            "enum": [
-              "total-recall",
-              "ghost-rep",
-              "mcq",
-              "microdrill"
-            ],
-            "title": "Modality",
-            "type": "string"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          },
-          "updatedAt": {
-            "title": "Updatedat",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "cardId",
-          "cardTitle",
-          "modality",
-          "question",
-          "version",
-          "createdAt",
-          "updatedAt"
-        ],
-        "title": "PromptQuestionResponse",
-        "type": "object"
-      },
-      "PromptRestoreRequest": {
-        "properties": {
-          "expectedVersion": {
-            "minimum": 1.0,
-            "title": "Expectedversion",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "expectedVersion"
-        ],
-        "title": "PromptRestoreRequest",
-        "type": "object"
-      },
-      "PromptVersionResponse": {
-        "properties": {
-          "action": {
-            "title": "Action",
-            "type": "string"
-          },
-          "createdAt": {
-            "title": "Createdat",
-            "type": "string"
-          },
-          "generationTrace": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Generationtrace",
-            "type": "array"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          },
-          "restoredFrom": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Restoredfrom"
-          },
-          "usedCount": {
-            "title": "Usedcount",
-            "type": "integer"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "question",
-          "action",
-          "restoredFrom",
-          "generationTrace",
-          "usedCount",
-          "createdAt"
-        ],
-        "title": "PromptVersionResponse",
         "type": "object"
       },
       "Provenance": {
@@ -4332,310 +3997,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/admin/prompt-questions": {
-      "get": {
-        "operationId": "prompt_questions_api_admin_prompt_questions_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "modality",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "total-recall",
-                    "ghost-rep",
-                    "mcq",
-                    "microdrill"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Modality"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptQuestionResponse"
-                  },
-                  "title": "Response Prompt Questions Api Admin Prompt Questions Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Prompt Questions",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
-    "/api/admin/prompt-questions/cards": {
-      "get": {
-        "description": "Cards with a stored anchor and target, ready for Admin generation.",
-        "operationId": "prompt_cards_api_admin_prompt_questions_cards_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptCardResponse"
-                  },
-                  "title": "Response Prompt Cards Api Admin Prompt Questions Cards Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Prompt Cards",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
-    "/api/admin/prompt-questions/preview": {
-      "post": {
-        "operationId": "preview_prompt_api_admin_prompt_questions_preview_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptPreviewRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PromptPreviewResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Preview Prompt",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
-    "/api/admin/prompt-questions/publish": {
-      "put": {
-        "operationId": "publish_prompt_api_admin_prompt_questions_publish_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptPublishRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PromptQuestionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Publish Prompt",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
-    "/api/admin/prompt-questions/restore": {
-      "post": {
-        "operationId": "restore_prompt_api_admin_prompt_questions_restore_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cardId",
-            "required": true,
-            "schema": {
-              "title": "Cardid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "modality",
-            "required": true,
-            "schema": {
-              "enum": [
-                "total-recall",
-                "ghost-rep",
-                "mcq",
-                "microdrill"
-              ],
-              "title": "Modality",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "version",
-            "required": true,
-            "schema": {
-              "title": "Version",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromptRestoreRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PromptQuestionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Restore Prompt",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
-    "/api/admin/prompt-questions/versions": {
-      "get": {
-        "operationId": "prompt_versions_api_admin_prompt_questions_versions_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cardId",
-            "required": true,
-            "schema": {
-              "title": "Cardid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "modality",
-            "required": true,
-            "schema": {
-              "enum": [
-                "total-recall",
-                "ghost-rep",
-                "mcq",
-                "microdrill"
-              ],
-              "title": "Modality",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PromptVersionResponse"
-                  },
-                  "title": "Response Prompt Versions Api Admin Prompt Questions Versions Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Prompt Versions",
-        "tags": [
-          "prompts"
-        ]
-      }
-    },
     "/api/admin/reset-practice-history": {
       "post": {
         "operationId": "reset_practice_history_api_admin_reset_practice_history_post",
@@ -5873,72 +5234,6 @@
         "summary": "Coach Problem Drills",
         "tags": [
           "coach"
-        ]
-      }
-    },
-    "/api/coach/prompt-question": {
-      "get": {
-        "operationId": "practice_prompt_question_api_coach_prompt_question_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cardId",
-            "required": true,
-            "schema": {
-              "minLength": 1,
-              "title": "Cardid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "modality",
-            "required": true,
-            "schema": {
-              "enum": [
-                "total-recall",
-                "ghost-rep",
-                "mcq",
-                "microdrill"
-              ],
-              "title": "Modality",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/PromptQuestionResponse"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Practice Prompt Question Api Coach Prompt Question Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Practice Prompt Question",
-        "tags": [
-          "prompts"
         ]
       }
     },

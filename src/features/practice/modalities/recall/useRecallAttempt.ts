@@ -56,6 +56,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   const [minHeight, setMinHeight] = useState<number | undefined>(undefined)
   const [aiCompletionShown, setAiCompletionShown] = useState(false)
   const [aiCompletionStatus, setAiCompletionStatus] = useState('')
+  const liveCoachSessionIdRef = useRef<number | null>(null)
   const [historyByKey, setHistoryByKey] = useState<Record<string, RecallAttemptSnapshot[]>>({})
   const [evaluationByKey, setEvaluationByKey] = useState<Record<string, Evaluation>>({})
   const [evaluating, setEvaluating] = useState(false)
@@ -83,6 +84,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setStartedAt(null)
     setCloseEnough(false)
     setAiCompletionShown(false)
+    liveCoachSessionIdRef.current = null
     setEvaluating(false)
     setError('')
     setFailure(null)
@@ -93,6 +95,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   /** Begin typing; a ghost stage starts from its scaffold with the cursor on the first gap. */
   const beginTyping = (startFromScaffold: boolean) => {
     setAiCompletionShown(false)
+    liveCoachSessionIdRef.current = null
     focusOnType.current = true
     setPhase('typing')
     setStartedAt(Date.now())
@@ -178,6 +181,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       supportLayer,
       // AI assistance is persisted through the existing readiness signal.
       liveCoachUsed: aiCompletionShown,
+      liveCoachSessionId: liveCoachSessionIdRef.current,
       modality: isGhostRep ? 'ghost-rep' : 'total-recall',
     })
       .catch((caught: unknown) => {
@@ -258,6 +262,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     submit,
     dismissFailure: () => setFailure(null),
     markAiCompletionShown: () => setAiCompletionShown(true),
+    setLiveCoachSessionId: (sessionId: number | null) => { liveCoachSessionIdRef.current = sessionId },
     setAiCompletionStatus,
   }
 }

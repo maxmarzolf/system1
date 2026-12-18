@@ -137,3 +137,70 @@ async def test_mastery_moves_to_next_uncompleted_card_and_loads_its_history(monk
     assert result.mastery.phase == "establish"
     assert result.generationContext.recentAttempts == []
     assert calls == ["card-a", "card-c"]
+
+
+@pytest.mark.asyncio
+async def test_abandoned_stuck_session_steers_flow_to_remediation(monkeypatch) -> None:
+    prior_ghost = submission("ghost-rep", successful=True, score=95, attempt_id=1)
+    prior_ghost["createdAt"] = "2026-12-18T02:49:00+00:00"
+
+    async def fetch_history(_card_id, _tags, _limit):
+        return [prior_ghost]
+
+    async def fetch_sessions(_card_id, limit=8):
+        return [{
+            "id": 9,
+            "card_id": "card-a",
+            "outcome": "abandoned",
+            "stuck_detected": True,
+            "stuck_line_number": 5,
+            "stuck_line_text": "return root.val == target",
+            "stuck_reason": "abandoned_incomplete",
+            "self_correction_count": 1,
+            "coach_turn_count": 2,
+            "submission_id": None,
+            "started_at": "2026-12-18T02:51:00+00:00",
+        }]
+
+    monkeypatch.setattr(flow_control, "fetch_practice_history_entries", fetch_history)
+    monkeypatch.setattr(flow_control.live_coach_session_repository, "fetch_recent_sessions_for_card", fetch_sessions)
+
+    result = await flow_control.recommend(FlowControlRequest(anchorCardId="card-a", step=1))
+    assert result.stage == "ghost"
+    assert result.mastery.phase == "remediate"
+    assert result.mastery.selfCorrections == 1
+    assert any("line 5" in w and "return root.val == target" in w for w in result.mastery.weaknesses)
+    assert "line 5" in result.generationContext.weaknessSummary
+    assert result.focusSignal is not None and "line 5" in result.focusSignal
+
+
+@pytest.mark.asyncio
+async def test_self_correction_without_stuck_does_not_penalize_mastery(monkeypatch) -> None:
+    recall = submission("total-recall", successful=True, score=92, attempt_id=1)
+    recall["createdAt"] = "2026-12-18T02:55:00+00:00"
+
+    async def fetch_history(_card_id, _tags, _limit):
+        return [recall]
+
+    async def fetch_sessions(_card_id, limit=8):
+        return [{
+            "id": 10,
+            "card_id": "card-a",
+            "outcome": "submitted",
+            "stuck_detected": False,
+            "stuck_line_number": None,
+            "stuck_line_text": None,
+            "stuck_reason": None,
+            "self_correction_count": 2,
+            "coach_turn_count": 1,
+            "submission_id": 1,
+            "started_at": "2026-12-18T02:54:00+00:00",
+        }]
+
+    monkeypatch.setattr(flow_control, "fetch_practice_history_entries", fetch_history)
+    monkeypatch.setattr(flow_control.live_coach_session_repository, "fetch_recent_sessions_for_card", fetch_sessions)
+
+    result = await flow_control.recommend(FlowControlRequest(anchorCardId="card-a", step=1))
+    assert result.mastery.phase != "remediate"
+    assert result.mastery.selfCorrections == 2
+    assert result.stage != "ghost"

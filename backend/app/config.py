@@ -53,6 +53,10 @@ class Settings(BaseSettings):
         default="https://generativelanguage.googleapis.com/v1beta",
         validation_alias=AliasChoices("COACH_GEMMA_BASE_URL"),
     )
+    coach_gemini_thinking_level: str = Field(
+        default="high",
+        validation_alias=AliasChoices("COACH_GEMINI_THINKING_LEVEL"),
+    )
     # Models for MCQ generation only (empty: the provider's general model). A faster model
     # here makes questions quicker; grading and the other generators keep the general model.
     coach_mcq_anthropic_model: str = Field(

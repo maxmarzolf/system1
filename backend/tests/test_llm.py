@@ -234,6 +234,58 @@ def test_gemma_without_candidates_is_invalid_json(keys, calls) -> None:
     assert error.value.code == "provider_invalid_json"
 
 
+def test_gemini_4_uses_high_thinking_headroom_and_ignores_thought_parts(keys, calls, monkeypatch) -> None:
+    monkeypatch.setattr(llm.settings, "coach_gemma_model", "gemini-4-hydrogen")
+    monkeypatch.setattr(llm.settings, "coach_gemini_thinking_level", "high")
+    calls.script.append({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {"parts": [{"text": "internal chain", "thought": True}, {"text": '{"ok": 1}'}]},
+        }],
+        "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20, "thoughtsTokenCount": 400},
+    })
+    with llm.capture_llm_exchanges() as exchanges:
+        assert llm.complete_json("sys", {}, "gemma", max_tokens=1200, temperature=0.7) == {"ok": 1}
+    sent_cfg = calls.requests[0]["body"]["generationConfig"]
+    assert sent_cfg["thinkingConfig"] == {"thinkingLevel": "high"}
+    assert sent_cfg["maxOutputTokens"] == llm.GEMINI_THINKING_MIN_MAX_TOKENS
+    assert "temperature" not in sent_cfg
+    assert exchanges[0]["usage"] == {"inputTokens": 50, "outputTokens": 20, "thoughtsTokens": 400}
+
+
+def test_gemma_truncated_reply_raises_invalid_json(keys, calls, monkeypatch) -> None:
+    monkeypatch.setattr(llm.settings, "coach_gemma_model", "gemini-4-hydrogen")
+    calls.script.append({
+        "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": '{"ok": 1}'}]}}],
+    })
+    with pytest.raises(LlmUnavailableError) as error:
+        llm.complete_json("sys", {}, "gemma")
+    assert error.value.code == "provider_invalid_json"
+    assert "MAX_TOKENS" in error.value.message
+
+
+def test_complete_gemini_chat_sends_system_instruction_and_multi_turn_history(keys, calls, monkeypatch) -> None:
+    monkeypatch.setattr(llm.settings, "coach_gemma_model", "gemini-4-hydrogen")
+    monkeypatch.setattr(llm.settings, "coach_gemini_thinking_level", "high")
+    calls.script.append({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {"parts": [{"text": "reasoning", "thought": True}, {"text": "Mark nodes visited when enqueuing."}]},
+        }]
+    })
+    reply = llm.complete_gemini_chat(
+        "Coach rules",
+        [{"role": "user", "text": "obs1"}, {"role": "model", "text": "tip1"}, {"role": "user", "text": "obs2"}],
+    )
+    assert reply == "Mark nodes visited when enqueuing."
+    sent = calls.requests[0]["body"]
+    assert sent["systemInstruction"] == {"parts": [{"text": "Coach rules"}]}
+    assert [turn["role"] for turn in sent["contents"]] == ["user", "model", "user"]
+    assert "responseMimeType" not in sent["generationConfig"]
+    assert sent["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "high"}
+    assert sent["generationConfig"]["maxOutputTokens"] == llm.GEMINI_THINKING_MIN_MAX_TOKENS
+
+
 # ─── Wrappers ───
 
 
