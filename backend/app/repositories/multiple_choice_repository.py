@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from app.repositories.base import acquire_connection
 
-MULTIPLE_CHOICE_PROBLEM_COLUMNS = "id, question_text, explanation, choices, correct_choice_id, algorithm_slug"
+MULTIPLE_CHOICE_PROBLEM_COLUMNS = "id, question, explanation, choices, correct_choice_id, algorithm_slug"
 
 
 class StoredChoice(TypedDict):
@@ -38,7 +38,7 @@ def stored_choices(value: Any) -> list[StoredChoice]:
 def stored_multiple_choice_problem(row: dict[str, Any]) -> StoredMultipleChoiceProblem:
     return {
         "id": str(row["id"]),
-        "question": str(row.get("question_text") or ""),
+        "question": str(row.get("question") or ""),
         "explanation": str(row.get("explanation") or ""),
         "choices": stored_choices(row.get("choices")),
         "correctChoiceId": str(row.get("correct_choice_id") or "").strip(),

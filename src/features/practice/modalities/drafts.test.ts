@@ -14,18 +14,18 @@ describe('modality drafts', () => {
     const mcq = { id: 'mcq-1', question: 'Which?', choices: [] } as unknown as MultipleChoiceCard
     expect(mcqDraft(mcq, 'C', timing)).toEqual({
       modality: 'mcq', card: mcq, question: 'Which?', answer: 'C',
-      elapsedMs: 900, multipleChoiceProblemId: 'mcq-1', modalitySignals: { selectedChoiceId: 'C' },
+      elapsedMs: 900, multipleChoiceProblemId: 'mcq-1',
     })
   })
 
   it('describes a recall answer from the attempt payload, falling back to the card prompt', () => {
     const payload = {
       modality: 'ghost-rep', userAnswer: 'code', correctAnswer: 'ref', elapsedMs: 5,
-      supportLayer: 'ghost-reps', liveCoachUsed: true, signals: { modality: { exact: false } },
+      supportLayer: 'ghost-reps', liveCoachUsed: true,
     } as unknown as AttemptPayload
     expect(recallDraft(payload, { ...naming, question: 'Prompt' })).toMatchObject({
       modality: 'ghost-rep', question: 'Prompt', answer: 'code', reference: 'ref', supportLayer: 'ghost-reps',
-      liveCoachUsed: true, modalitySignals: { exact: false },
+      liveCoachUsed: true,
     })
     expect(recallDraft({ ...payload, question: 'Own' }, { ...naming, question: 'Prompt' }).question).toBe('Own')
   })
@@ -34,15 +34,11 @@ describe('modality drafts', () => {
     const drill = { id: 'ex-1', prompt: 'Fill', solution: 'a\nb', template: 'x = ___\ny = ____', language: 'python' } as unknown as FlowMicroDrill
     expect(microdrillDraft(drill, 'x = 1\ny = 2', timing, naming)).toMatchObject({
       modality: 'microdrill', question: 'Fill', reference: 'a\nb', exerciseId: 'ex-1',
-      modalitySignals: { blankCount: 2, language: 'python', templateLineCount: 2 },
     })
   })
 
   it('describes a ladder rung with its stored exercise id', () => {
     const question = { id: 'rung-1', rungTitle: 'R', question: 'Write', starterCode: '', solution: 'sol', language: 'python' }
-    expect(ladderDraft(question, 'ans', timing, { technique: 'fixed', rungIndex: 2, rep: 3 }, naming)).toMatchObject({
-      modality: 'ladder', exerciseId: 'rung-1', reference: 'sol',
-      modalitySignals: { ladder: true, technique: 'fixed', rungIndex: 2, rep: 3, language: 'python' },
-    })
+    expect(ladderDraft(question, 'ans', timing, naming)).toMatchObject({ modality: 'ladder', exerciseId: 'rung-1', reference: 'sol' })
   })
 })

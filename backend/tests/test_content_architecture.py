@@ -30,12 +30,12 @@ def test_runtime_has_no_practice_content_tables() -> None:
         assert f"{table_name} " not in source
 
 
-def test_runtime_generated_content_targets_problem_repository() -> None:
-    source = (BACKEND_APP / "services" / "coach_orchestration_service.py").read_text()
+def test_runtime_generated_content_targets_recall_question() -> None:
+    source = (BACKEND_APP / "services" / "recall_service.py").read_text()
     repository = (BACKEND_APP / "repositories" / "unified_catalog_repository.py").read_text()
 
-    assert "upsert_generated_problem" in source
-    assert "INSERT INTO problem" in repository
+    assert "upsert_generated_recall_question" in source
+    assert "INSERT INTO recall_question" in repository
     assert "INSERT INTO generated_skill_map_cards" not in repository
 
 
@@ -45,7 +45,7 @@ def test_submission_write_path_links_its_question() -> None:
     migrations = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.py")))
 
     # Every submission is written with the one question column its modality names.
-    assert "link_question(" in repository and "card_id, {column}" in repository
-    assert "SELECT slug FROM problem WHERE slug = $1" in questions
+    assert "link_question(" in repository and "flow_context, {column}" in repository
+    assert "SELECT problem_slug FROM recall_question WHERE problem_slug = $1 AND target_kind = 'catalog'" in questions
     assert "submission_one_question_check" in migrations
     assert "submission_question_modality_check" in migrations

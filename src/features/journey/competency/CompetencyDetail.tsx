@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { formatCalendarDate } from '@/shared/lib/dailyWork'
-import { dayTicks } from '../terrain/terrainLayout'
 import {
-  competencyFill, pluralize, type CompetencyAlgorithm, type CompetencyCell, type CompetencySignal, type CompetencyTerrainData,
+  competencyFill, dayTicks, pluralize, type CompetencyAlgorithm, type CompetencyCell, type CompetencySignal, type CompetencyTerrainData,
 } from './competencyDisplay'
 
 const GRAPH_WIDTH = 600

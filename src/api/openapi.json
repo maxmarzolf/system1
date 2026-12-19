@@ -1,6 +1,96 @@
 {
   "components": {
     "schemas": {
+      "AdaptTargetRequest": {
+        "properties": {
+          "allowLlm": {
+            "default": true,
+            "title": "Allowllm",
+            "type": "boolean"
+          },
+          "cardId": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Cardid",
+            "type": "string"
+          },
+          "cardTitle": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Cardtitle",
+            "type": "string"
+          },
+          "learnerCode": {
+            "default": "",
+            "maxLength": 12000,
+            "title": "Learnercode",
+            "type": "string"
+          },
+          "llmProvider": {
+            "default": "",
+            "title": "Llmprovider",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 3000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "referenceTarget": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Referencetarget",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cardId",
+          "referenceTarget"
+        ],
+        "title": "AdaptTargetRequest",
+        "type": "object"
+      },
+      "AdaptTargetResponse": {
+        "properties": {
+          "adaptedBy": {
+            "default": "none",
+            "enum": [
+              "none",
+              "naming",
+              "idiom"
+            ],
+            "title": "Adaptedby",
+            "type": "string"
+          },
+          "adaptedTarget": {
+            "title": "Adaptedtarget",
+            "type": "string"
+          },
+          "namingMap": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Namingmap",
+            "type": "object"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "viable": {
+            "default": true,
+            "title": "Viable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adaptedTarget"
+        ],
+        "title": "AdaptTargetResponse",
+        "type": "object"
+      },
       "AdminAlgorithm": {
         "additionalProperties": true,
         "properties": {
@@ -279,6 +369,18 @@
             ],
             "title": "Activityformat"
           },
+          "adaptedTarget": {
+            "anyOf": [
+              {
+                "maxLength": 12000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adaptedtarget"
+          },
           "cardId": {
             "minLength": 1,
             "title": "Cardid",
@@ -354,6 +456,18 @@
               }
             ],
             "title": "Generatedcardid"
+          },
+          "liveCoachSessionId": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Livecoachsessionid"
           },
           "liveCoachUsed": {
             "default": false,
@@ -481,6 +595,24 @@
           "evaluation"
         ],
         "title": "AttemptSubmitResponse",
+        "type": "object"
+      },
+      "CardVariantResetResponse": {
+        "properties": {
+          "cardId": {
+            "title": "Cardid",
+            "type": "string"
+          },
+          "reset": {
+            "title": "Reset",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cardId",
+          "reset"
+        ],
+        "title": "CardVariantResetResponse",
         "type": "object"
       },
       "CoachPracticeHistoryEntry": {
@@ -1484,6 +1616,11 @@
             "title": "Recentaverage",
             "type": "number"
           },
+          "selfCorrections": {
+            "default": 0,
+            "title": "Selfcorrections",
+            "type": "integer"
+          },
           "successfulModalities": {
             "title": "Successfulmodalities",
             "type": "integer"
@@ -2037,15 +2174,6 @@
             "title": "Difficulty",
             "type": "string"
           },
-          "flowMode": {
-            "default": "random",
-            "enum": [
-              "random",
-              "progressive"
-            ],
-            "title": "Flowmode",
-            "type": "string"
-          },
           "llmProvider": {
             "default": "openai",
             "title": "Llmprovider",
@@ -2056,35 +2184,13 @@
             "title": "Questiontype",
             "type": "string"
           },
-          "skillMap": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/SkillMapNode"
-            },
-            "title": "Skillmap",
-            "type": "array"
-          },
-          "sourceMode": {
-            "default": "algorithm",
-            "enum": [
-              "algorithm",
-              "skill-map",
-              "card"
-            ],
-            "title": "Sourcemode",
-            "type": "string"
-          },
           "specimen": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MultipleChoiceSpecimenContext"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/MultipleChoiceSpecimenContext"
           }
         },
+        "required": [
+          "specimen"
+        ],
         "title": "MultipleChoiceDrillsRequest",
         "type": "object"
       },
@@ -2382,9 +2488,25 @@
       "PracticeSettings": {
         "additionalProperties": true,
         "properties": {
-          "mcqFlowMode": {
-            "title": "Mcqflowmode",
-            "type": "string"
+          "disabledAlgorithms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Disabledalgorithms",
+            "type": "array"
+          },
+          "disabledModalities": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Disabledmodalities",
+            "type": "array"
+          },
+          "ghostScriptEnabled": {
+            "title": "Ghostscriptenabled",
+            "type": "boolean"
           },
           "mcqQuestionCount": {
             "title": "Mcqquestioncount",
@@ -2397,8 +2519,8 @@
         },
         "required": [
           "mcqQuestionCount",
-          "mcqFlowMode",
-          "playlistOrder"
+          "playlistOrder",
+          "ghostScriptEnabled"
         ],
         "title": "PracticeSettings",
         "type": "object"
@@ -3186,6 +3308,72 @@
         "title": "SignalTryResult",
         "type": "object"
       },
+      "SignalVersion": {
+        "additionalProperties": true,
+        "description": "One version of a signal: its content (API field names), how it was made, and how many graded rows used it.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "content": {
+            "additionalProperties": true,
+            "title": "Content",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "graded": {
+            "title": "Graded",
+            "type": "integer"
+          },
+          "restoredFrom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restoredfrom"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "content",
+          "action",
+          "createdAt",
+          "graded"
+        ],
+        "title": "SignalVersion",
+        "type": "object"
+      },
+      "SignalVersionRestored": {
+        "additionalProperties": true,
+        "properties": {
+          "restoredFrom": {
+            "title": "Restoredfrom",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "restoredFrom"
+        ],
+        "title": "SignalVersionRestored",
+        "type": "object"
+      },
       "SkeletonApplicability": {
         "properties": {
           "applicationAbstraction": {
@@ -3340,25 +3528,6 @@
             },
             "title": "Skillmap",
             "type": "array"
-          },
-          "specimenTuning": {
-            "additionalProperties": true,
-            "title": "Specimentuning",
-            "type": "object"
-          },
-          "templateMode": {
-            "$ref": "#/components/schemas/TemplateMode",
-            "default": "algorithm"
-          },
-          "templateTargets": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Templatetargets",
-            "type": "object"
           }
         },
         "title": "SkillMapDrillsRequest",
@@ -3811,28 +3980,20 @@
             ],
             "title": "Flow"
           },
-          "modality": {
+          "missedLines": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Modality"
+            "title": "Missedlines"
           }
         },
         "title": "SubmissionSignals",
         "type": "object"
-      },
-      "TemplateMode": {
-        "enum": [
-          "algorithm"
-        ],
-        "title": "TemplateMode",
-        "type": "string"
       },
       "UnpractisedAlgorithm": {
         "additionalProperties": true,
@@ -4540,6 +4701,133 @@
         ]
       }
     },
+    "/api/admin/signals/{modality}/{key}/versions": {
+      "get": {
+        "description": "Every version of a signal, newest first; ``directive`` (or ``correctness``) for the correctness question.",
+        "operationId": "signal_versions_api_admin_signals__modality___key__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modality",
+            "required": true,
+            "schema": {
+              "title": "Modality",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SignalVersion"
+                  },
+                  "title": "Response Signal Versions Api Admin Signals  Modality   Key  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signal Versions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/signals/{modality}/{key}/versions/{version}/restore": {
+      "post": {
+        "description": "Make an older version's content the signal's next version. ``body.version`` is the version loaded.",
+        "operationId": "restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "modality",
+            "required": true,
+            "schema": {
+              "title": "Modality",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalVersionRestored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Signal Version",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/attempts": {
       "post": {
         "operationId": "create_attempt_api_attempts_post",
@@ -4604,7 +4892,7 @@
     },
     "/api/catalog/practice-settings": {
       "get": {
-        "description": "What the practice screen asks for (MCQ set size and order, playlist order), set on /admin.",
+        "description": "What the practice screen asks for, set on /admin.",
         "operationId": "get_practice_settings_api_catalog_practice_settings_get",
         "responses": {
           "200": {
@@ -4621,6 +4909,89 @@
         "summary": "Get Practice Settings",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/coach/adapt-target": {
+      "post": {
+        "operationId": "coach_adapt_target_api_coach_adapt_target_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdaptTargetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdaptTargetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach Adapt Target",
+        "tags": [
+          "coach"
+        ]
+      }
+    },
+    "/api/coach/card-variant/{card_id}": {
+      "delete": {
+        "operationId": "coach_reset_card_variant_api_coach_card_variant__card_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardVariantResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach Reset Card Variant",
+        "tags": [
+          "coach"
         ]
       }
     },
@@ -4911,6 +5282,29 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "coreFamiliesOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Corefamiliesonly",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "family",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Family",
+              "type": "array"
             }
           }
         ],

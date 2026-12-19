@@ -1,45 +1,4 @@
-/* Journey: the Submission Detail subsection of the Daily Work History card. */
-
-.history-day-heading {
-  margin: 0.3rem 0 0;
-  color: var(--hc-fg);
-  font-size: 1.05rem;
-  font-weight: 650;
-}
-
-.history-day-summary {
-  margin: 0.2rem 0 0;
-  color: var(--hc-fg-dim);
-  font-size: 0.76rem;
-}
-
-.history-day-list {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.history-day-submission {
-  display: grid;
-  gap: 0.6rem;
-  min-width: 0;
-  padding: 0.85rem 0.95rem;
-  border: 1px solid var(--workbench-edge);
-  border-left: 3px solid var(--hc-success);
-  border-radius: var(--workbench-radius-sm);
-  background: var(--workbench-surface);
-}
-
-.history-day-submission-missed {
-  border-left-color: var(--hc-error);
-}
-
-.history-day-submission-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.55rem;
-  font-size: 0.72rem;
-}
+/* Journey: submission content blocks (prompt, choices, code) inside the hologram HUD inspector. */
 
 .history-day-result {
   font-weight: 700;
@@ -59,22 +18,6 @@
 
 .history-day-badge-dim {
   color: var(--hc-fg-dim);
-}
-
-.history-day-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-left: auto;
-  color: var(--hc-fg-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.history-day-title {
-  margin: 0;
-  color: var(--hc-fg);
-  font-size: 0.86rem;
-  font-weight: 650;
 }
 
 .history-day-question {
@@ -166,18 +109,11 @@
   gap: 0.35rem;
 }
 
-.history-day-recall summary,
-.history-day-signals > summary {
+.history-day-recall summary {
   color: var(--hc-fg-dim);
   font-size: 0.72rem;
   font-weight: 650;
   cursor: pointer;
-}
-
-.history-day-signals > summary {
-  color: var(--hc-accent);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .submission-signal-details {
@@ -188,14 +124,6 @@
 }
 
 @media (max-width: 760px) {
-  .daily-work-history-header {
-    flex-direction: column;
-  }
-
-  .history-day-meta {
-    margin-left: 0;
-  }
-
   .history-day-choice {
     grid-template-columns: 1.5rem minmax(0, 1fr);
   }
@@ -205,15 +133,18 @@
   }
 }
 
-/* Signal score terrain (History): a three.js scene drawn straight on the page. */
-/* No card: the landscape sits directly on the page, and its canvas spans the whole browser window
-   (placed by SignalHologram), so zooming in runs to the window's edges, not a box's. */
+/* Journey is a single full-viewport 3D hologram with floating HUD drawers (no trailing scroll). */
+.app.app-history {
+  padding-bottom: 0;
+}
+
+/* Daily work 3D terrain (Journey): a three.js scene drawn straight on the page. */
+/* No card: the calendar columns sit directly on the page, and the canvas spans the whole browser
+   window (placed by DailyWorkTerrain), so zooming in runs to the window's edges, not a box's. */
 .signal-hologram {
   position: relative;
-  margin: 0 0 1rem;
-  /* Reserve the full window from the first paint (SignalHologram then sets the exact height), so the
-     sections below never jump down when the scene arrives. */
-  min-height: calc(100vh - var(--journey-snap-padding, 5.5rem));
+  margin: 0;
+  min-height: calc(100vh - var(--page-top-gap, 1.25rem) - var(--pinned-nav-height, 3.375rem) - 1rem);
 }
 
 .signal-hologram-loading {
@@ -226,7 +157,8 @@
 }
 
 /* Overlays on the stage arrive with the terrain instead of popping in ahead of it. */
-.signal-hologram-stage .signal-hologram-hint {
+.signal-hologram-stage .signal-hologram-hint,
+.signal-hologram-stage .terrain-filter {
   animation: signal-hologram-fade-in 0.7s ease 1.1s both;
 }
 
@@ -237,7 +169,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .signal-hologram-loading { animation: none; opacity: 0.7; }
-  .signal-hologram-stage .signal-hologram-hint { animation-duration: 0.3s; animation-delay: 0s; }
+  .signal-hologram-stage .signal-hologram-hint,
+  .signal-hologram-stage .terrain-filter { animation-duration: 0.3s; animation-delay: 0s; }
+  .terrain-filter-popover,
+  .terrain-inspector,
+  .terrain-tether-ring { animation: none; }
 }
 
 .signal-hologram-stage {
@@ -250,56 +186,534 @@
   cursor: grabbing;
 }
 
-.signal-hologram-stage-activity,
-.signal-hologram-stage-activity:active {
-  cursor: default;
-}
-
 .signal-hologram-canvas {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.journey-view-picker {
+/* 3D-to-2D holographic leader line anchoring an inspected column to the floating HUD drawer. */
+.terrain-tether {
   position: absolute;
-  top: 50%;
-  left: calc(50% - 50vw + 1rem);
-  z-index: 4;
-  display: grid;
-  gap: 0.25rem;
-  padding: 0.3rem;
-  border: 1px solid var(--workbench-edge);
-  border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--hc-bg) 88%, transparent);
-  transform: translateY(-50%);
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
 }
 
-.journey-view-picker button {
+.terrain-tether-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--hc-accent) 78%, transparent);
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--hc-accent) 50%, transparent));
+}
+
+.terrain-tether-node,
+.terrain-tether-dock {
+  fill: var(--hc-fg);
+  stroke: var(--hc-accent);
+  stroke-width: 1.25;
+}
+
+.terrain-tether-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--hc-accent) 68%, transparent);
+  stroke-width: 1;
+  animation: terrain-tether-pulse 2s ease-in-out infinite;
+}
+
+@keyframes terrain-tether-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.95; }
+}
+
+/* Floating frosted glass HUD drawer for inspecting a clicked 3D column's submissions. */
+.terrain-inspector {
+  position: absolute;
+  top: 5.2rem;
+  right: 1rem;
+  bottom: 2.5rem;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(30rem, 42vw);
+  min-width: 0;
   min-height: 0;
-  padding: 0.4rem 0.55rem;
-  border: 1px solid transparent;
-  border-radius: 0.25rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--hc-accent) 38%, var(--workbench-edge));
+  border-left: 2px solid var(--hc-accent);
+  border-radius: 0.45rem;
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--hc-accent) 7%, transparent), transparent 36%),
+    color-mix(in srgb, var(--hc-bg) 88%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--hc-bg) 52%, rgba(0, 0, 0, 0.55));
+  cursor: default;
+  animation: terrain-inspector-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.terrain-inspector-updating .terrain-inspector-body {
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+@keyframes terrain-inspector-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.terrain-inspector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem 0.7rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--workbench-edge) 80%, transparent);
+}
+
+.terrain-inspector-title-group {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.terrain-inspector-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  color: var(--hc-accent);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.terrain-inspector-filter-tag {
+  padding: 0.06rem 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--hc-accent) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-accent) 14%, transparent);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.terrain-inspector-date {
+  margin: 0;
+  color: var(--hc-fg);
+  font-size: 0.96rem;
+  font-weight: 650;
+}
+
+.terrain-inspector-summary {
+  margin: 0;
+  color: var(--hc-fg-dim);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.terrain-inspector-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--workbench-edge) 85%, transparent);
+  border-radius: 0.3rem;
   background: transparent;
   color: var(--hc-fg-dim);
-  font-size: 0.68rem;
-  white-space: nowrap;
+  font-size: 0.95rem;
+  line-height: 1;
 }
 
-.journey-view-picker button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--hc-accent) 45%, transparent);
-  background: color-mix(in srgb, var(--hc-accent) 14%, transparent);
+.terrain-inspector-close:hover {
+  border-color: var(--hc-accent);
   color: var(--hc-accent);
 }
 
-@media (max-width: 640px) {
-  .journey-view-picker {
-    top: 4.5rem;
-    left: 0.7rem;
-    display: flex;
-    transform: none;
+.terrain-inspector-message {
+  margin: 0.9rem 0.95rem;
+}
+
+.terrain-inspector-rail {
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.55rem 0.95rem;
+  overflow-x: auto;
+  border-bottom: 1px solid color-mix(in srgb, var(--workbench-edge) 70%, transparent);
+  overscroll-behavior: contain;
+}
+
+.terrain-inspector-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-height: 0;
+  padding: 0.24rem 0.55rem;
+  border: 1px solid var(--workbench-edge);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.terrain-inspector-pill:hover {
+  border-color: var(--hc-accent);
+  color: var(--hc-fg);
+}
+
+.terrain-inspector-pill-pass .terrain-inspector-pill-dot {
+  color: var(--hc-success);
+}
+
+.terrain-inspector-pill-fail .terrain-inspector-pill-dot {
+  color: var(--hc-error);
+}
+
+.terrain-inspector-pill-active,
+.terrain-inspector-pill-active:hover {
+  border-color: var(--hc-accent);
+  background: color-mix(in srgb, var(--hc-accent) 16%, transparent);
+  color: var(--hc-fg);
+}
+
+.terrain-inspector-pill-type {
+  font-family: inherit;
+}
+
+.terrain-inspector-pill-score {
+  color: var(--hc-accent);
+  font-weight: 700;
+}
+
+.terrain-inspector-active-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+  padding: 0.65rem 0.95rem 0.2rem;
+  font-size: 0.7rem;
+}
+
+.terrain-inspector-time {
+  display: inline-flex;
+  gap: 0.5rem;
+  margin-left: auto;
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.terrain-inspector-submission-title {
+  margin: 0.15rem 0.95rem 0.45rem;
+  color: var(--hc-fg);
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.terrain-inspector-tabs {
+  display: flex;
+  gap: 0.2rem;
+  padding: 0 0.95rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--workbench-edge) 80%, transparent);
+}
+
+.terrain-inspector-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 0;
+  margin-bottom: -1px;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.terrain-inspector-tab:hover {
+  color: var(--hc-fg);
+}
+
+.terrain-inspector-tab-active,
+.terrain-inspector-tab-active:hover {
+  border-bottom-color: var(--hc-accent);
+  color: var(--hc-accent);
+}
+
+.terrain-inspector-tab-count {
+  padding: 0.04rem 0.34rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-accent) 18%, transparent);
+  color: var(--hc-accent);
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.terrain-inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.8rem 0.95rem 1rem;
+}
+
+.terrain-inspector-summary-pane {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.terrain-inspector .signal-spec-table {
+  display: block;
+  overflow-x: auto;
+}
+
+@media (max-width: 820px) {
+  .terrain-tether {
+    display: none;
   }
 
+  .terrain-inspector {
+    top: auto;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    width: auto;
+    max-height: 60vh;
+    border-left-width: 1px;
+    border-top: 2px solid var(--hc-accent);
+  }
+}
+
+/* Sleek floating algorithm filter in the bottom-left corner of the 3D hologram stage. */
+.terrain-filter {
+  position: absolute;
+  left: 1rem;
+  bottom: 0.75rem;
+  z-index: 4;
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+  max-width: calc(100vw - 2rem);
+  cursor: default;
+}
+
+.terrain-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.terrain-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  min-height: 0;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--hc-accent) 32%, var(--workbench-edge));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-bg) 82%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.terrain-filter-trigger:hover,
+.terrain-filter-trigger-active {
+  border-color: var(--hc-accent);
+  background: color-mix(in srgb, var(--hc-accent) 12%, var(--hc-bg));
+  color: var(--hc-accent);
+}
+
+.terrain-filter-icon {
+  flex: none;
+  width: 0.76rem;
+  height: 0.76rem;
+}
+
+.terrain-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.05rem;
+  height: 1.05rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-accent) 22%, transparent);
+  color: var(--hc-accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.terrain-filter-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-height: 0;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--hc-accent) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-accent) 14%, var(--hc-bg));
+  backdrop-filter: blur(8px);
+  color: var(--hc-accent);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.terrain-filter-active-chip:hover {
+  border-color: var(--hc-fg);
+  color: var(--hc-fg);
+}
+
+.terrain-filter-clear-inline {
+  min-height: 0;
+  padding: 0.26rem 0.5rem;
+  border: 1px dashed var(--workbench-edge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hc-bg) 78%, transparent);
+  color: var(--hc-fg-dim);
+  font-size: 0.66rem;
+  line-height: 1.2;
+}
+
+.terrain-filter-clear-inline:hover {
+  border-color: var(--hc-fg);
+  color: var(--hc-fg);
+}
+
+.terrain-filter-popover {
+  display: grid;
+  gap: 0.55rem;
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 0.65rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--hc-accent) 42%, var(--workbench-edge));
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--hc-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--hc-bg) 55%, rgba(0, 0, 0, 0.45));
+  animation: terrain-filter-pop 0.14s ease-out both;
+}
+
+@keyframes terrain-filter-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.terrain-filter-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.64rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.terrain-filter-clear {
+  min-height: 0;
+  padding: 0.1rem 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--hc-fg-dim);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.terrain-filter-clear:hover {
+  color: var(--hc-accent);
+}
+
+.terrain-filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-height: min(14rem, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.terrain-filter-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 0;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--workbench-edge);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--hc-fg-dim);
+  font-size: 0.7rem;
+  line-height: 1.25;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.terrain-filter-option:hover {
+  border-color: var(--hc-accent);
+  color: var(--hc-fg);
+}
+
+.terrain-filter-option-active,
+.terrain-filter-option-active:hover {
+  border-color: var(--hc-accent);
+  background: color-mix(in srgb, var(--hc-accent) 18%, transparent);
+  color: var(--hc-accent);
+}
+
+.terrain-filter-option-count {
+  color: var(--hc-fg-dim);
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.terrain-filter-option-active .terrain-filter-option-count {
+  color: var(--hc-accent);
+  opacity: 0.9;
 }
 
 /* Lives inside the full-window stage: the bottom-right corner of the screen. */
@@ -314,6 +728,12 @@
   font-size: 0.64rem;
   letter-spacing: 0.04em;
   pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .signal-hologram-hint {
+    display: none;
+  }
 }
 
 .signal-hologram-tooltip {
@@ -373,84 +793,63 @@
   opacity: 1;
 }
 
-/* Journey: whole sections snap into place below the pinned nav. A section taller than the
-   window (a long day detail) still scrolls freely inside before snapping to the next. */
-html.journey-snap {
-  scroll-snap-type: y mandatory;
-  /* Sections land where the first one starts (measured by SignalHologram), so the page opens
-     unscrolled with the nav at the main page's height. */
-  scroll-padding-top: var(--journey-snap-padding, calc(var(--page-top-gap) + var(--pinned-nav-height) + 1rem));
-  /* Ease the snap a little instead of jumping. */
-  scroll-behavior: smooth;
+/* Competency HUD trigger pill inside the bottom-left hologram dock. */
+.terrain-filter-standalone,
+.signal-hologram > .competency-hud {
+  position: fixed;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html.journey-snap {
-    scroll-behavior: auto;
-  }
+.terrain-competency-dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
 }
 
-/* Paused after a selection so a resized section doesn't re-snap the page (see JourneyPage). */
-html.journey-snap.journey-snap-paused {
-  scroll-snap-type: none;
+.terrain-competency-score {
+  color: var(--hc-fg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.app-history > section {
-  scroll-snap-align: start;
+.terrain-competency-trend {
+  font-size: 0.62rem;
+  font-weight: 600;
 }
 
-/* Journey day detail: each submission is a collapsed row that opens to its question and signals. */
-.history-day-submission-summary {
+.terrain-competency-alert {
+  display: inline-grid;
+  place-items: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hc-warning) 24%, transparent);
+  color: var(--hc-warning);
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+/* Competency HUD drawer: shares .terrain-inspector frosted glass shell, sized for ranked rows. */
+.competency-hud {
+  width: min(33rem, 45vw);
+}
+
+.competency-hud-body {
   display: grid;
-  gap: 0.35rem;
-  list-style: none;
-  cursor: pointer;
+  align-content: start;
+  gap: 0.55rem;
 }
 
-.history-day-submission-summary::-webkit-details-marker {
-  display: none;
-}
-
-.history-day-submission-summary::before {
-  content: '▸';
-  position: absolute;
-  margin-left: -0.75rem;
+.competency-section-note {
+  margin: 0.15rem 0 0;
   color: var(--hc-fg-dim);
   font-size: 0.7rem;
-  transition: transform 0.15s ease;
-}
-
-.history-day-submission {
-  position: relative;
-  padding-left: 1.4rem;
-}
-
-.history-day-submission[open] > .history-day-submission-summary::before {
-  transform: rotate(90deg);
-}
-
-.history-day-submission-body {
-  display: grid;
-  gap: 0.6rem;
-  margin-top: 0.6rem;
-}
-
-span.history-day-title {
-  display: block;
-}
-
-/* Competency: where you stand today (ranked list) beside the history (heatmap). */
-.competency-section-note {
-  margin: 0;
-  max-width: 46rem;
-  color: var(--hc-fg-dim);
-  font-size: 0.74rem;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .competency-standing {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.35rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -459,43 +858,80 @@ span.history-day-title {
 .competency-row {
   cursor: pointer;
   display: grid;
-  grid-template-columns: minmax(10rem, 16rem) minmax(6rem, 1fr) minmax(14rem, 18rem) 7.5rem 5.5rem;
-  grid-template-areas: "head bar meta spark practise";
-  align-items: center;
-  gap: 0.35rem 0.9rem;
-  padding: 0.4rem 0.7rem;
-  border: 1px solid var(--workbench-edge);
+  gap: 0.35rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--workbench-edge) 85%, transparent);
   border-radius: var(--workbench-radius-sm);
-  background: color-mix(in srgb, var(--hc-bg) 40%, transparent);
+  background: color-mix(in srgb, var(--hc-bg) 42%, transparent);
+  transition: border-color 0.12s ease;
 }
 
-.competency-row-head {
-  grid-area: head;
+.competency-row:hover {
+  border-color: color-mix(in srgb, var(--hc-accent) 45%, var(--workbench-edge));
+}
+
+.competency-row:focus-visible {
+  outline: 2px solid var(--hc-accent);
+  outline-offset: 2px;
+}
+
+.competency-row-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.competency-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.45rem;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+
+.competency-row-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.competency-row-bottom {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.competency-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .competency-chip {
-  padding: 0.08rem 0.45rem;
+  padding: 0.06rem 0.4rem;
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: 0.66rem;
+  font-size: 0.6rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .competency-chip-strong { color: var(--hc-success); }
 .competency-chip-review { color: var(--hc-warning); }
 .competency-chip-learn { color: var(--hc-error); }
+.competency-chip-new { color: var(--hc-fg-dim); }
 
 .competency-row-bar {
-  grid-area: bar;
   position: relative;
-  height: 0.55rem;
+  height: 0.4rem;
   border-radius: 999px;
   background: color-mix(in srgb, var(--hc-fg) 8%, transparent);
 }
@@ -507,134 +943,67 @@ span.history-day-title {
 }
 
 .competency-row-meta {
-  grid-area: meta;
   margin: 0;
   color: var(--hc-fg-dim);
-  font-size: 0.7rem;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .competency-spark {
-  grid-area: spark;
-  width: 100%;
-  height: 1.6rem;
+  width: 4.5rem;
+  height: 1.35rem;
   overflow: visible;
 }
 
 .competency-spark polyline {
   fill: none;
-  stroke: color-mix(in srgb, var(--hc-accent) 70%, transparent);
-  stroke-width: 1.2;
+  stroke: color-mix(in srgb, var(--hc-accent) 72%, transparent);
+  stroke-width: 1.25;
   vector-effect: non-scaling-stroke;
 }
 
+.competency-isolate {
+  display: inline-grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--workbench-edge);
+  border-radius: 0.28rem;
+  background: transparent;
+  color: var(--hc-fg-dim);
+}
+
+.competency-isolate svg {
+  width: 0.72rem;
+  height: 0.72rem;
+}
+
+.competency-isolate:hover,
+.competency-isolate-active {
+  border-color: var(--hc-accent);
+  background: color-mix(in srgb, var(--hc-accent) 16%, transparent);
+  color: var(--hc-accent);
+}
+
 button.competency-practise {
-  grid-area: practise;
-  justify-self: end;
-  min-height: 1.7rem;
-  padding: 0.2rem 0.7rem;
-  font-size: 0.72rem;
-}
-
-/*
- * Small screens. A collapsed row: the name and standing chip on the left, the 30-day graph on the
- * right (no bar, last score or Practise). Expanded: the last practised score upper-right, no
- * preview graph, the detail full width, Practise lower-right.
- */
-@media (max-width: 900px) {
-  .competency-row {
-    grid-template-columns: minmax(0, 1fr) minmax(7rem, 45%);
-    grid-template-areas:
-      "head spark"
-      "chip spark";
-    align-items: center;
-  }
-
-  /* Collapsed: just the name, the standing chip and the 30-day graph. */
-  .competency-row:not(.competency-row-expanded):not(.competency-overall) .competency-row-meta,
-  .competency-row:not(.competency-row-expanded):not(.competency-row-unpractised):not(.competency-overall) .competency-practise {
-    display: none;
-  }
-
-  /* Never practised: no graph to show, so the dash and Practise take the right side. */
-  .competency-row-unpractised {
-    grid-template-areas:
-      "head spark"
-      "chip practise";
-  }
-
-  .competency-row-head {
-    display: contents;
-  }
-
-  .competency-row-name {
-    grid-area: head;
-    align-self: start;
-    white-space: normal;
-  }
-
-  .competency-row .competency-chip {
-    grid-area: chip;
-    justify-self: start;
-  }
-
-  .competency-row:not(.competency-overall) .competency-row-bar,
-  .competency-row-recency {
-    display: none;
-  }
-
-  .competency-row-meta {
-    text-align: right;
-  }
-
-  .competency-row-unpractised .competency-never {
-    grid-area: spark;
-    justify-self: end;
-  }
-
-  .competency-row-expanded {
-    grid-template-areas:
-      "head meta"
-      "chip chip"
-      "detail detail"
-      ". practise";
-  }
-
-  .competency-row-expanded .competency-spark {
-    display: none;
-  }
-
-  .competency-row-expanded .competency-detail {
-    grid-area: detail;
-  }
-
-  /* Scoped to the row so they win over the base rules defined later in this file. */
-  .competency-row .competency-detail-ticks span:nth-child(even):not(:last-child) { display: none; }
-  .competency-row .competency-detail-signals { grid-template-columns: minmax(0, 1fr); }
-}
-
-.competency-row:focus-visible {
-  outline: 2px solid var(--hc-accent);
-  outline-offset: 2px;
-}
-
-.competency-row-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  white-space: nowrap;
+  min-height: 1.55rem;
+  padding: 0.16rem 0.55rem;
+  font-size: 0.68rem;
 }
 
 .competency-flag {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 1rem;
+  height: 1rem;
   border-radius: 50%;
   background: color-mix(in srgb, var(--hc-warning) 22%, transparent);
   color: var(--hc-warning);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 800;
   cursor: help;
 }
@@ -643,30 +1012,30 @@ button.competency-practise {
   cursor: default;
 }
 
+.competency-row-unpractised:hover {
+  border-color: color-mix(in srgb, var(--workbench-edge) 85%, transparent);
+}
+
 .competency-never {
-  grid-area: bar;
-  align-self: center;
-  justify-self: center;
   color: var(--hc-fg-dim);
-  font-size: 1rem;
+  font-size: 0.9rem;
   line-height: 1;
   cursor: help;
 }
 
 .competency-detail {
-  grid-column: 1 / -1;
   display: grid;
   gap: 0.35rem;
-  margin-top: 0.5rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--workbench-edge);
+  margin-top: 0.35rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--workbench-edge) 80%, transparent);
   cursor: default;
 }
 
 .competency-detail-graph {
   display: block;
   width: 100%;
-  height: 6rem;
+  height: 5.2rem;
 }
 
 .competency-detail-graph polyline {
@@ -690,7 +1059,7 @@ button.competency-practise {
 .competency-detail-strip {
   display: block;
   width: 100%;
-  height: 0.9rem;
+  height: 0.85rem;
 }
 
 .competency-strip-cell { opacity: 0.55; }
@@ -713,7 +1082,7 @@ button.competency-practise {
   position: relative;
   height: 1rem;
   color: var(--hc-fg-dim);
-  font-size: 0.64rem;
+  font-size: 0.62rem;
 }
 
 .competency-detail-ticks span {
@@ -726,29 +1095,29 @@ button.competency-practise {
 .competency-detail-ticks span:last-child:not(:first-child) { transform: translateX(-100%); }
 
 .competency-detail-status {
-  min-height: 1.1rem;
+  min-height: 1.05rem;
   margin: 0;
   color: var(--hc-fg-dim);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
 }
 
 .competency-detail-signals {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin-top: 0.4rem;
+  gap: 0.65rem;
+  margin-top: 0.3rem;
 }
 
 .competency-signals {
-  padding: 0.6rem 0.75rem;
+  padding: 0.5rem 0.6rem;
   border: 1px solid var(--workbench-edge);
   border-radius: var(--workbench-radius-sm);
 }
 
 .competency-signals h4 {
-  margin: 0 0 0.45rem;
+  margin: 0 0 0.4rem;
   color: var(--hc-fg-dim);
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -756,7 +1125,7 @@ button.competency-practise {
 
 .competency-signals ol {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -766,37 +1135,42 @@ button.competency-practise {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: baseline;
-  gap: 0.6rem;
-  font-size: 0.76rem;
+  gap: 0.45rem;
+  font-size: 0.72rem;
 }
 
 .competency-signals em {
   color: var(--hc-fg-dim);
-  font-size: 0.66rem;
+  font-size: 0.62rem;
   font-style: normal;
 }
 
 .competency-signals p {
   margin: 0;
   color: var(--hc-fg-dim);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
 }
 
-/* Overall sits on the card: the rows' grid (so its bar matches theirs), no outline or background. */
+/* Overall summary pinned at top of the Competency HUD. */
 .competency-row.competency-overall {
-  grid-template-areas: "head bar graph graph graph";
-  margin-bottom: 0.45rem;
-  border-color: transparent;
-  background: transparent;
+  padding: 0.55rem 0.65rem;
+  border-color: color-mix(in srgb, var(--hc-accent) 28%, var(--workbench-edge));
+  background: color-mix(in srgb, var(--hc-accent) 5%, transparent);
   cursor: default;
 }
 
+.competency-overall-score {
+  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .competency-overall-graph {
-  grid-area: graph;
   display: block;
   min-width: 0;
   width: 100%;
-  height: 2.4rem;
+  height: 2.2rem;
 }
 
 .competency-overall-graph polyline {
@@ -805,8 +1179,6 @@ button.competency-practise {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
-
-.competency-chip-new { color: var(--hc-fg-dim); }
 
 /* Quick hover labels (the native title tooltip waits about a second); used across Journey. */
 .quick-tip {
@@ -819,15 +1191,15 @@ button.competency-practise {
   position: absolute;
   bottom: calc(100% + 0.4rem);
   left: 50%;
-  z-index: 5;
+  z-index: 6;
   width: max-content;
-  max-width: 16rem;
+  max-width: 15rem;
   padding: 0.3rem 0.5rem;
   border: 1px solid var(--workbench-edge);
   border-radius: var(--workbench-radius-sm);
   background: var(--hc-panel-bg);
   color: var(--hc-fg);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 500;
   letter-spacing: normal;
   line-height: 1.35;
@@ -845,19 +1217,35 @@ button.competency-practise {
   transform: translate(-50%, 0);
 }
 
-/* Small screens: "Overall" upper-left and its trend chip upper-right, then the graph and the bar
-   across the full width. */
-@media (max-width: 900px) {
-  .competency-row.competency-overall {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "head chip"
-      "graph graph"
-      "bar bar";
-    row-gap: 0.5rem;
+/* Keep edge-aligned hover tips inside the frosted Competency HUD drawer. */
+.competency-flag.quick-tip::after {
+  left: 0;
+  transform: translate(0, 0.2rem);
+}
+
+.competency-flag.quick-tip:hover::after,
+.competency-flag.quick-tip:focus-visible::after {
+  transform: translate(0, 0);
+}
+
+button.competency-practise.quick-tip::after {
+  left: auto;
+  right: 0;
+  transform: translate(0, 0.2rem);
+}
+
+button.competency-practise.quick-tip:hover::after,
+button.competency-practise.quick-tip:focus-visible::after {
+  transform: translate(0, 0);
+}
+
+@media (max-width: 640px) {
+  .competency-spark,
+  .competency-row-recency {
+    display: none;
   }
 
-  .competency-row.competency-overall .competency-chip {
-    justify-self: end;
+  .competency-detail-signals {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

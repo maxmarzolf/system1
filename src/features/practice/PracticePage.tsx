@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { vs, vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { loadFlowConfig, type FlowStage } from './flow/practiceFlow'
+import { FLOW_STAGES, disabledStages, type FlowStage } from './flow/practiceFlow'
 import RelatedLeetCodeDrawer from './components/RelatedLeetCodeDrawer'
 import { resolveRelatedLeetCodeSet } from '@/shared/data/related-leetcode'
 import { loadStoredCodeEditorTuning, saveStoredCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
+import { loadStoredPracticeDeckTuning } from '@/shared/settings/practiceDeckTuning'
 import { DEFAULT_PRACTICE_SETTINGS, usePracticeSettings } from '@/api/queries'
 import { useConfiguredProviderLabel } from '@/shared/lib/llmProviderDefault'
 import TopNav from '@/app/TopNav'
@@ -12,7 +13,7 @@ import { useTheme } from '@/app/theme'
 import SlidingWindowLadder from './modalities/ladder/WindowLadderPanel'
 import { slidingWindowTechnique } from './modalities/ladder/windowLadderPlan'
 import MicroDrillCard from './modalities/microdrill/MicroDrillCard'
-import { buildFlowFocusSummary, buildFlowGhostScaffold, buildFlowGhostTarget, firstIncompleteGhostLineNumber, toMultipleChoiceFocusLines } from './lib/lineReview'
+import { buildFlowFocusSummary, buildFlowGhostScaffold, buildFlowGhostTarget, computeLineReview, firstIncompleteGhostLineNumber, toMultipleChoiceFocusLines } from './lib/lineReview'
 import { usePracticeFlowControls, usePracticeFlowState, type FlowChange } from './flow/usePracticeFlow'
 import { useMultipleChoiceAttempt } from './modalities/mcq/useMultipleChoiceAttempt'
 import { useRecallAttempt, type RecallSubmitted } from './modalities/recall/useRecallAttempt'
@@ -22,12 +23,13 @@ import { useMultipleChoiceHotkeys } from './modalities/mcq/useMultipleChoiceHotk
 import { usePracticePanels } from './hooks/usePracticePanels'
 import { usePracticeFocus } from './hooks/usePracticeFocus'
 import MultipleChoicePanel from './modalities/mcq/MultipleChoicePanel'
-import PromptPanel from './components/PromptPanel'
+import QuestionPanel from './components/QuestionPanel'
 import RecallPanel from './modalities/recall/RecallPanel'
+import type { StuckPivotTarget } from './modalities/recall/LiveAiCoach'
 import SessionSummary from './components/SessionSummary'
 import SubmissionFailureModal from './components/SubmissionFailureModal'
 import { useFlowMultipleChoiceDeck, useMultipleChoiceDeck, useRecallDeck } from './hooks/useDecks'
-import { cardSpecimen, flowMultipleChoiceRequest, multipleChoiceDeckRequest } from './api'
+import { cardSpecimen, flowMultipleChoiceRequest, multipleChoiceDeckRequest, requestAdaptTarget } from './api'
 import { submitAnswer, type ModalityDraft } from './submission/submission'
 import { mcqDraft } from './modalities/mcq/draft'
 import { recallDraft } from './modalities/recall/draft'
@@ -37,15 +39,13 @@ import { resolvePrimaryAction, type PrimaryActionKind } from './lib/primaryActio
 import { derivePracticeTargets } from './lib/targets'
 import { focusMicroDrillInput } from './lib/markdownText'
 import { describeCard } from './lib/cardMeta'
-import { questionTypeLabel, questionTypeOf, type QuestionType } from './lib/questionType'
+import { QUESTION_TYPES, questionTypeEnabled, questionTypeLabel, questionTypeOf, type QuestionType } from './lib/questionType'
 import { useDoubleTapArrows } from '@/shared/lib/useDoubleTapArrows'
 import { INLINE_FEEDBACK_ENABLED, emptySkillMapCard, EMPTY_FLOW_MICRODRILL_ACTION_STATE, type MultipleChoiceSpecimenContext, type PracticeMode, type SupportLayer, type TemplateMode } from './lib/types'
 
 function PracticePage() {
   const { state: arrivalState } = useLocation()
-  const startTotalRecallOnArrival = (arrivalState as { startTotalRecall?: boolean } | null)?.startTotalRecall === true
   const startFlowOnArrival = (arrivalState as { startFlow?: boolean } | null)?.startFlow === true
-  const autoStartedRecallRef = useRef(false)
   const autoStartedFlowRef = useRef(false)
   const { theme } = useTheme()
   const { focus: practiceFocus } = usePracticeFocus()
@@ -54,7 +54,6 @@ function PracticePage() {
   const [mcqRequestId, setMcqRequestId] = useState(0)
   const [supportLayer, setSupportLayer] = useState<SupportLayer>('none')
   const [inlineEnabled, setInlineEnabled] = useState(false)
-  const [flowConfig] = useState(loadFlowConfig)
   const flowState = usePracticeFlowState()
   const practiceFlow = flowState.flow
   const flowMicroDrillPrimaryActionRef = useRef<() => void>(() => undefined)
@@ -63,18 +62,24 @@ function PracticePage() {
   // Always "Auto": an empty provider lets the server use its configured one.
   const requestLlmProvider = ''
   const [codeEditorTuning, setCodeEditorTuning] = useState(() => loadStoredCodeEditorTuning())
+  const [practiceDeckTuning] = useState(loadStoredPracticeDeckTuning)
   const syntaxTheme = theme === 'light-high-contrast' ? vs : vscDarkPlus
   // MCQ set size and order, and playlist order, are server settings (/admin).
-  const practiceSettings = usePracticeSettings().data ?? DEFAULT_PRACTICE_SETTINGS
+  const practiceSettingsQuery = usePracticeSettings()
+  const practiceSettings = practiceSettingsQuery.data ?? DEFAULT_PRACTICE_SETTINGS
   const multipleChoiceQuestionCount = practiceSettings.mcqQuestionCount
+  // Modalities switched off on /admin are never offered: not as a question type, a Flow stage or the ladder.
+  const disabledModalities = practiceSettings.disabledModalities
+  const offStages = useMemo(() => disabledStages(disabledModalities), [disabledModalities])
+  const enabledQuestionTypes = QUESTION_TYPES.filter((type) => questionTypeEnabled(type, disabledModalities))
   const flowStageContentRef = useRef<HTMLDivElement | null>(null)
   const { focusedCardPending, focusedCardNotFound, requestedQuestionType } = practiceFocus
-  const recallDeck = useRecallDeck(practiceFocus, practiceSettings.playlistOrder, requestLlmProvider)
+  const recallDeck = useRecallDeck(practiceFocus, practiceSettings.playlistOrder, requestLlmProvider, practiceDeckTuning.coreFamiliesOnly, practiceDeckTuning.selectedCoreFamilies)
   const filteredDeck = recallDeck.deck
   const skillMapLoading = recallDeck.loading
   const mcqDeck = useMultipleChoiceDeck(
     practiceMode === 'multiple-choice' && mcqSourceSpecimen
-      ? multipleChoiceDeckRequest(mcqSourceSpecimen, { count: multipleChoiceQuestionCount, flowMode: practiceSettings.mcqFlowMode, llmProvider: requestLlmProvider })
+      ? multipleChoiceDeckRequest(mcqSourceSpecimen, { count: multipleChoiceQuestionCount, llmProvider: requestLlmProvider })
       : null,
     mcqRequestId,
     requestedQuestionType,
@@ -114,9 +119,10 @@ function PracticePage() {
   const card = (practiceFlow ? filteredDeck.find(item => item.id === practiceFlow.anchorCardId) : filteredDeck[currentDeckIndex]) ?? filteredDeck[0] ?? emptySkillMapCard
   const ladderTechnique = slidingWindowTechnique(card)
   const { practiceTarget, inlineTaskProgression, practicePrompt } = useMemo(() => derivePracticeTargets(card), [card])
+  const effectivePracticeTarget = practiceFlow?.adaptedTarget?.trim() || practiceTarget
   const flowMcqDeck = useFlowMultipleChoiceDeck(
     practiceFlow?.stage === 'multiple-choice'
-      ? flowMultipleChoiceRequest({ flow: practiceFlow, card, prompt: practicePrompt, target: practiceTarget, context: flowState.generationContext, llmProvider: requestLlmProvider })
+      ? flowMultipleChoiceRequest({ flow: practiceFlow, card, prompt: practicePrompt, target: effectivePracticeTarget, context: flowState.generationContext, llmProvider: requestLlmProvider })
       : null,
     practiceFlow ? { runId: practiceFlow.runId, step: practiceFlow.step } : null,
   )
@@ -137,10 +143,10 @@ function PracticePage() {
     [practiceFlow]
   )
   const flowGhostScaffold = useMemo(
-    () => buildFlowGhostScaffold(practiceTarget, practiceFlow?.focus.missedLines ?? []),
-    [practiceFlow, practiceTarget]
+    () => buildFlowGhostScaffold(effectivePracticeTarget, practiceFlow?.focus.missedLines ?? []),
+    [practiceFlow, effectivePracticeTarget]
   )
-  const activeRecallTarget = practiceFlow?.stage === 'ghost' && flowGhostTarget ? flowGhostTarget : practiceTarget
+  const activeRecallTarget = practiceFlow?.stage === 'ghost' && flowGhostTarget ? flowGhostTarget : effectivePracticeTarget
 
   const hasRecallDeck = filteredDeck.length > 0
   const hasMultipleChoiceDeck = isFlowActive ? flowMultipleChoiceDeck.length > 0 : multipleChoiceDeck.length > 0
@@ -151,7 +157,6 @@ function PracticePage() {
     mode: currentPracticeMode,
     flow: practiceFlow,
     inlineEnabled,
-    mcqFlowMode: practiceSettings.mcqFlowMode,
     hasDeck,
   })
   const activeDeck = currentPracticeMode === 'multiple-choice' ? (isFlowActive ? flowMcqDeck : mcqDeck) : recallDeck
@@ -172,6 +177,7 @@ function PracticePage() {
     flowFocus: practiceFlow?.focus ?? null,
     ghostStage: practiceFlow?.stage === 'ghost',
     ghostScaffold: flowGhostScaffold,
+    adaptedTarget: practiceFlow?.adaptedTarget ?? null,
     supportLayer: effectiveSupportLayer,
     inlineEnabled,
     target: activeRecallTarget,
@@ -191,10 +197,9 @@ function PracticePage() {
   const mcq = isFlowActive ? flowMcq : sessionMcq
   const mcqView = mcq.viewOf(activeMultipleChoiceCard)
   const flowControls = usePracticeFlowControls(flowState, {
-    config: flowConfig,
     card,
     deck: filteredDeck,
-    canStart: hasRecallDeck,
+    canStart: hasRecallDeck && offStages.length < FLOW_STAGES.length,
     onChange: (change) => handleFlowChange(change),
   })
   useEffect(() => {
@@ -217,7 +222,7 @@ function PracticePage() {
   const panels = usePracticePanels({
     relatedKey: `${card.id}:${relatedLeetCodeSet?.heading ?? ''}`,
   })
-  const ladderActive = panels.ladderCardId === card.id && ladderTechnique !== null
+  const ladderActive = panels.ladderCardId === card.id && ladderTechnique !== null && !disabledModalities.includes('ladder')
 
   const completeCardInSession = (isCorrect: boolean, elapsedMs?: number) => session.complete(activeCardId, isCorrect, elapsedMs)
 
@@ -280,28 +285,91 @@ function PracticePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCardId, currentPracticeMode, practiceFlow?.cycle, practiceFlow?.stage, practiceFlow?.step, session.position])
 
-  useEffect(() => {
-    if (!startTotalRecallOnArrival || startFlowOnArrival || autoStartedRecallRef.current || skillMapLoading || !hasRecallDeck || focusedCardPending || focusedCardNotFound) return
-    autoStartedRecallRef.current = true
-    recall.start()
-    focusStageEditor('recall')
-    // The earlier card and session effects have reset the new deck before this arrival action runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startTotalRecallOnArrival, startFlowOnArrival, skillMapLoading, hasRecallDeck, focusedCardPending, focusedCardNotFound, activeCardId])
-
   const toggleAiCompletion = () => {
     setCodeEditorTuning((prev) => ({ ...prev, aiCompletion: !prev.aiCompletion }))
   }
 
-  const handleRecallSubmitted = ({ sound, closeEnough, isGhostRep, elapsedMs, lineReviews }: RecallSubmitted) => {
+  const handleRecallSubmitted = async ({ sound, closeEnough, isGhostRep, elapsedMs, lineReviews, submittedCode }: RecallSubmitted) => {
     if (practiceFlow) {
       if (practiceFlow.stage === 'recall') {
-        const missedLines = toMultipleChoiceFocusLines(lineReviews)
-        flowState.setFocus({ sequenceStage: 'recall', focusSummary: buildFlowFocusSummary(card.title, missedLines), missedLines })
+        const initialMissed = toMultipleChoiceFocusLines(lineReviews)
+        const initialFocus = { sequenceStage: 'recall' as const, focusSummary: buildFlowFocusSummary(card.title, initialMissed), missedLines: initialMissed }
+        if (sound && submittedCode.trim()) {
+          const nextAdapted = submittedCode.trim() !== practiceTarget.trim() ? submittedCode.trim() : null
+          flowState.setFocus(initialFocus, nextAdapted)
+          return
+        }
+        if (!submittedCode.trim()) {
+          flowState.setFocus(initialFocus)
+          return
+        }
+        const flowVersion = flowState.versionRef.current
+        const adapted = await requestAdaptTarget({
+          cardId: card.id,
+          cardTitle: card.title,
+          prompt: practicePrompt,
+          referenceTarget: effectivePracticeTarget,
+          learnerCode: submittedCode,
+          allowLlm: true,
+          llmProvider: requestLlmProvider,
+        })
+        if (flowState.versionRef.current !== flowVersion) return
+        const targetCode = adapted.adaptedTarget.trim() || effectivePracticeTarget
+        const { reviews } = computeLineReview(targetCode, submittedCode)
+        const adaptedMissed = toMultipleChoiceFocusLines(reviews)
+        const nextAdapted = targetCode !== practiceTarget ? targetCode : null
+        flowState.setFocus(
+          { sequenceStage: 'recall', focusSummary: buildFlowFocusSummary(card.title, adaptedMissed), missedLines: adaptedMissed },
+          nextAdapted,
+        )
       }
       return
     }
     if (!isGhostRep && closeEnough) completeCardInSession(sound, elapsedMs)
+  }
+
+  const availableStuckPivots = useMemo<StuckPivotTarget[]>(
+    () => (['ghost', 'microdrill', 'multiple-choice'] as StuckPivotTarget[]).filter((stage) => !offStages.includes(stage)),
+    [offStages],
+  )
+
+  const stuckPivotingRef = useRef(false)
+  const handleStuckPivot = async (targetStage: StuckPivotTarget, frontierLine: number) => {
+    if (stuckPivotingRef.current) return
+    stuckPivotingRef.current = true
+    try {
+      const learnerInput = recall.input
+      const adapted = learnerInput.trim()
+        ? await requestAdaptTarget({
+            cardId: card.id,
+            cardTitle: card.title,
+            prompt: practicePrompt,
+            referenceTarget: effectivePracticeTarget,
+            learnerCode: learnerInput,
+            allowLlm: true,
+            llmProvider: requestLlmProvider,
+          })
+        : { adaptedTarget: effectivePracticeTarget, adaptedBy: 'none' as const, viable: true, namingMap: {}, reason: '' }
+      const targetCode = adapted.adaptedTarget.trim() || effectivePracticeTarget
+      const { reviews } = computeLineReview(targetCode, learnerInput)
+      let missedLines = toMultipleChoiceFocusLines(reviews)
+      if (missedLines.length === 0) {
+        const refLines = targetCode.replace(/\r\n/g, '\n').split('\n')
+        const expected = (refLines[frontierLine - 1] ?? '').trimEnd()
+        if (expected.trim()) {
+          missedLines = [{ lineNumber: frontierLine, expected, actual: '', status: 'missing' }]
+        }
+      }
+      const focus = {
+        sequenceStage: 'recall' as const,
+        focusSummary: buildFlowFocusSummary(card.title, missedLines),
+        missedLines,
+      }
+      const nextAdapted = targetCode !== practiceTarget ? targetCode : null
+      await flowControls.activateStage(targetStage, focus, nextAdapted)
+    } finally {
+      stuckPivotingRef.current = false
+    }
   }
 
   const submitMultipleChoice = async () => {
@@ -407,13 +475,14 @@ function PracticePage() {
 
   const chooseMultipleChoice = () => {
     if (practiceMode === 'multiple-choice') return
-    setMcqSourceSpecimen(cardSpecimen(card, practicePrompt, practiceTarget))
+    setMcqSourceSpecimen(cardSpecimen(card, practicePrompt, effectivePracticeTarget))
     setMcqRequestId((id) => id + 1)
     setPracticeMode('multiple-choice')
   }
   const questionType = questionTypeOf(currentPracticeMode, effectiveSupportLayer)
   /** Switch to a question type; false when it is not available yet (MCQ needs a loaded deck). */
   const selectQuestionType = (next: QuestionType) => {
+    if (!questionTypeEnabled(next, disabledModalities)) return false
     if (next === 'mcq') {
       if (skillMapLoading || filteredDeck.length === 0) return false
       setSupportLayer('none')
@@ -430,6 +499,7 @@ function PracticePage() {
       : key === 'ArrowLeft' ? 'microdrill'
         : key === 'ArrowRight' ? 'ghost'
           : 'multiple-choice'
+    if (offStages.includes(stage)) return
     if (isFlowActive || ladderActive || stage === 'microdrill') {
       void flowControls.activateStage(stage)
       return
@@ -437,6 +507,14 @@ function PracticePage() {
     const next: QuestionType = stage === 'multiple-choice' ? 'mcq' : stage
     selectQuestionType(next)
   })
+  // The current question type was switched off: move to the first one still on.
+  useEffect(() => {
+    if (isFlowActive || questionTypeEnabled(questionType, disabledModalities)) return
+    const next = enabledQuestionTypes.find((type) => type !== 'mcq' || filteredDeck.length > 0)
+    if (next) selectQuestionType(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFlowActive, questionType, disabledModalities, filteredDeck.length])
+  const everyQuestionTypeOff = !isFlowActive && !ladderActive && enabledQuestionTypes.length === 0
 
   const stage = ladderActive && ladderTechnique ? (
     <SlidingWindowLadder
@@ -444,20 +522,24 @@ function PracticePage() {
       cardId={card.id}
       cardTitle={card.title}
       cardPrompt={practicePrompt}
-      cardTarget={practiceTarget}
+      cardTarget={effectivePracticeTarget}
       technique={ladderTechnique}
       provider={requestLlmProvider}
       theme={theme}
       onClose={panels.closeLadder}
-      onSave={(question, answer, elapsedMs, rungIndex, rep) => submit(
-        ladderDraft(question, answer, { elapsedMs }, { technique: ladderTechnique, rungIndex, rep }, cardContext),
+      onSave={(question, answer, elapsedMs) => submit(
+        ladderDraft(question, answer, { elapsedMs }, cardContext),
         { inFlow: false },
       )}
     />
+  ) : everyQuestionTypeOff ? (
+    <p className="flow-submit-error" role="status">
+      Total recall, ghost reps and multiple choice are switched off in /admin.
+    </p>
   ) : practiceFlow?.stage === 'microdrill' ? (
     <MicroDrillCard
       key={flowMicroDrillActionKey}
-      title={card.title} prompt={practicePrompt} target={practiceTarget} tags={card.tags}
+      title={card.title} prompt={practicePrompt} target={effectivePracticeTarget} tags={card.tags}
       focus={practiceFlow.focus.focusSummary} rep={practiceFlow.step + 1}
       context={flowState.generationContext}
       provider={requestLlmProvider} theme={theme} syntaxTheme={syntaxTheme}
@@ -468,14 +550,14 @@ function PracticePage() {
     />
   ) : (
     <div className="card-grid">
-      <PromptPanel
+      <QuestionPanel
         mode={currentPracticeMode}
         hasDeck={hasDeck}
         loading={activeLoading}
         error={activeError}
         onRetry={isFlowActive ? flowMcqDeck.retry : null}
         mcqCard={activeMultipleChoiceCard}
-        prompt={practicePrompt}
+        question={practicePrompt}
         explanation={skeletonReference ? skeletonReference.explanation : null}
         topic={cardMeta.headerTitle}
         syntaxTheme={syntaxTheme}
@@ -497,17 +579,20 @@ function PracticePage() {
           loading={activeLoading}
           error={activeError}
           attempt={recall}
-          target={practiceTarget}
+          target={effectivePracticeTarget}
           theme={theme}
           tuning={codeEditorTuning}
           ghostReps={isGhostRepsEnabled}
+          ghostScriptEnabled={practiceSettingsQuery.data?.ghostScriptEnabled === true}
           ghostStageLines={practiceFlow?.stage === 'ghost' ? targetedGhostLineCount || practiceFlow.focus.missedLines.length : null}
           inlineEnabled={inlineEnabled}
           inlineTask={currentInlineTask}
           inFlow={isFlowActive}
           locked={hasAnsweredCurrent || (!isFlowActive && session.finished)}
           evaluating={totalRecallEvaluationPending}
-          aiCompletion={{ cardId: card.id, cardTitle: card.title, prompt: practicePrompt, provider: requestLlmProvider, historyKey: cardMeta.recallHistoryKey }}
+          aiCompletion={{ cardId: card.id, cardTitle: card.title, prompt: practicePrompt, provider: requestLlmProvider, historyKey: cardMeta.recallHistoryKey, tags: card.tags }}
+          availablePivots={availableStuckPivots}
+          onStuckPivot={handleStuckPivot}
         />
       )}
     </div>

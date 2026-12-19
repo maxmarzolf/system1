@@ -38,4 +38,8 @@ DEFAULT_GHOST_REP_DEFINITIONS: tuple[dict[str, Any], ...] = (
         axis="fluency", weight=0.1,
         description="Typing time against the target's length. Computed locally.",
     ),
+    deterministic_definition(
+        GHOST_REP_MODALITY, "missedLines", "missedLines", "Missed lines", role="diagnostic", weight=0.0,
+        description="How many lines differ from the target. Picks the lines to repair; never scored.",
+    ),
 )

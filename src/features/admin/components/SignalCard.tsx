@@ -108,7 +108,7 @@ export function SignalCard({
             )}
           </div>
           <TryPanel modality={catalog.modality} draft={draft} />
-          <RevisionHistory modality={catalog.modality} subject={signal.key} />
+          <RevisionHistory modality={catalog.modality} subject={signal.key} currentVersion={signal.version} onRestored={onSaved} />
         </div>
       ) : null}
     </article>

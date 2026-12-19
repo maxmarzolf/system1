@@ -161,3 +161,27 @@ def test_seeding_covers_every_modality(monkeypatch) -> None:
     inserted = asyncio.run(signal_registry_service.seed_signal_definitions())
     assert [modality for modality, _ in seeded] == list(MODALITIES)
     assert inserted == sum(1 + count for _, count in seeded)
+
+
+@pytest.mark.parametrize(
+    ("reference", "answer", "missed"),
+    [
+        ("a\nb\nc", "a\nb\nc", 0),
+        ("a\nb\nc", "a\nB\nc", 1),
+        ("a\nb", "a", 1),  # a missing line
+        ("a", "a\nextra", 1),  # an extra line
+        ("x = 1  \r\ny", "x = 1\ny", 0),  # trailing whitespace and line endings ignored
+        ("a\nb", "a\nb\n\n", 0),  # blank lines past the end match the reference's absent lines
+        ("", "", 0),
+    ],
+)
+def test_missed_lines_counts_like_the_practice_screens_line_review(reference: str, answer: str, missed: int) -> None:
+    result = _run("missedLines", {"referenceSolution": reference, "submittedAnswer": answer})
+    assert (result.status, result.raw, result.score) == ("scored", missed, None)  # diagnostic: never scored
+
+
+def test_recall_and_ghost_record_missed_lines_without_weight() -> None:
+    for modality in ("total-recall", "ghost-rep"):
+        (definition,) = [d for d in MODALITY_DEFAULTS[modality].definitions if d["key"] == "missedLines"]
+        assert (definition["implementation"], definition["role"], definition["weight"]) == ("missedLines", "diagnostic", 0.0)
+

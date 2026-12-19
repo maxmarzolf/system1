@@ -8,7 +8,7 @@ export type HotkeyId =
   | 'primary-card-action'
   | 'next-targeted-line'
   | 'move-pages'
-  | 'start-total-recall'
+  | 'start-adaptive-flow'
   | 'submit-card'
   | 'mcq-choice'
   | 'reveal-mcq-feedback'
@@ -51,11 +51,11 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     bindings: [{ key: 'a', modifier: 'mod' }, { key: 'd', modifier: 'mod' }],
   },
   {
-    id: 'start-total-recall',
+    id: 'start-adaptive-flow',
     group: 'Navigation',
     displayKeys: ['Mod + Enter'],
-    label: 'Jump to Total Recall',
-    description: 'From any other page, open Practice and focus the Total Recall editor.',
+    label: 'Jump to Practice',
+    description: "From any other page, start an adaptive Flow at Coach's recommended modality.",
     bindings: [{ key: 'Enter', modifier: 'mod' }],
   },
   {
@@ -149,7 +149,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Editor and coaching',
     displayKeys: ['Mod', 'L'],
     label: 'Toggle AI completion',
-    description: 'Show or hide inline code suggestions in the recall editor.',
+    description: 'Toggle live coaching and any inline suggestions enabled in Admin.',
     bindings: [{ key: 'l', modifier: 'mod' }],
   },
   {

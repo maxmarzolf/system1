@@ -5,12 +5,16 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import PracticePage from './PracticePage'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch, type FetchMock } from '@/test/fetch'
+import { queryClient } from '@/api/client'
+import { queryKeys } from '@/api/queries'
 import { drill, evaluation, flush, lastEditor, mcqCard, pressKey, submitKey, typeCode } from '@/test/app'
+import { PRACTICE_DECK_TUNING_STORAGE_KEY } from '@/shared/settings/practiceDeckTuning'
 
 type Options = {
   attempt?: (body: Record<string, unknown>) => unknown
   attemptStatus?: number
   drillsStatus?: number
+  flowStage?: 'recall' | 'ghost' | 'multiple-choice' | 'microdrill'
   extra?: Parameters<typeof mockFetch>[0]
 }
 
@@ -29,7 +33,7 @@ function setup(options: Options = {}) {
     { method: 'POST', match: '/api/coach/skill-map-drills', body: { drills: [drill('g1', { title: 'Generated card' })], llmUsed: true } },
     { method: 'POST', match: '/api/coach/multiple-choice-drills', body: { drills: [mcqCard('1'), mcqCard('2')], llmUsed: true } },
     { method: 'POST', match: '/api/coach/flow-control', body: {
-      stage: 'recall', cycle: 1, nextCardId: null, reason: 'Start with full recall.', focusSignal: null, evidenceCount: 0,
+      stage: options.flowStage ?? 'recall', cycle: 1, nextCardId: null, reason: 'Start with full recall.', focusSignal: null, evidenceCount: 0,
       mastery: { phase: 'establish', proficiency: 0, mastered: false, recentAverage: 0,
         consecutiveSuccesses: 0, successfulModalities: 0, weaknesses: [], modality: {} },
       generationContext: { phase: 'establish', proficiency: 0, weaknessSummary: '', recentAttempts: [] },
@@ -47,7 +51,7 @@ function setup(options: Options = {}) {
   ])
 }
 
-const renderApp = (path = '/', arrivalState?: { startTotalRecall?: boolean; startFlow?: boolean }) =>
+const renderApp = (path = '/', arrivalState?: { startFlow?: boolean }) =>
   render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[arrivalState ? { pathname: path, state: arrivalState } : path]}>
@@ -72,13 +76,30 @@ describe('practice: recall', () => {
     expect(attempts[0]).toMatchObject({ cardId: 'a', userAnswer: 'def f(nums, k):\n    return 0', modality: 'total-recall' })
   })
 
-  it('opens Total Recall with the code editor focused after a shortcut arrival', async () => {
-    renderApp('/', { startTotalRecall: true })
+  it('uses the Tune random deck restriction when starting adaptive Flow', async () => {
+    localStorage.setItem(PRACTICE_DECK_TUNING_STORAGE_KEY, JSON.stringify({ coreFamiliesOnly: true, selectedCoreFamilies: ['graphs', 'two-pointers'] }))
+    renderApp('/', { startFlow: true })
+    await waitFor(() => expect(fetch.calls.some(({ url }) => url.includes('/api/coach/problem-drills?count=10&coreFamiliesOnly=true'))).toBe(true))
+    const deckRequest = new URL(fetch.calls.find(({ url }) => url.includes('/api/coach/problem-drills?count=10'))!.url)
+    expect(deckRequest.searchParams.getAll('family')).toEqual(['two-pointers', 'graphs'])
     expect(await screen.findByText('TOPIC: Window a')).toBeInTheDocument()
-    expect(await screen.findByText('Type the full algorithm from memory')).toBeInTheDocument()
-    expect(screen.getByLabelText('Question type')).toHaveTextContent('Total Recall')
+    expect(fetch.calls.some(({ url }) => url.includes('/api/coach/flow-control'))).toBe(true)
+  })
+
+  it('starts an adaptive Flow at Coach\'s recommended stage after a shortcut arrival', async () => {
+    setup({ flowStage: 'ghost' })
+    renderApp('/', { startFlow: true })
+    expect(await screen.findByText('TOPIC: Window a')).toBeInTheDocument()
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Question type')).toHaveTextContent('Ghost')
     await waitFor(() => expect(document.activeElement).toBe(lastEditor().contentDOM))
-    expect(lastEditor().state.doc.toString()).toBe('')
+    expect(fetch.calls.some((call) => call.url.includes('/api/coach/flow-control'))).toBe(true)
+    typeCode('def f(nums, k):\n    return 0')
+    submitKey()
+    await waitFor(() => expect(attempts[0]).toMatchObject({
+      modality: 'ghost-rep',
+      signals: { flow: { anchorCardId: 'a', stage: 'ghost', step: 0 } },
+    }))
   })
 
   it('records a sound answer', async () => {
@@ -183,6 +204,27 @@ describe('practice: question type', () => {
     expect(questionType()).toHaveTextContent('Total Recall')
     modeKey('ArrowLeft')
     await waitFor(() => expect(questionType()).toHaveTextContent('Microdrill'))
+  })
+
+  it('skips modalities switched off on /admin', async () => {
+    const off = (disabledModalities: string[]) => setup({ extra: [{ match: '/api/catalog/practice-settings', body: {
+      mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true,
+      disabledModalities, disabledAlgorithms: [],
+    } }] })
+    off(['ghost-rep'])
+    const { unmount } = renderApp()
+    await screen.findByText('TOPIC: Window a')
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.practiceSettings)).toBeTruthy())
+    modeKey('ArrowRight')
+    expect(questionType()).toHaveTextContent('Total Recall')
+    unmount()
+    queryClient.clear()
+
+    // The default type is off: practice opens on the first type still on.
+    off(['total-recall'])
+    renderApp()
+    await screen.findByText('TOPIC: Window a')
+    await waitFor(() => expect(questionType()).toHaveTextContent('Ghost'))
   })
 
   it('starts a Flow on arrival from Tune without adding controls to the card', async () => {

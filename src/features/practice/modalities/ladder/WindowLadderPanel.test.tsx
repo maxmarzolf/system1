@@ -67,7 +67,7 @@ describe('SlidingWindowLadder', () => {
     expect(screen.getByText('Keep going.')).toBeInTheDocument()
     expect(screen.getByText('Sound')).toBeInTheDocument()
     expect(screen.getByText('This rep counts.')).toBeInTheDocument()
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ question: 'Write rung 0' }), 'def f():\n    return 1', expect.any(Number), 0, 1)
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ question: 'Write rung 0' }), 'def f():\n    return 1', expect.any(Number))
     advance()
     await waitFor(() => expect(fetch.calls).toHaveLength(2))
     expect(JSON.parse(String(fetch.calls[1].init?.body))).toMatchObject({ rungIndex: 0, rep: 2 })

@@ -50,6 +50,34 @@ def test_migrations_form_one_linear_chain_from_the_baseline() -> None:
     assert [rev.revision for rev in reversed(revisions)] == sorted(rev.revision for rev in revisions)
 
 
+@pytest.mark.integration
+def test_practice_question_tables_share_a_question_column() -> None:
+    async def columns() -> dict[str, set[str]]:
+        await _boot()
+        rows = await _fetch(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'recall_question'"
+        )
+        result = {"recall_question": {row["column_name"] for row in rows}}
+        for table in ("ghost_question", "microdrill_question", "mcq_question"):
+            rows = await _fetch(
+                "SELECT column_name FROM information_schema.columns "
+                f"WHERE table_schema = 'public' AND table_name = '{table}'"
+            )
+            result[table] = {row["column_name"] for row in rows}
+        return result
+
+    actual = _run_integration(columns)
+    assert actual["recall_question"] == {
+        "id", "problem_slug", "title", "question", "target", "target_kind",
+        "card", "content_hash", "created_at", "algorithm_slug", "card_id",
+    }
+    for table in ("ghost_question", "microdrill_question", "mcq_question"):
+        assert "question" in actual[table]
+        assert "prompt" not in actual[table]
+    assert "question_text" not in actual["mcq_question"]
+
+
 def test_baseline_is_idempotent_sql_with_the_current_columns() -> None:
     schema = BASELINE_SQL.read_text(encoding="utf-8")
     assert "signal_spec JSONB NOT NULL DEFAULT '{}'::jsonb" in schema
@@ -93,13 +121,13 @@ def test_catalog_hash_is_stable_and_sensitive_to_content() -> None:
 def test_taxonomy_rows_cover_every_algorithm() -> None:
     rows = database._taxonomy_rows()
     assert {slug for slug, _name, _order in rows["algorithm"]} == set(ALGORITHMS)
-    assert set(rows) == {"algorithm", "problem"}
+    assert set(rows) == {"algorithm", "recall_question"}
 
 
 def test_seed_taxonomy_prunes_stale_rows_but_never_problems_with_submissions() -> None:
     source = inspect.getsource(database._write_taxonomy)
-    assert "NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.slug)" in source
-    assert "NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.slug)" in source
+    assert "NOT EXISTS (SELECT 1 FROM recall_question q WHERE q.problem_slug = p.problem_slug AND q.target_kind IS DISTINCT FROM 'catalog')" in source
+    assert "NOT EXISTS (SELECT 1 FROM ghost_question q WHERE q.problem_slug = p.problem_slug)" in source
     assert "problem_skill" not in source
     assert "executemany" in source
 
@@ -109,7 +137,7 @@ def test_admin_reset_preserves_static_practice_items() -> None:
 
     source = inspect.getsource(admin_repository.truncate_practice_history_tables)
 
-    assert "problem WHERE source_type = 'generated-llm'" in source
+    assert "recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'generated-llm'" in source
     assert "TRUNCATE TABLE" in source
 
 
@@ -240,8 +268,10 @@ async def _retire_core_problems() -> tuple[bool, bool]:
             for slug in (kept_slug, free_slug):
                 await conn.execute(
                     """
-                    INSERT INTO problem (slug, algorithm_slug, title, difficulty, code, source_type)
-                    VALUES ($1, (SELECT slug FROM algorithm ORDER BY slug LIMIT 1), $1, 'Easy', 'pass', 'core-catalog')
+                    INSERT INTO recall_question (problem_slug, algorithm_slug, title, target, target_kind, card, content_hash)
+                    VALUES ($1, (SELECT slug FROM algorithm ORDER BY slug LIMIT 1), 'Retired core', 'pass', 'catalog',
+                            '{"sourceType":"core-catalog"}'::jsonb,
+                            md5('catalog:' || $1::varchar) || md5('catalog-v2:' || $1::varchar))
                     """,
                     slug,
                 )
@@ -258,7 +288,7 @@ async def _retire_core_problems() -> tuple[bool, bool]:
         await database._seed_taxonomy(pool)
         async with pool.acquire() as conn:
             remaining = {row["slug"] for row in await conn.fetch(
-                "SELECT slug FROM problem WHERE slug = ANY($1::text[])", [kept_slug, free_slug]
+                "SELECT problem_slug AS slug FROM recall_question WHERE target_kind = 'catalog' AND problem_slug = ANY($1::text[])", [kept_slug, free_slug]
             )}
         return kept_slug in remaining, free_slug in remaining
     finally:
@@ -267,7 +297,7 @@ async def _retire_core_problems() -> tuple[bool, bool]:
                 await conn.execute("DELETE FROM submission WHERE id = $1", submission_id)
             if question_id is not None:
                 await conn.execute("DELETE FROM recall_question WHERE id = $1", question_id)
-            await conn.execute("DELETE FROM problem WHERE slug = ANY($1::text[])", [kept_slug, free_slug])
+            await conn.execute("DELETE FROM recall_question WHERE target_kind = 'catalog' AND problem_slug = ANY($1::text[])", [kept_slug, free_slug])
         await database.disconnect()
 
 
@@ -312,7 +342,7 @@ async def _upgrade_in_subprocess(url: str) -> asyncio.subprocess.Process:
     )
 
 
-async def _fresh_database_upgrades(url: str) -> tuple[str, list[str], list[tuple[int, int]], list[str], bool]:
+async def _fresh_database_upgrades(url: str) -> tuple[str, list[str]]:
     # Two concurrent upgrades (the advisory lock serialises them), then a third.
     processes = [await _upgrade_in_subprocess(url) for _ in range(2)]
     assert [await process.wait() for process in processes] == [0, 0]
@@ -323,44 +353,23 @@ async def _fresh_database_upgrades(url: str) -> tuple[str, list[str], list[tuple
         tables = [row["table_name"] for row in await conn.fetch(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name"
         )]
-        section_counts = [
-            (row["section_order"], row["count"])
-            for row in await conn.fetch(
-                "SELECT section_order, COUNT(*) AS count FROM signal_static GROUP BY section_order ORDER BY section_order"
-            )
-        ]
-        endpoints = [
-            row["signal_text"]
-            for row in await conn.fetch(
-                "SELECT signal_text FROM signal_static WHERE signal_key IN ('sliding-window-01-01', 'sliding-window-13-10') ORDER BY signal_key"
-            )
-        ]
-        section_intro_exists = bool(await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
-            "WHERE table_name = 'signal_static' AND column_name = 'section_intro')"
-        ))
     finally:
         await conn.close()
-    return version, tables, section_counts, endpoints, section_intro_exists
+    return version, tables
 
 
 @pytest.mark.integration
 def test_migrations_run_twice_cleanly_on_a_fresh_database() -> None:
-    version, tables, section_counts, endpoints, section_intro_exists = _run_integration(
+    version, tables = _run_integration(
         lambda: _with_scratch_database(_fresh_database_upgrades)
     )
 
     script = ScriptDirectory.from_config(runner.alembic_config(settings.database_url))
     assert version == script.get_current_head()
-    for table in ("alembic_version", "seed_state", "submission", "problem", "signal_definition", "signal_static", "playlist"):
+    for table in ("alembic_version", "seed_state", "submission", "recall_question", "signal_definition", "playlist"):
         assert table in tables
-    assert [count for _section, count in section_counts] == [13, 12, 13, 7, 9, 17, 9, 14, 15, 9, 13, 18, 10]
-    assert sum(count for _section, count in section_counts) == 159
-    assert endpoints == [
-        "A sliding-window candidate answer is a contiguous subarray, substring, or time interval.",
-        "A sliding-window explanation identifies an alternative algorithm for inputs that break the window assumption.",
-    ]
-    assert section_intro_exists is False
+    assert "problem" not in tables
+    assert "signal_static" not in tables
     assert not {"problem_skill", "problem_technique", "skill", "technique"} & set(tables)
 
 
@@ -409,6 +418,8 @@ async def _legacy_database_upgrades(url: str) -> dict[str, object]:
         }
         return {
             "version": await conn.fetchval("SELECT version_num FROM alembic_version"),
+            "old_table": await conn.fetchval("SELECT to_regclass('public.problem')::text"),
+            "copied_catalog_rows": await conn.fetchval("SELECT count(*) FROM recall_question WHERE target_kind = 'catalog'"),
             "signal_spec": ("algorithm", "signal_spec") in columns,
             "migration_key": ("submission", "migration_key") in columns,
             "legacy_taxonomy": {table for table, _column in columns} & {"problem_skill", "problem_technique", "skill", "technique"},
@@ -434,10 +445,12 @@ def test_migrations_upgrade_a_pre_alembic_database_and_rerun_cleanly() -> None:
 
     script = ScriptDirectory.from_config(runner.alembic_config(settings.database_url))
     assert result["version"] == script.get_current_head()
+    assert result["old_table"] is None
+    assert result["copied_catalog_rows"] == 0
     assert result["signal_spec"] is False  # recall specs are signal_definition rows now (0013)
     assert result["migration_key"] is False
     assert result["legacy_taxonomy"] == set()
     assert result["stamped"] == {"algorithm": "default", "version": 0}
     assert result["linked"] == "fx-problem"
     assert result["description"] == DEFAULT_MCQ_DEFINITIONS[0]["description"]
-    assert result["fk"] == 1
+    assert result["fk"] == 0  # the retired problem table has no remaining FK

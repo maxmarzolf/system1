@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import create_app
-from app.models import MultipleChoiceDrillsResponse
-from app.services import drill_generation_service
 
 
 async def _ensure_database(database_url: str) -> None:
@@ -24,7 +22,7 @@ async def _fetch_question_row(database_url: str, question_id: str) -> asyncpg.Re
     try:
         return await conn.fetchrow(
             """
-            SELECT id, question_text, explanation, choices, correct_choice_id, algorithm_slug, created_at
+            SELECT id, question, explanation, choices, correct_choice_id, algorithm_slug, created_at
             FROM mcq_question
             WHERE id = $1
             """,
@@ -43,21 +41,17 @@ async def _delete_question_row(database_url: str, question_id: str) -> None:
 
 
 @pytest.mark.integration
-def test_multiple_choice_route_persists_generated_question(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_multiple_choice_route_persists_generated_question(model) -> None:
     try:
         asyncio.run(_ensure_database(settings.database_url))
     except Exception as exc:  # pragma: no cover - environment-dependent integration guard
         pytest.skip(f"Postgres not available for integration test: {exc}")
 
-    request_token = uuid4().hex[:10]
-    question_id = f"mcq-itest-{request_token}"
-    question_text = f"Which invariant prevents infinite loops in binary search? ({request_token})"
-    question_payload = {
-        "id": question_id,
+    question = f"Which invariant prevents infinite loops in binary search? ({uuid4().hex[:10]})"
+    model.queue = [{
         "title": "Binary Search Invariant",
-        "algorithm": "Binary Search",
-        "difficulty": "Med.",
-        "question": question_text,
+        "skill": "bounds",
+        "question": question,
         "choices": [
             {"id": "A", "text": "Use left <= right and tighten bounds each step."},
             {"id": "B", "text": "Always move both pointers together."},
@@ -66,63 +60,15 @@ def test_multiple_choice_route_persists_generated_question(monkeypatch: pytest.M
         ],
         "correctChoiceId": "A",
         "explanation": "Monotonic bounds updates guarantee termination.",
-        "tags": ["skill-map", "skill-map-mcq", "binary-search"],
-    }
-
-    async def _stub_generate_multiple_choice_drills_response(
-        _body,
-        *,
-        provider,
-        provider_label,
-        provider_available,
-        call_llm_json,
-        call,
-        fallback_providers,
-        persist_generated_questions,
-        logger,
-    ) -> MultipleChoiceDrillsResponse:
-        assert provider == "openai"
-        assert provider_label
-        assert isinstance(provider_available, bool)
-        assert call_llm_json is not None
-        assert fallback_providers
-        assert call.timeout_seconds > 0
-        assert call.models["claude"] == settings.coach_mcq_anthropic_model
-        assert logger is not None
-        await persist_generated_questions([question_payload], [[{"provider": "openai", "ok": True}]])
-        return MultipleChoiceDrillsResponse.model_validate({"drills": [question_payload], "llmUsed": True})
-
-    monkeypatch.setattr(
-        drill_generation_service,
-        "_resolve_available_llm_provider",
-        lambda _preferred_provider: "openai",
-    )
-    monkeypatch.setattr(
-        drill_generation_service,
-        "_llm_provider_available",
-        lambda _provider: True,
-    )
-    monkeypatch.setattr(settings, "coach_openai_api_key", "test-key")
-    monkeypatch.setattr(
-        drill_generation_service,
-        "generate_multiple_choice_drills_response",
-        _stub_generate_multiple_choice_drills_response,
-    )
-
-    app = create_app()
-    with TestClient(app) as client:
+    }]
+    with TestClient(create_app()) as client:
         response = client.post(
             "/api/coach/multiple-choice-drills",
             json={
                 "count": 1,
                 "difficulty": "Med.",
                 "llmProvider": "openai",
-                "skillMap": [
-                    {
-                        "algorithm": "binary-search",
-                        "skills": ["left / right bounds"],
-                    }
-                ],
+                "specimen": {"cardTitle": "704. Binary Search", "algorithm": "Binary Search", "target": "def search(): ...", "tags": ["binary-search"]},
             },
         )
 
@@ -130,16 +76,17 @@ def test_multiple_choice_route_persists_generated_question(monkeypatch: pytest.M
     payload = response.json()
     assert payload["llmUsed"] is True
     assert len(payload["drills"]) == 1
-    assert payload["drills"][0]["id"] == question_id
+    drill = payload["drills"][0]
+    question_id = drill["id"]
 
     row = asyncio.run(_fetch_question_row(settings.database_url, question_id))
     try:
         assert row is not None
         assert row["id"] == question_id
-        assert row["question_text"] == question_text
+        assert row["question"] == question
         assert row["explanation"] == "Monotonic bounds updates guarantee termination."
-        assert json.loads(row["choices"]) == question_payload["choices"]
-        assert row["correct_choice_id"] == "A"
+        assert json.loads(row["choices"]) == drill["choices"]
+        assert row["correct_choice_id"] == drill["correctChoiceId"]
         assert row["algorithm_slug"] == "binary-search"
         assert row["created_at"].tzinfo is not None
     finally:

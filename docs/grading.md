@@ -15,7 +15,7 @@ relevant part of this page.
 | Modality | id | What the learner does | Stored item it is graded against |
 |---|---|---|---|
 | MCQ | `mcq` | Picks one of four choices | `mcq_question` row (holds the answer key) |
-| Total Recall | `total-recall` | Types the algorithm from memory | `problem` row for the card (its reference solution); the target as asked is saved as a `recall_question` |
+| Total Recall | `total-recall` | Types the algorithm from memory | Catalog `recall_question` row supplies the prompt and reference target; the question as answered is saved as a separate `recall_question` snapshot |
 | Ghost | `ghost-rep` | Types over a faint target | The target text sent with the rep (the rep *is* typing that text); saved as a `ghost_question` |
 | Microdrill | `microdrill` | Fills the blanks in a template | `microdrill_question` row written when the drill was generated |
 | Ladder | `ladder` | Writes one rung of a graded problem ladder | `ladder_question` row written when the rung was generated |
@@ -23,10 +23,9 @@ relevant part of this page.
 The ids are shared by the backend (`signal_definition.modality`; a submission's modality is the
 table of the question it answered) and the frontend (`src/shared/modality.ts`).
 
-If the stored item can't be found (an old card, or an exercise generated before items were
-stored), code modalities fall back to the reference the browser sent. The evaluation is then
-flagged `reference_from_client`, and the browser's copy of an exercise is stored as a new
-`microdrill_question` / `ladder_question` row so the submission still points at its question.
+Total Recall requires a stored `recall_question` catalog row; the browser's prompt and reference
+cannot replace it. Older Microdrill and Ladder exercises can fall back to the browser's copy,
+flagged `reference_from_client`, and save it as a new question row.
 
 ## The pipeline
 
@@ -173,7 +172,8 @@ Shared keys mean the same thing in every modality:
 - `completionTime` / `codeCompletionTime`: speed, deterministic; needs `elapsedMs`, required;
 - `syntaxValid`: parses as Python;
 - `structuralMatch`: AST match with the reference;
-- `blankAccuracy`: share of microdrill blanks filled correctly.
+- `blankAccuracy`: share of microdrill blanks filled correctly;
+- `missedLines`: how many lines differ from the reference, line by line, ignoring trailing whitespace; diagnostic (shown, never scored), and the adaptive flow uses it to pick which lines to repair.
 
 Default signals are seeded from `core/signals/{mcq,total_recall,ghost_rep,microdrill,ladder}.py`
 via `core/signals/defaults.py`:
@@ -181,13 +181,16 @@ via `core/signals/defaults.py`:
 | Modality | Correctness (weight) | General signals | Algorithm-scoped |
 |---|---|---|---|
 | MCQ | Jev (0.6) | conceptRecognition, nearMiss, distractorMisconception (diagnostic), completionTime | — |
-| Total Recall | Jev (0.4) | structure, completeness, patternFidelity, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | 4 each for sliding-window, two-pointers, binary-search, dynamic-programming |
-| Ghost | Deterministic (0.6) | structuralMatch, completionTime | — |
+| Total Recall | Jev (0.4) | structure, completeness, patternFidelity, nearMiss, errorPattern (diagnostic), missedLines (diagnostic), syntaxValid, completionTime | 4 each for sliding-window, two-pointers, binary-search, dynamic-programming |
+| Ghost | Deterministic (0.6) | structuralMatch, missedLines (diagnostic), completionTime | — |
 | Microdrill | Jev (0.5) | blankAccuracy, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | — |
 | Ladder | Jev (0.6) | completeness, nearMiss, errorPattern (diagnostic), syntaxValid, completionTime | — |
 
 Edits made on the Admin page are stored rows, and the next grading uses them. Each change is
-recorded as a revision. The spec reference stored with every evaluation (algorithm, modality,
+recorded as a revision. A signal's version counts content changes (archiving and restoring keep
+it), each version's content is kept, and every signal row records the version it was graded
+with. Admin's Versions panel lists them with how many answers each graded, and restores any
+older one as the next version. The spec reference stored with every evaluation (algorithm, modality,
 version, hash), together with the full snapshot, records exactly what an answer was graded with.
 
 ## Written feedback
@@ -215,7 +218,7 @@ shows:
 - the written feedback;
 - each scored signal as a meter, plus the diagnoses.
 
-MCQ and Ghost show the compact form (no meters). Journey's submission detail shows the same view
+MCQ and Ghost show the compact form (no meters). Journey's hologram submission inspector shows the same view
 above the full stored evaluation and the raw model calls.
 
 ## Traces
@@ -244,7 +247,7 @@ preferences.
   - **Generation**: the code style for generated recall cards (type hints, comments, variable
     names) and the MCQ model per provider. The MCQ model defaults to the `COACH_MCQ_*`
     environment variables, and this setting overrides them.
-  - **Practice**: MCQ set size and order, and the Google playlist order.
+  - **Practice**: MCQ set size, and the Google playlist order.
 
 ## Calibration
 

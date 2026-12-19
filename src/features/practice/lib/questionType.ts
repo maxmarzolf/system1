@@ -3,8 +3,13 @@ import { FLOW_LABELS, type FlowStage } from '../flow/practiceFlow'
 import type { PracticeMode, SupportLayer } from './types'
 
 export type QuestionType = 'mcq' | 'recall' | 'ghost'
+export const QUESTION_TYPES: readonly QuestionType[] = ['recall', 'ghost', 'mcq']
 
-const QUESTION_TYPE_MODALITY: Record<QuestionType, Modality> = { mcq: 'mcq', recall: 'total-recall', ghost: 'ghost-rep' }
+export const QUESTION_TYPE_MODALITY: Record<QuestionType, Modality> = { mcq: 'mcq', recall: 'total-recall', ghost: 'ghost-rep' }
+
+/** False when the type's modality is switched off on /admin. */
+export const questionTypeEnabled = (type: QuestionType, disabledModalities: readonly string[]) =>
+  !disabledModalities.includes(QUESTION_TYPE_MODALITY[type])
 
 export const questionTypeOf = (mode: PracticeMode, supportLayer: SupportLayer): QuestionType =>
   mode === 'multiple-choice' ? 'mcq' : supportLayer === 'ghost-reps' ? 'ghost' : 'recall'

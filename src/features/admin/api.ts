@@ -1,6 +1,6 @@
-import { api, ApiError, unwrap } from '@/api/client'
+import { api, ApiError, queryClient, unwrap } from '@/api/client'
 import type { Modality } from '@/shared/modality'
-import type { PracticeSettings } from '@/api/queries'
+import { queryKeys, type PracticeSettings } from '@/api/queries'
 
 export type SignalPrimitive = 'choice' | 'score' | 'noul'
 export type SignalRole = 'dimension' | 'modifier' | 'diagnostic'
@@ -132,6 +132,30 @@ export const fetchSignalRevisions = async (modality: Modality, subject: string) 
     await api.GET('/api/admin/signals/{modality}/revisions/{subject}', { params: { path: { modality, subject } } }),
   ) as unknown as SignalRevision[]
 
+/** One version of a signal: its content, how it was made, and how many graded answers used it. */
+export type SignalVersion = {
+  version: number
+  content: Record<string, unknown>
+  action: 'seed' | 'create' | 'update' | 'revert'
+  restoredFrom: number | null
+  createdAt: string
+  graded: number
+}
+
+/** Every version, newest first. ``key`` is a signal key, or ``directive`` for the correctness question. */
+export const fetchSignalVersions = async (modality: Modality, key: string) =>
+  unwrap(
+    await api.GET('/api/admin/signals/{modality}/{key}/versions', { params: { path: { modality, key } } }),
+  ) as unknown as SignalVersion[]
+
+/** Make ``version``'s content the signal's next version; ``loadedVersion`` guards against stale edits. */
+export const restoreSignalVersion = async (modality: Modality, key: string, version: number, loadedVersion: number) =>
+  unwrap(
+    await api.POST('/api/admin/signals/{modality}/{key}/versions/{version}/restore', {
+      params: { path: { modality, key, version } }, body: { version: loadedVersion },
+    }),
+  ) as unknown as { version: number; restoredFrom: number }
+
 /** The Jev question a draft would send, built by the server (``null`` for deterministic signals). */
 export const previewSignal = async (modality: Modality, draft: SignalDraft, signal?: AbortSignal) =>
   (unwrap(await api.POST('/api/admin/signals/{modality}/preview', { ...path(modality), body: { draft }, signal })) as unknown as {
@@ -213,8 +237,11 @@ export type SettingsKey = keyof AdminSettings
 
 export const fetchAdminSettings = async () => unwrap(await api.GET('/api/admin/settings')) as unknown as AdminSettings
 
-export const saveSettingsSection = async <K extends SettingsKey>(section: K, value: AdminSettings[K]['value'], version: number) =>
-  unwrap(
+export const saveSettingsSection = async <K extends SettingsKey>(section: K, value: AdminSettings[K]['value'], version: number) => {
+  const saved = unwrap(
     await api.PUT('/api/admin/settings/{section}', { params: { path: { section } }, body: { value, version } }),
   ) as unknown as AdminSettings[K]
+  if (section === 'practice') queryClient.setQueryData(queryKeys.practiceSettings, saved.value)
+  return saved
+}
 

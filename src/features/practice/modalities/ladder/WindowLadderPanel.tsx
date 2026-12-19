@@ -75,7 +75,7 @@ export default function SlidingWindowLadder({
   technique: SlidingWindowTechnique
   provider: string
   theme: AppTheme
-  onSave: (question: LadderQuestion, answer: string, elapsedMs: number, rungIndex: number, rep: number) => Promise<SubmitResponse | null>
+  onSave: (question: LadderQuestion, answer: string, elapsedMs: number) => Promise<SubmitResponse | null>
   onClose: () => void
 }) {
   const storageKey = `system1-ladder-v1:${cardId}:${technique}`
@@ -145,7 +145,6 @@ export default function SlidingWindowLadder({
     setError('')
     await submission.submit(
       question, answer, Math.max(1, Date.now() - startedAt.current),
-      request.rungIndex, request.rep,
     )
   }
 
@@ -204,14 +203,15 @@ export default function SlidingWindowLadder({
 
   return (
     <div id="sliding-window-ladder" className="card-grid ladder-grid drill-fade-in">
-      <div className="panel prompt-surface-panel">
-        <div className="prompt-surface-section">
-          <div className="prompt-section-content">
-            <span className="prompt-section-label">Sliding Window Ladder · {technique} window</span>
+      <div className="panel question_panel">
+        <div className="question_section">
+          <div className="question_content">
+            <span className="question_label">Question</span>
+            <p className="question_topic">Sliding Window Ladder · {technique} window</p>
             <h3 className="ladder-rung-title">{LADDER_RUNGS[technique][request.rungIndex]}</h3>
             <p className="ladder-progress">Rung {request.rungIndex + 1} of {LADDER_RUNGS[technique].length} · Rep {request.rep} of {LADDER_REPS_PER_RUNG} · {request.rep - 1} complete</p>
             {complete ? <p role="status">Ladder complete. You built each piece and combined them.</p> : (
-              loading ? <p role="status">Writing a new question for this rung…</p> : question && <p className="prompt prompt-surface-body">{question.question}</p>
+              loading ? <p role="status">Writing a new question for this rung…</p> : question && <p className="question_body">{question.question}</p>
             )}
             {error && <p role="alert">{error}</p>}
             {!question && error && <button type="button" className="secondary" onClick={retryGeneration}>Try again</button>}

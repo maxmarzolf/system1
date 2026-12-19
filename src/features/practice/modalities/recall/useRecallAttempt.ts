@@ -17,6 +17,7 @@ export type RecallSubmitted = {
   isGhostRep: boolean
   elapsedMs: number
   lineReviews: LineReviews
+  submittedCode: string
 }
 
 export type RecallAttemptOptions = {
@@ -29,6 +30,8 @@ export type RecallAttemptOptions = {
   ghostStage: boolean
   /** The ghost stage's starting text: the target with the missed lines blanked. */
   ghostScaffold: string
+  /** Full adapted target when a flow adapted the card's naming/idiom; persisted on ghost completion. */
+  adaptedTarget?: string | null
   supportLayer: SupportLayer
   inlineEnabled: boolean
   target: string
@@ -39,7 +42,7 @@ export type RecallAttemptOptions = {
   save: (payload: AttemptPayload) => Promise<SubmissionSaveResponse>
   /** Bumped whenever the flow moves on; a response that arrives after a bump is ignored. */
   flowVersion: { readonly current: number }
-  onSubmitted: (result: RecallSubmitted) => void
+  onSubmitted: (result: RecallSubmitted) => void | Promise<void>
 }
 
 /**
@@ -56,6 +59,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   const [minHeight, setMinHeight] = useState<number | undefined>(undefined)
   const [aiCompletionShown, setAiCompletionShown] = useState(false)
   const [aiCompletionStatus, setAiCompletionStatus] = useState('')
+  const liveCoachSessionIdRef = useRef<number | null>(null)
   const [historyByKey, setHistoryByKey] = useState<Record<string, RecallAttemptSnapshot[]>>({})
   const [evaluationByKey, setEvaluationByKey] = useState<Record<string, Evaluation>>({})
   const [evaluating, setEvaluating] = useState(false)
@@ -83,6 +87,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setStartedAt(null)
     setCloseEnough(false)
     setAiCompletionShown(false)
+    liveCoachSessionIdRef.current = null
     setEvaluating(false)
     setError('')
     setFailure(null)
@@ -93,6 +98,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
   /** Begin typing; a ghost stage starts from its scaffold with the cursor on the first gap. */
   const beginTyping = (startFromScaffold: boolean) => {
     setAiCompletionShown(false)
+    liveCoachSessionIdRef.current = null
     focusOnType.current = true
     setPhase('typing')
     setStartedAt(Date.now())
@@ -160,8 +166,6 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     const inputLines = submissionInput.split('\n')
     const isGhostRep = supportLayer === 'ghost-reps'
     const lineReviews = computeLineReview(target, submissionInput).reviews
-    const missedLineCount = lineReviews.filter((line) => line.status !== 'match').length
-    const nonEmpty = (lines: string[]) => lines.filter((line) => line.trim().length > 0).length
     const version = options.flowVersion.current
     const isCurrent = () => options.flowVersion.current === version
     pending.current = true
@@ -180,28 +184,21 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       supportLayer,
       // AI assistance is persisted through the existing readiness signal.
       liveCoachUsed: aiCompletionShown,
+      liveCoachSessionId: liveCoachSessionIdRef.current,
+      adaptedTarget: isGhostRep ? (options.adaptedTarget ?? undefined) : undefined,
       modality: isGhostRep ? 'ghost-rep' : 'total-recall',
-      signals: {
-        modality: {
-          exact: submissionInput === target,
-          aiCompletionShown,
-          targetLineCount: nonEmpty(target.split('\n')),
-          submittedLineCount: nonEmpty(inputLines),
-          missedLineCount,
-          ...(isGhostRep && flowFocus ? { focusedLineNumbers: flowFocus.missedLines.map((line) => line.lineNumber) } : {}),
-        },
-      },
     })
       .catch((caught: unknown) => {
         rejection = rejectionReason(caught)
         return null
       })
-      .finally(() => {
-        pending.current = false
-        if (isCurrent()) setEvaluating(false)
-      })
-    if (!isCurrent()) return
+    if (!isCurrent()) {
+      pending.current = false
+      return
+    }
     if (flowFocus && !submission?.saved) {
+      pending.current = false
+      setEvaluating(false)
       setError(rejection ? `Your rep could not be saved: ${rejection}` : 'Your rep could not be saved. Submit again to continue.')
       return
     }
@@ -221,10 +218,17 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       setEvaluationByKey((previous) => ({ ...previous, [key]: graded }))
     }
     const snapshot = summarizeRecallAttempt(inputLines, sound, elapsedMs, history.length + 1, supportLayer)
-    setCloseEnough(nowCloseEnough)
-    setPhase('submitted')
-    setHistoryByKey((previous) => ({ ...previous, [key]: [...(previous[key] ?? []), snapshot] }))
-    options.onSubmitted({ sound, closeEnough: nowCloseEnough, isGhostRep, elapsedMs, lineReviews })
+    try {
+      await options.onSubmitted({ sound, closeEnough: nowCloseEnough, isGhostRep, elapsedMs, lineReviews, submittedCode: submissionInput })
+    } finally {
+      pending.current = false
+      if (isCurrent()) {
+        setEvaluating(false)
+        setCloseEnough(nowCloseEnough)
+        setPhase('submitted')
+        setHistoryByKey((previous) => ({ ...previous, [key]: [...(previous[key] ?? []), snapshot] }))
+      }
+    }
   }
 
   // Put the cursor where typing starts: a ghost stage's first gap, or the end of the text.
@@ -270,6 +274,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     submit,
     dismissFailure: () => setFailure(null),
     markAiCompletionShown: () => setAiCompletionShown(true),
+    setLiveCoachSessionId: (sessionId: number | null) => { liveCoachSessionIdRef.current = sessionId },
     setAiCompletionStatus,
   }
 }

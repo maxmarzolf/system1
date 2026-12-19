@@ -86,7 +86,7 @@ sequenceDiagram
 | Modality | Graded against | Correctness decided by | Jev calls |
 |---|---|---|---|
 | `mcq` | stored `mcq_question` | Jev (answer key flags disagreement; fallback) | 1–2 |
-| `total-recall` | stored `problem` reference | Jev, after code-check overrides | 1–2 |
+| `total-recall` | catalog `recall_question` prompt and target | Jev, after code-check overrides | 1–2 |
 | `ghost-rep` | the target typed over | exact typed match (deterministic directive) | 0 |
 | `microdrill` | stored `microdrill_question` | Jev, after code-check overrides | 1–2 |
 | `ladder` | stored `ladder_question` | Jev, after code-check overrides | 1–2 |
@@ -142,14 +142,14 @@ flowchart LR
   DB[("submission<br/>+ its question row")] --> O["read_models.overview<br/>build_skill_map_overview"]
   DB --> HD["get_history_submissions(date, algorithms, tz)"]
   DB --> SH["get_competency_terrain(tz)<br/>one aggregate query"]
-  O -->|"/api/skill-map-overview?historyDays&tz"| Grid["Journey: daily work grid"]
-  SH -->|"/api/history/competency?tz"| Terrain["Journey: Competency terrain (three.js)"]
-  HD -->|"/api/history/submissions?date&algorithm&tz"| Day["Journey: Submission Detail<br/>each submission's full evaluation"]
+  O -->|"/api/skill-map-overview?historyDays&tz"| Grid["Journey: 3D daily work terrain (three.js)"]
+  SH -->|"/api/history/competency?tz"| Comp["Journey: Competency HUD<br/>(dock pill, overall, ranked list, expanded history)"]
+  HD -->|"/api/history/submissions?date&algorithm&tz"| Day["Journey: Hologram submission HUD<br/>each submission's full evaluation"]
 ```
 
 - Every reader selects from `question_repository.SUBMISSION_WITH_QUESTION`, which joins each submission to its question table and gives back the expected answer, card snapshot, title and `algorithm_slug`. **Every answer counts toward its question's algorithm** (the grid, the submission list, Competency and the coach all use it); an answer whose question names no algorithm counts nowhere.
 - The browser sends its IANA time zone (`tz`), so "today" and day boundaries match what you see.
-- The terrain plots competency per algorithm (x) per day (y); height is competency, so peaks are strong. One aggregate query (`attempts_repository.fetch_competency_terrain`) computes all of it from the stored evaluations, not by asking Jev again:
+- The Competency HUD plots competency per algorithm per day. One aggregate query (`attempts_repository.fetch_competency_terrain`) computes all of it from the stored evaluations, not by asking Jev again:
   - each counted submission belongs to its question's algorithm (`algorithm_slug` from the reader join; the daily grid and the submission list use the same column, so every Journey view counts an answer in the same place);
   - a day's competency is the average of every scored rubric entry (dimensions and modifiers, including correctness and speed) from that algorithm's answers, in the viewer's time zone;
   - each day after that without practice carries the last practised day's value, decayed by the *competency decay* setting (default 2%, compounded): `last × (1 − decay)^days since`;
@@ -158,8 +158,9 @@ flowchart LR
   - rows run from each algorithm's first practice to today.
 - `fetch_competency_overall` averages every practised algorithm's competency per day (the terrain query, grouped by day) for the Overall row, with the change since 7 days earlier (`LAG`, or since the first day with less history) and its trend: improving above +2 points, regressing below −2, maintaining otherwise.
 - Another aggregate query (`fetch_competency_signals`, sharing the same CTEs) averages each signal per algorithm over all time and returns the 3 strongest and 3 weakest; with fewer than 6 signals they are split between the two sides, never repeated.
-- The response also lists known algorithms with no answers (`unpractised`). The browser only draws all of it: the terrain and the ranked list with its expanded rows read this one response.
-- The Submission Detail renders the stored evaluation as is (`SubmissionSignalDetails.tsx`), including the Jev trace. Choosing a day asks for that day; choosing algorithms with no day asks for their submissions over the last year; both narrows the day.
+- The response also lists known algorithms with no answers (`unpractised`). The browser only draws all of it: the Overall row and the ranked list with its expanded rows read this one response.
+- The 3D daily work terrain reads `/api/skill-map-overview`, extruding each practised day into a column whose height (on a damped square-root curve) and color reflect submission count. Filtering by algorithm animates each column to its matching submission count (flattening non-matching days).
+- Clicking a column (or a practised day inside an expanded Competency row) opens `TerrainInspector`, a floating HUD drawer tethered to the 3D column that reads `/api/history/submissions` and renders the stored evaluation (`SubmissionSignalDetails.tsx`) and traces (`ModelCallDetails.tsx`).
 
 ## 4. Configure: signals and settings in /admin
 
@@ -184,6 +185,7 @@ sequenceDiagram
   Admin->>API: PUT /signals/{key} (draft, version)
   API->>Rules: validate (422 with field errors)
   API->>DB: UPDATE … WHERE version = $v (409 if stale)
+  API->>DB: INSERT signal_definition_version (the new content)
   API->>DB: INSERT signal_definition_revision
   API-->>Admin: saved signal
   Note over DB: The next submission in that modality reads the new definition.
@@ -196,4 +198,4 @@ Settings (`GET/PUT /api/admin/settings/{section}`) work the same way: one versio
 Practice cards come from `/api/coach/*`:
 
 - Catalog drills (`problem-drills`, `playlist-drills`) are read straight from the seeded catalog.
-- Generated drills (`skill-map-drills`, `skill-map-drills-stream`, `micro-drill`, `multiple-choice-drills`) call the configured LLM provider. Generated MCQs are stored in `mcq_question` (with the algorithm their tags name), deduplicated by fingerprint, so an MCQ answer always has a stored answer key to check against. Microdrills and Ladder rungs are stored in `microdrill_question` and `ladder_question`, and their answers are graded against the stored copy.
+- Generated drills (`skill-map-drills`, `skill-map-drills-stream`, `micro-drill`, `multiple-choice-drills`) call the configured LLM provider. Recall cards are stored in `recall_question` before they are served. Generated MCQs are stored in `mcq_question` (with the algorithm their tags name), deduplicated by fingerprint, so an MCQ answer always has a stored answer key to check against. Microdrills and Ladder rungs are stored in `microdrill_question` and `ladder_question`, and their answers are graded against the stored copy.

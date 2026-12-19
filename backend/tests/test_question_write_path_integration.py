@@ -43,7 +43,7 @@ async def _core_problem() -> dict:
     conn = await asyncpg.connect(settings.database_url)
     try:
         return dict(await conn.fetchrow(
-            "SELECT slug, title, code, algorithm_slug FROM problem WHERE source_type = 'core-catalog' ORDER BY display_order LIMIT 1"
+            "SELECT problem_slug AS slug, title, question AS prompt, target AS code, algorithm_slug FROM recall_question WHERE target_kind = 'catalog' AND card->>'sourceType' = 'core-catalog' ORDER BY (card->>'displayOrder')::integer LIMIT 1"
         ))
     finally:
         await conn.close()
@@ -55,9 +55,9 @@ async def _read(interaction: str) -> dict:
     try:
         rows = [dict(row) for row in await conn.fetch(
             """
-            SELECT s.id, s.card_id, s.recall_question_id, s.microdrill_question_id,
+            SELECT s.id, COALESCE(r.card_id, m.card_id) AS card_id, s.recall_question_id, s.microdrill_question_id,
                    s.mcq_question_id, r.algorithm_slug AS recall_algorithm, r.target AS recall_target,
-                   r.prompt AS recall_prompt, r.problem_slug, r.target_kind, m.prompt AS drill_prompt,
+                   r.question AS recall_prompt, r.problem_slug, r.target_kind, m.question AS drill_prompt,
                    m.reference AS drill_reference, m.metadata AS drill_metadata, m.algorithm_slug AS drill_algorithm
             FROM submission s
             LEFT JOIN recall_question r ON r.id = s.recall_question_id
@@ -93,7 +93,7 @@ async def _mcq(question_id: str, *, delete: bool = False) -> None:
             return
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, algorithm_slug)
+            INSERT INTO mcq_question (id, question, choices, correct_choice_id, fingerprint, algorithm_slug)
             VALUES ($1, 'Pick one', '[{"id": "A", "text": "One"}, {"id": "B", "text": "Two"}]'::jsonb, 'A', $1,
                     'sliding-window')
             """,
@@ -135,7 +135,8 @@ def test_the_same_recall_question_is_stored_once_and_a_new_variant_again() -> No
 
     first, second, variant = result["rows"]
     assert first["recall_question_id"] == second["recall_question_id"] != variant["recall_question_id"]
-    assert (first["problem_slug"], first["recall_prompt"], first["target_kind"]) == (problem["slug"], "Recall it.", "full")
+    assert (first["problem_slug"], first["recall_prompt"], first["target_kind"]) == (problem["slug"], problem["prompt"], "full")
+    assert variant["recall_prompt"] == problem["prompt"]  # client copy cannot change Jev's prompt
     assert first["recall_target"] and first["card_id"] == card_id
     # The question practises its source problem's algorithm; tags are not stored.
     assert first["recall_algorithm"] == problem["algorithm_slug"]
@@ -160,6 +161,7 @@ def test_a_microdrill_without_a_stored_exercise_stores_the_browsers_copy() -> No
 
     (row,) = result["rows"]
     assert (row["drill_prompt"], row["drill_reference"]) == ("Return the length.", solution)
+    assert row["card_id"] == "card-x"  # the deck card is recorded on the drill
     metadata = row["drill_metadata"]
     assert (json.loads(metadata) if isinstance(metadata, str) else metadata) == {"fromClient": True}
     # Current clients omit categoryTags; the card snapshot still names the algorithm.

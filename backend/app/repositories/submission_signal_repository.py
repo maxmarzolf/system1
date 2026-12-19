@@ -111,9 +111,8 @@ async def attach_signals(conn: Any, rows: list[dict[str, Any]]) -> list[dict[str
     """Give each submission row its ``signals`` dict, shaped as ``submission.signals`` used to be.
 
     Rows need ``id``, ``elapsed_ms`` (from ``SUBMISSION_WITH_QUESTION``, which reads it from the
-    ``completionTime`` signal row), ``flow_context`` and ``modality_context``. Readers that took
-    ``row["signals"]`` keep working unchanged: ``elapsed_ms``, ``evaluation`` (when graded),
-    ``flow`` and ``modality``.
+    ``completionTime`` signal row) and ``flow_context``. ``row["signals"]`` holds ``elapsed_ms``,
+    ``evaluation`` (when graded) and ``flow``.
     """
     evaluations = await fetch_evaluations(conn, (row["id"] for row in rows))
     for row in rows:
@@ -121,9 +120,8 @@ async def attach_signals(conn: Any, rows: list[dict[str, Any]]) -> list[dict[str
         evaluation = evaluations.get(int(row["id"]))
         if evaluation is not None:
             signals["evaluation"] = evaluation
-        for column, key in (("flow_context", "flow"), ("modality_context", "modality")):
-            value = _decoded(row.get(column))
-            if isinstance(value, dict):
-                signals[key] = value
+        flow = _decoded(row.get("flow_context"))
+        if isinstance(flow, dict):
+            signals["flow"] = flow
         row["signals"] = signals
     return rows

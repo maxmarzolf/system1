@@ -13,5 +13,5 @@ async def get_playlist_catalog():
 
 @router.get("/practice-settings", response_model=PracticeSettings)
 async def get_practice_settings():
-    """What the practice screen asks for (MCQ set size and order, playlist order), set on /admin."""
+    """What the practice screen asks for, set on /admin."""
     return (await app_settings_service.practice()).model_dump()

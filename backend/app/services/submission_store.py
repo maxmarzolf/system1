@@ -13,23 +13,17 @@ from typing import Any
 from app.contracts.evaluation import Evaluation
 from app.contracts.submission import SubmissionRecord
 from app.models import AttemptCreate
+from app.repositories import live_coach_session_repository
 from app.repositories.attempts_repository import insert_submission_attempt_row
 from app.services.contracts import AttemptSaveResult
 
 
-def _contexts(body: AttemptCreate, *, modality: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """The flow and modality facts the client sent with the answer (stored beside the evaluation)."""
+def _flow_context(body: AttemptCreate) -> dict[str, Any] | None:
+    """The flow context the client sent with the answer (anchor card, run, stage…), or None outside a flow.
+    Anything else in ``signals`` (older clients' modality facts) is ignored: the server derives it."""
     raw_signals = body.signals if isinstance(body.signals, dict) else {}
     flow = raw_signals.get("flow")
-    modality_signals = raw_signals.get("modality")
-    # Migration 0021 reserves these keys for historical values copied from removed columns.
-    # A submitted modality context must not impersonate those database-owned facts.
-    reserved = {"legacyCard", "legacyCorrectAnswer", "legacyProblemSlug"}
-    submitted_modality = modality_signals if isinstance(modality_signals, dict) else {}
-    return (
-        flow if isinstance(flow, dict) and flow else None,
-        {key: value for key, value in submitted_modality.items() if key not in reserved} | {"kind": modality},
-    )
+    return flow if isinstance(flow, dict) and flow else None
 
 
 async def create_attempt(
@@ -43,17 +37,19 @@ async def create_attempt(
         raise ValueError("A graded submission needs its record (the question it answered).")
     now = datetime.now(tz=timezone.utc)
     modality = body.resolved_modality().value
-    flow_context, modality_context = _contexts(body, modality=modality)
     row = await insert_submission_attempt_row(
         card_id=body.generatedCardId,
         record=record,
         successful=successful,
         evaluation=evaluation.to_stored(),
-        flow_context=flow_context,
-        modality_context=modality_context,
+        flow_context=_flow_context(body),
         live_coach_used=body.liveCoachUsed,
         modality=modality,
         created_at=now,
     )
 
-    return {"saved": True, "attemptId": row["id"] if row else None}
+    attempt_id = int(row["id"]) if row and row.get("id") is not None else None
+    if body.liveCoachSessionId and attempt_id is not None:
+        await live_coach_session_repository.link_submission(body.liveCoachSessionId, attempt_id)
+
+    return {"saved": True, "attemptId": attempt_id}

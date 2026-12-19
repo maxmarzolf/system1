@@ -53,6 +53,8 @@ ANTHROPIC_MODEL_CANDIDATES = (
     "claude-3-haiku-20240307",
 )
 DEFAULT_GEMMA_MODEL = "gemma-4-31b-it"
+GEMINI_THINKING_MIN_MAX_TOKENS = 65536
+GEMINI_THINKING_LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 JSON_ONLY = "Return only valid JSON. Do not include markdown."
 
 T = TypeVar("T")
@@ -376,6 +378,49 @@ def _claude_text(system_prompt: str, payload: dict[str, Any], call: LlmCall) -> 
     raise last_error or _invalid("claude", "no usable model found.", "provider_model_error")
 
 
+def _is_gemini_thinking_model(model: str) -> bool:
+    return model.strip().lower().startswith("gemini-4")
+
+
+def _gemini_generation_config(
+    model: str, *, max_tokens: int, temperature: float, response_mime_type: str | None = None
+) -> dict[str, Any]:
+    config: dict[str, Any] = {"maxOutputTokens": max_tokens}
+    if response_mime_type:
+        config["responseMimeType"] = response_mime_type
+    if _is_gemini_thinking_model(model):
+        # Thinking tokens share maxOutputTokens with the visible reply; give thinking
+        # ample headroom so replies are not cut off mid-thought or mid-output.
+        config["maxOutputTokens"] = max(max_tokens, GEMINI_THINKING_MIN_MAX_TOKENS)
+        thinking_level = str(getattr(settings, "coach_gemini_thinking_level", "") or "high").strip().lower()
+        if thinking_level in GEMINI_THINKING_LEVELS:
+            config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+    else:
+        config["temperature"] = temperature
+    return config
+
+
+def _extract_gemini_reply(reply: dict[str, Any], model: str, *, empty_message: str) -> _Reply:
+    candidates = reply.get("candidates", [])
+    if candidates and isinstance(candidates, list):
+        candidate = candidates[0] if isinstance(candidates[0], dict) else {}
+        if candidate.get("finishReason") == "MAX_TOKENS":
+            raise _invalid("gemma", "response was truncated (MAX_TOKENS).")
+        parts = candidate.get("content", {}).get("parts", [])
+        texts = [
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict) and part.get("text") and not part.get("thought")
+        ]
+        if texts:
+            usage = reply.get("usageMetadata") if isinstance(reply.get("usageMetadata"), dict) else {}
+            token_usage = _usage(usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
+            if isinstance(usage.get("thoughtsTokenCount"), int):
+                token_usage["thoughtsTokens"] = usage["thoughtsTokenCount"]
+            return _Reply("\n".join(texts), model, token_usage)
+    raise _invalid("gemma", empty_message)
+
+
 def _gemma_text(system_prompt: str, payload: dict[str, Any], call: LlmCall) -> _Reply:
     max_tokens, timeout, temperature = call.max_tokens, call.timeout_seconds, call.temperature
     model = call.model_for("gemma") or str(settings.coach_gemma_model or "").strip() or DEFAULT_GEMMA_MODEL
@@ -383,17 +428,51 @@ def _gemma_text(system_prompt: str, payload: dict[str, Any], call: LlmCall) -> _
     url = f"{settings.coach_gemma_base_url.rstrip('/')}/models/{model}:generateContent"
     body = {
         "contents": [{"parts": [{"text": f"{system_prompt}\n{JSON_ONLY}\n\n{json.dumps(payload)}"}]}],
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"},
+        "generationConfig": _gemini_generation_config(
+            model, max_tokens=max_tokens, temperature=temperature, response_mime_type="application/json"
+        ),
     }
     reply = _post_json(url, body, {"x-goog-api-key": settings.coach_gemma_api_key}, timeout)
-    candidates = reply.get("candidates", [])
-    if candidates and isinstance(candidates, list):
-        parts = candidates[0].get("content", {}).get("parts", [])
-        texts = [part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text")]
-        if texts:
-            usage = reply.get("usageMetadata") if isinstance(reply.get("usageMetadata"), dict) else {}
-            return _Reply("\n".join(texts), model, _usage(usage.get("promptTokenCount"), usage.get("candidatesTokenCount")))
-    raise _invalid("gemma", "response could not be parsed as JSON.")
+    return _extract_gemini_reply(reply, model, empty_message="response could not be parsed as JSON.")
+
+
+def complete_gemini_chat(
+    system_prompt: str,
+    turns: Sequence[Mapping[str, str]],
+    *,
+    model: str = "",
+    max_tokens: int = 700,
+    timeout_seconds: int = 28,
+    temperature: float = 0.4,
+) -> str:
+    """Plain-text multi-turn completion via the Gemini/Gemma generateContent endpoint."""
+    if not settings.coach_gemma_api_key:
+        raise _missing_key("gemma")
+    resolved_model = str(model or settings.coach_gemma_model or "").strip() or DEFAULT_GEMMA_MODEL
+    url = f"{settings.coach_gemma_base_url.rstrip('/')}/models/{resolved_model}:generateContent"
+    contents = [
+        {"role": "model" if turn.get("role") == "model" else "user", "parts": [{"text": str(turn.get("text") or "")}]}
+        for turn in turns
+        if str(turn.get("text") or "")
+    ]
+    if not contents:
+        raise _invalid("gemma", "empty prompt.")
+    body: dict[str, Any] = {
+        "contents": contents,
+        "generationConfig": _gemini_generation_config(resolved_model, max_tokens=max_tokens, temperature=temperature),
+    }
+    if resolved_model.lower().startswith("gemini"):
+        body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+    else:
+        first_text = contents[0]["parts"][0]["text"]
+        contents[0] = {"role": contents[0]["role"], "parts": [{"text": f"{system_prompt}\n\n{first_text}"}]}
+    try:
+        reply = _post_json(url, body, {"x-goog-api-key": settings.coach_gemma_api_key}, timeout_seconds)
+    except urllib.error.HTTPError as error:
+        raise _http_error("gemma", error.code, error.read().decode("utf-8", errors="replace")) from error
+    except (urllib.error.URLError, KeyError, IndexError, ValueError, TypeError, TimeoutError) as error:
+        raise _exception_error("gemma", error) from error
+    return _extract_gemini_reply(reply, resolved_model, empty_message="empty response.").text
 
 
 _ADAPTERS: dict[str, Callable[[str, dict[str, Any], LlmCall], _Reply]] = {
@@ -527,58 +606,24 @@ async def complete_json_with_fallback(
     *,
     call_json: CallJson = call_llm_json_with,
     retry_delays_seconds: Sequence[float] = (0.4, 0.8),
+    retry_note: str = "",
     label: str = "LLM request",
 ) -> tuple[T, str] | None:
     """Try each provider in order, retrying after each delay, until ``accept`` turns a reply into
-    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent."""
+    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent.
+    ``retry_note`` is added to the prompt after a reply that ``accept`` rejected."""
     for provider in providers:
+        prompt = system_prompt
         attempts = len(retry_delays_seconds) + 1
         for attempt in range(attempts):
-            reply = await asyncio.to_thread(call_json, system_prompt, user_payload, provider, call)
+            reply = await asyncio.to_thread(call_json, prompt, user_payload, provider, call)
             value = accept(reply) if isinstance(reply, dict) else None
             if value is not None:
                 return value, provider
+            if isinstance(reply, dict) and retry_note:
+                prompt = f"{system_prompt}\n\n{retry_note}"
             logger.warning("%s: invalid or empty reply from %s (attempt %s/%s).", label, llm_provider_label(provider), attempt + 1, attempts)
             if attempt < len(retry_delays_seconds):
                 await asyncio.sleep(retry_delays_seconds[attempt])
         logger.warning("%s: retries exhausted for %s; trying the next provider.", label, llm_provider_label(provider))
     return None
-
-
-def stream_openai_text(
-    system_prompt: str,
-    user_payload: dict[str, Any],
-    max_tokens: int = 1800,
-    timeout_seconds: int = 90,
-    temperature: float = 0.7,
-) -> Iterator[str]:
-    """Text deltas of a streamed OpenAI JSON completion; nothing when OpenAI has no key."""
-    if not settings.coach_openai_api_key:
-        return
-    url = f"{settings.coach_openai_base_url.rstrip('/')}/chat/completions"
-    body = {
-        "model": settings.coach_openai_model,
-        "temperature": temperature,
-        "max_completion_tokens": max_tokens,
-        "response_format": {"type": "json_object"},
-        "stream": True,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload)},
-        ],
-    }
-    request = _request(url, body, {"Authorization": f"Bearer {settings.coach_openai_api_key}"})
-    with _urlopen(request, timeout=timeout_seconds) as response:
-        for raw_line in response:
-            line = raw_line.decode("utf-8").strip()
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if data == "[DONE]":
-                break
-            try:
-                delta = json.loads(data).get("choices", [{}])[0].get("delta", {}).get("content", "")
-            except (json.JSONDecodeError, KeyError, IndexError, AttributeError):
-                continue
-            if delta:
-                yield delta

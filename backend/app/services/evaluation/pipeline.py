@@ -20,7 +20,7 @@ from app.core.jev import JevGateway
 from app.core.signals import ModalitySignalSpec, SignalResult
 from app.domain.feedback_builder import rubric_from_signal_results
 from app.models import AttemptCreate
-from app.services import grading_settings_service, signal_registry_service
+from app.services import grading_settings_service, practice_availability, signal_registry_service
 from app.services.evaluation.context import ContextBuilder, SubmissionContext
 from app.services.evaluation.contexts.code import (
     GhostRepContextBuilder,
@@ -136,7 +136,10 @@ async def evaluate(
 ) -> EvaluationOutcome:
     """Grade one submission, whatever its modality."""
     modality = body.resolved_modality().value
+    # A switched-off modality is refused before anything is loaded; its algorithm once the context names it.
+    available = await practice_availability.require(modality)
     context = await context_builder(modality).build(body)
+    practice_availability.ensure_enabled(available, algorithm_slug=context.algorithm_slug)
     spec = await signal_registry_service.load_spec(modality, context.algorithm_slug)
     settings = await grading_settings_service.grading_settings()
 
