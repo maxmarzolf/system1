@@ -49,7 +49,9 @@ type TerrainController = {
 const REVEAL_MS = 1600
 const REVEAL_MS_REDUCED = 400
 const FILTER_MORPH_MS = 360
-const FOCUS_GLIDE_MS = 540
+const FOCUS_GLIDE_MS = 500
+/** The most one frame may advance a glide, so a slow frame delays the move instead of skipping part of it. */
+const MAX_GLIDE_STEP_MS = 50
 /** How far the other columns fade while one is split into its submissions. */
 const SPLIT_FADE = 0.72
 const SECTION_GAP = 0.05
@@ -58,6 +60,7 @@ const DRAG_CLICK_THRESHOLD_PX = 6
 const WIDE_INSPECTOR_PX = 820
 
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
+const easeInOut = (t: number) => (1 - Math.cos(Math.PI * t)) / 2
 const phase = (t: number, start: number, end: number) => Math.min(Math.max((t - start) / (end - start), 0), 1)
 
 const cssColor = (name: string, fallback: string) => {
@@ -164,6 +167,7 @@ function mountDailyWorkTerrain(
   initialSelectedDate: string | null,
   initialFilter: readonly string[],
   onSelectDate: (date: string) => void,
+  onSelectSection: (index: number) => void,
   onFocusAnchor: (point: ScreenPoint | null) => void,
   light: boolean,
   setTooltip: (tooltip: Tooltip | null) => void,
@@ -374,11 +378,16 @@ function mountDailyWorkTerrain(
   let filterTransitionStart = -1
 
   let hoveredTile: DailyWorkTile | null = null
+  let hoveredSection: number | null = null
   let revealHeight = 0.001
   const positionHoverOutline = () => {
     if (!hoveredTile) return
     const height = hoveredTile.columnIndex !== null ? currentHeights[hoveredTile.columnIndex] : 0
-    if (height > 0.002) {
+    if (height > 0.002 && sections?.tile === hoveredTile && hoveredSection !== null) {
+      const slice = height / sections.scores.length
+      hoverOutline.position.set(hoveredTile.x, 0.004 + slice * (sections.scores.length - 1 - hoveredSection), hoveredTile.z)
+      hoverOutline.scale.set(columnWidth * 1.07, slice, columnWidth * 1.07)
+    } else if (height > 0.002) {
       hoverOutline.position.set(hoveredTile.x, 0.004, hoveredTile.z)
       hoverOutline.scale.set(columnWidth * 1.07, height * revealHeight + 0.015, columnWidth * 1.07)
     } else {
@@ -386,9 +395,10 @@ function mountDailyWorkTerrain(
       hoverOutline.scale.set(tileFrameSize * 1.05, 0.001, tileFrameSize * 1.05)
     }
   }
-  const setHoveredTile = (tile: DailyWorkTile | null) => {
-    if (hoveredTile === tile) return
+  const setHoveredTile = (tile: DailyWorkTile | null, section: number | null = null) => {
+    if (hoveredTile === tile && hoveredSection === section) return
     hoveredTile = tile
+    hoveredSection = section
     hoverOutline.visible = tile !== null
     positionHoverOutline()
   }
@@ -492,6 +502,7 @@ function mountDailyWorkTerrain(
       sections.mesh.dispose()
       sections.edges.geometry.dispose()
       sections = null
+      hoveredSection = null
     }
     if (next) {
       const count = next.scores.length
@@ -577,7 +588,8 @@ function mountDailyWorkTerrain(
     toPosition: THREE.Vector3
     fromTarget: THREE.Vector3
     toTarget: THREE.Vector3
-    start: number
+    elapsed: number
+    lastFrame: number | null
   } | null = null
 
   const controls = new OrbitControls(camera, renderer.domElement)
@@ -668,12 +680,23 @@ function mountDailyWorkTerrain(
       camera.lookAt(toTarget)
       return
     }
+    // Spend the controls' leftover momentum now, or it would drift the camera once the glide ends.
+    const from = camera.position.clone()
+    const { autoRotate } = controls
+    controls.autoRotate = false
+    controls.enableDamping = false
+    controls.update()
+    controls.enableDamping = true
+    controls.autoRotate = autoRotate
+    camera.position.copy(from)
+    camera.lookAt(controls.target)
     cameraGlide = {
       fromPosition: camera.position.clone(),
       toPosition,
       fromTarget: controls.target.clone(),
       toTarget,
-      start: performance.now(),
+      elapsed: 0,
+      lastFrame: null,
     }
   }
 
@@ -741,7 +764,7 @@ function mountDailyWorkTerrain(
   // Hover and click raycasting: check visible 3D columns first, then fall back to the floor tiles.
   const raycaster = new THREE.Raycaster()
   const pointer = new THREE.Vector2()
-  const pickTile = (event: PointerEvent | MouseEvent): DailyWorkTile | null => {
+  const pick = (event: PointerEvent | MouseEvent): { tile: DailyWorkTile; section: number | null } | null => {
     const rect = renderer.domElement.getBoundingClientRect()
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
     raycaster.setFromCamera(pointer, camera)
@@ -750,12 +773,12 @@ function mountDailyWorkTerrain(
       if (hit.instanceId === undefined) continue
       if (sectionHit && sectionHit.distance < hit.distance) break
       const tile = layout.columns[hit.instanceId]
-      if (tile && tileWork[tile.slot].count > 0) return tile
+      if (tile && tileWork[tile.slot].count > 0) return { tile, section: null }
     }
-    if (sections && sectionHit) return sections.tile
+    if (sections && sectionHit) return { tile: sections.tile, section: sectionHit.instanceId ?? null }
     const tileHit = raycaster.intersectObject(tileFills)[0]
-    if (tileHit?.instanceId !== undefined) return layout.tiles[tileHit.instanceId] ?? null
-    return null
+    const tile = tileHit?.instanceId !== undefined ? layout.tiles[tileHit.instanceId] : undefined
+    return tile ? { tile, section: null } : null
   }
 
   let dragOrigin: { x: number; y: number } | null = null
@@ -763,11 +786,12 @@ function mountDailyWorkTerrain(
     dragOrigin = { x: event.clientX, y: event.clientY }
   }
   const onPointerMove = (event: PointerEvent) => {
-    const tile = pickTile(event)
-    if (tile) {
+    const picked = pick(event)
+    if (picked) {
+      const { tile, section } = picked
       const work = tileWork[tile.slot]
       controls.autoRotate = false
-      setHoveredTile(tile)
+      setHoveredTile(tile, section)
       renderer.domElement.style.cursor = work.count > 0 ? 'pointer' : ''
       const names = algorithmNames()
       const slugs = work.count > 0 ? work.slugs : tile.slugs
@@ -795,8 +819,12 @@ function mountDailyWorkTerrain(
   }
   const onCanvasClick = (event: MouseEvent) => {
     if (dragOrigin && Math.hypot(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y) >= DRAG_CLICK_THRESHOLD_PX) return
-    const tile = pickTile(event)
-    if (tile && tileWork[tile.slot].count > 0) {
+    const picked = pick(event)
+    if (!picked) return
+    const { tile, section } = picked
+    if (section !== null) {
+      onSelectSection(section)
+    } else if (tileWork[tile.slot].count > 0) {
       setTooltip(null)
       onSelectDate(tile.day.date)
     }
@@ -905,10 +933,19 @@ function mountDailyWorkTerrain(
   }
   const stepCameraGlide = (now: number) => {
     if (!cameraGlide) return
-    const t = Math.min(Math.max((now - cameraGlide.start) / FOCUS_GLIDE_MS, 0), 1)
-    const eased = easeOutCubic(t)
-    camera.position.lerpVectors(cameraGlide.fromPosition, cameraGlide.toPosition, eased)
-    controls.target.lerpVectors(cameraGlide.fromTarget, cameraGlide.toTarget, eased)
+    const { fromPosition, toPosition, fromTarget, toTarget, lastFrame } = cameraGlide
+    if (lastFrame !== null) cameraGlide.elapsed += THREE.MathUtils.clamp(now - lastFrame, 0, MAX_GLIDE_STEP_MS)
+    cameraGlide.lastFrame = now
+    const t = Math.min(cameraGlide.elapsed / FOCUS_GLIDE_MS, 1)
+    const eased = easeInOut(t)
+    // Pan the target while swinging and zooming around it, so the zoom stays even along the way.
+    const fromOffset = fromPosition.clone().sub(fromTarget)
+    const toOffset = toPosition.clone().sub(toTarget)
+    const distance = fromOffset.length() * (toOffset.length() / fromOffset.length()) ** eased
+    controls.target.lerpVectors(fromTarget, toTarget, eased)
+    camera.position
+      .copy(fromOffset.normalize().lerp(toOffset.normalize(), eased).setLength(distance))
+      .add(controls.target)
     camera.lookAt(controls.target)
     if (t >= 1) cameraGlide = null
   }
@@ -1038,6 +1075,9 @@ export default function DailyWorkTerrain({
     [daySubmissions, inspectedDate],
   )
   const sectionScoresRef = useRef(sectionScores)
+  const daySubmissionsRef = useRef(daySubmissions)
+  // A clicked section's submission. A new object each time, so the inspector sees a repeat click too.
+  const [sectionPick, setSectionPick] = useState<{ id: number } | null>(null)
   const algorithmNames = useMemo(
     () => new Map(algorithmOrder.map((algorithm) => [algorithm.slug, algorithm.algorithm])),
     [algorithmOrder],
@@ -1132,6 +1172,11 @@ export default function DailyWorkTerrain({
     [setInspectedDate],
   )
 
+  const selectSection = useCallback((index: number) => {
+    const submission = daySubmissionsRef.current?.submissions[index]
+    if (submission) setSectionPick({ id: submission.id })
+  }, [])
+
   const handleSliceChange = useCallback((fraction: number) => {
     setSliceFraction(fraction)
   }, [])
@@ -1148,6 +1193,7 @@ export default function DailyWorkTerrain({
         inspectedDateRef.current,
         selectedAlgorithmsRef.current,
         inspectDay,
+        selectSection,
         updateTether,
         theme === 'light-high-contrast',
         setTooltip,
@@ -1164,7 +1210,7 @@ export default function DailyWorkTerrain({
       controllerRef.current?.dispose()
       controllerRef.current = null
     }
-  }, [layout, theme, webgl, inspectDay, updateTether])
+  }, [layout, theme, webgl, inspectDay, selectSection, updateTether])
 
   useEffect(() => {
     selectedAlgorithmsRef.current = selectedAlgorithms
@@ -1180,10 +1226,11 @@ export default function DailyWorkTerrain({
     inspectedDateRef.current = inspectedDate
     sliceFractionRef.current = sliceFraction
     sectionScoresRef.current = sectionScores
+    daySubmissionsRef.current = daySubmissions
     controllerRef.current?.setSelectedDate(inspectedDate)
     controllerRef.current?.setInspection(inspectedDate, sliceFraction, sectionScores)
     if (!inspectedDate) updateTether(null)
-  }, [inspectedDate, sliceFraction, sectionScores, updateTether])
+  }, [inspectedDate, sliceFraction, sectionScores, daySubmissions, updateTether])
 
   // Escape closes the filter popover first, then whichever HUD drawer is open.
   useEffect(() => {
@@ -1351,6 +1398,7 @@ export default function DailyWorkTerrain({
               panelRef={inspectorRef}
               onClose={() => setInspectedDate(null)}
               onSliceChange={handleSliceChange}
+              sectionPick={sectionPick}
             />
           ) : renderCompetencyDrawer()}
 

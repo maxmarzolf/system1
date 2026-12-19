@@ -41,6 +41,7 @@ export default function TerrainInspector({
   panelRef,
   onClose,
   onSliceChange,
+  sectionPick = null,
 }: {
   date: string
   algorithms: string[]
@@ -48,6 +49,8 @@ export default function TerrainInspector({
   panelRef: RefObject<HTMLElement | null>
   onClose: () => void
   onSliceChange: (sliceFraction: number) => void
+  /** The submission whose section was last clicked on the 3D column. */
+  sectionPick?: { id: number } | null
 }) {
   const query = useHistorySubmissions(date, algorithms)
   const error = query.error ? errorMessage(query.error, 'Unable to load submissions') : ''
@@ -56,6 +59,15 @@ export default function TerrainInspector({
   const submissions = (loaded?.submissions ?? []) as HistorySubmission[]
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [tab, setTab] = useState<InspectorTab>('summary')
+  // A section clicked on the column selects its submission, as clicking its pill does.
+  const [handledPick, setHandledPick] = useState(sectionPick)
+  if (sectionPick !== handledPick) {
+    setHandledPick(sectionPick)
+    if (sectionPick) {
+      setSelectedId(sectionPick.id)
+      setTab('summary')
+    }
+  }
 
   const activeIndex = Math.max(
     submissions.findIndex((item) => item.id === selectedId),
@@ -67,6 +79,12 @@ export default function TerrainInspector({
   useEffect(() => {
     onSliceChange(sliceFraction)
   }, [onSliceChange, sliceFraction])
+
+  // The picked submission's pill can be scrolled out of the rail.
+  useEffect(() => {
+    if (!sectionPick) return
+    panelRef.current?.querySelector('.terrain-inspector-pill-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [panelRef, sectionPick])
 
   const correct = submissions.filter((item) => item.successful).length
   const filterLabel = algorithms.map((slug) => algorithmNames.get(slug) ?? slug).join(', ')

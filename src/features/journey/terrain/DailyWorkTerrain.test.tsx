@@ -107,6 +107,11 @@ const runFrames = (time = 0) => {
   act(() => frames.forEach((callback: FrameRequestCallback) => callback(time)))
 }
 
+/** Run ``ms`` of 60 Hz frames, as a camera glide needs. */
+const runFor = (from: number, ms: number) => {
+  for (let time = from; time <= from + ms; time += 16) runFrames(time)
+}
+
 function ThemeFlip() {
   const { setTheme } = useTheme()
   return <button type="button" onClick={() => setTheme('light-high-contrast')}>light</button>
@@ -726,7 +731,7 @@ describe('DailyWorkTerrain', () => {
     expect(fetchMock.calls.filter(({ url }) => url.includes('/history/submissions'))).toHaveLength(1)
 
     // At this narrow width the drawer covers the lower part of the stage, so the column sits in the upper third.
-    runFrames(performance.now() + 800)
+    runFor(performance.now() + 800, 600)
     const camera = renderers[0].camera!
     camera.updateMatrixWorld(true)
     const columnMatrix = new THREE.Matrix4()
@@ -766,17 +771,69 @@ describe('DailyWorkTerrain', () => {
     }
     expect((columns.material as THREE.Material).opacity).toBeLessThan(fullOpacity / 2)
 
-    // Clicking the split column closes it.
+    // Hovering a section outlines only that section; clicking it shows its submission and keeps the day open.
     onInspectDate.mockClear()
     columnHits = []
-    sectionHits = [{ instanceId: 0, distance: 1 }]
+    sectionHits = [{ instanceId: 1, distance: 1 }]
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    const hoverOutline = scene.getObjectByName('daily-work-hover-outline') as THREE.LineSegments
+    expect(hoverOutline.position.y).toBeCloseTo(slices[1].y)
+    expect(hoverOutline.scale.y).toBeCloseTo(slice)
+    await userEvent.click(screen.getByRole('tab', { name: 'Signals' }))
     clickCanvas(canvas, 400, 300)
+    expect(await screen.findByText('Attempt 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /#2/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true')
+    expect(onInspectDate).not.toHaveBeenCalled()
+
+    // The pills still work, and the same section can be clicked again afterwards.
+    await userEvent.click(screen.getByRole('button', { name: /#4/ }))
+    expect(screen.getByText('Attempt 4')).toBeInTheDocument()
+    clickCanvas(canvas, 400, 300)
+    expect(await screen.findByText('Attempt 2')).toBeInTheDocument()
+
+    // Closing puts the whole column back.
+    fireEvent.keyDown(document, { key: 'Escape' })
     expect(onInspectDate).toHaveBeenCalledWith(null)
     expect(scene.getObjectByName('daily-work-sections')).toBeUndefined()
     expect(scaleOf(columns, 1).height).toBeCloseTo(wholeHeight)
     for (let step = 0; step < 40; step += 1) runFrames(performance.now() + 2000 + step * 16)
     expect((columns.material as THREE.Material).opacity).toBeCloseTo(fullOpacity)
     for (const name of ['accent', 'warning', 'error', 'fg-dim', 'bg']) style.removeProperty(`--hc-${name}`)
+  })
+
+  it('glides to a clicked column over half a second, starting gently and never skipping ahead', () => {
+    renderTerrain({ activity: sampleActivity(), algorithmOrder: sampleAlgorithms })
+    runFrames(0)
+    runFrames(performance.now() + 2000)
+    const canvas = renderers[0].domElement
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    const camera = renderers[0].camera!
+    runFor(performance.now() + 2100, 800) // let the idle rotation build up momentum
+    const start = camera.position.clone()
+    columnHits = [{ instanceId: 1 }]
+    clickCanvas(canvas, 400, 300)
+
+    // A one-second stall after the click must not use up the animation.
+    const clicked = performance.now() + 3000
+    runFrames(clicked)
+    expect(camera.position.distanceTo(start)).toBeCloseTo(0)
+    const travelled: number[] = []
+    for (let time = clicked + 10; time <= clicked + 520; time += 10) {
+      runFrames(time)
+      travelled.push(camera.position.distanceTo(start))
+    }
+    const total = travelled.at(-1)!
+    expect(total).toBeGreaterThan(1)
+    expect(travelled[9] / total).toBeLessThan(0.2) // 100 ms in
+    expect(travelled[39] / total).toBeGreaterThan(0.8) // 400 ms in
+    expect(travelled[49] / total).toBeCloseTo(1) // 500 ms in
+    // None of that momentum carries on once the column is in place.
+    const settled = camera.position.clone()
+    runFor(clicked + 530, 500)
+    expect(camera.position.distanceTo(settled)).toBeLessThan(0.001)
+    const steps = travelled.map((distance, index) => distance - (travelled[index - 1] ?? 0))
+    expect(Math.max(...steps) / total).toBeLessThan(0.05)
   })
 
   it('opens Competency HUD from the dock pill, shifts the 3D camera, and closes on Escape', async () => {
@@ -802,7 +859,7 @@ describe('DailyWorkTerrain', () => {
     const pill = screen.getByRole('button', { name: /Competency/ })
     await userEvent.click(pill)
     expect(await screen.findByRole('complementary', { name: 'Competency by algorithm' })).toBeInTheDocument()
-    runFrames(performance.now() + 1000)
+    runFor(performance.now() + 1000, 600)
     expect(renderers[0].camera!.position.x).not.toBeCloseTo(initialX)
 
     // Clicking a practised day on an expanded row delegates to onSelectCompetencyDay.
