@@ -11,13 +11,11 @@ from app import main as app_main
 from app.contracts.errors import GenerationError
 from app.core.llm import LlmUnavailableError
 from app.main import create_app
-from app.models import (
-    MultipleChoiceDrillsRequest,
-)
 from app.services import (
     coach_orchestration_service as orchestration,
     inline_completion_service,
     micro_drill_service,
+    multiple_choice_service,
     problem_practice_service,
     sliding_window_ladder_service,
 )
@@ -33,12 +31,12 @@ async def raise_unavailable(*_args, **_kwargs):
     ("path", "target"),
     [
         ("/api/coach/session-plan", (orchestration.session_service, "coach_session_plan")),
-        ("/api/coach/multiple-choice-drills", (orchestration.drill_generation_service, "coach_multiple_choice_drills")),
+        ("/api/coach/multiple-choice-drills", (multiple_choice_service, "generate_multiple_choice_drills")),
     ],
 )
 def test_llm_failures_become_503s(client, monkeypatch, path, target) -> None:
     monkeypatch.setattr(*target, raise_unavailable)
-    response = client.post(path, json={})
+    response = client.post(path, json={"specimen": {}})
     assert response.status_code == 503
     assert response.json()["detail"] == {
         "code": "coach_llm_no_response",
@@ -90,26 +88,6 @@ async def test_skill_map_drills_are_persisted_with_progress_context(monkeypatch,
     assert context["patternProgress"] == progress_summary["patterns"]["sliding-window"]
     assert context["explanation"] == "why"
     assert stored[0]["question_type"] == "skill-map"
-
-
-async def test_generated_questions_are_stored_and_mapped(monkeypatch) -> None:
-    async def insert(**kwargs):
-        assert "user_id" not in kwargs and kwargs["created_at"].tzinfo is not None
-        assert kwargs["algorithm_slugs"] == [None, None, None]
-        assert kwargs["generation_traces"] == [[{"attempt": 1}], [], []]
-        return [{"id": "q1", "choices": [], "correctChoiceId": "A"}, None, {"id": "q2", "choices": [], "correctChoiceId": "B"}]
-
-    async def generate(body, *, persist_generated_questions):
-        return {"stored": await persist_generated_questions([{}, {}, {}], [[{"attempt": 1}], [], []])}
-
-    monkeypatch.setattr(orchestration, "insert_generated_multiple_choice_question_rows", insert)
-    monkeypatch.setattr(orchestration.drill_generation_service, "coach_multiple_choice_drills", generate)
-    result = await orchestration.coach_multiple_choice_drills(MultipleChoiceDrillsRequest())
-    assert result["stored"] == [
-        {"id": "q1", "choices": [], "correctChoiceId": "A"},
-        None,
-        {"id": "q2", "choices": [], "correctChoiceId": "B"},
-    ]
 
 
 # ── catalog drills ──

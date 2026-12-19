@@ -3,10 +3,9 @@
  * Saving attempts lives in ./submission.
  */
 import { api, unwrap } from '@/api/client'
-import type { SkillMapNode } from '@/shared/data/skill-map'
 import { ALL_CORE_FAMILY_SLUGS } from '@/shared/settings/practiceDeckTuning'
 import type { CoreAlgorithmFamilySlug } from '@/shared/settings/practiceDeckTuning'
-import type { McqFlowMode, PlaylistOrder } from '@/api/queries'
+import type { PlaylistOrder } from '@/api/queries'
 import type { FlowGenerationContext } from './flow/practiceFlow'
 import { getPrimaryPatternTag, patternLabelFromSlug } from './lib/patterns'
 import { MULTIPLE_CHOICE_DIFFICULTY, type Flashcard, type MultipleChoiceDrillsRequest, type MultipleChoiceDrillsResponse, type MultipleChoiceSpecimenContext, type PracticeFlowState, type SkillMapDrillsRequest, type SkillMapDrillsResponse } from './lib/types'
@@ -99,12 +98,6 @@ export const requestSkillMapDrillsStream = async (
 
 // ── MCQ generation requests ──
 
-/** The card's skill-map entry for generation: its pattern plus the card and up to four tags. */
-const cardSkillMap = (algorithm: string, card: { title: string; tags: string[] }): SkillMapNode[] => [{
-  algorithm,
-  skills: [card.title, ...card.tags.filter((tag) => tag !== 'skill-map').slice(0, 4)],
-}]
-
 /** What MCQ generation needs to know about the recall card it starts from. */
 export function cardSpecimen(card: Flashcard, prompt: string, target: string): MultipleChoiceSpecimenContext {
   const patternTag = getPrimaryPatternTag(card.tags)
@@ -121,15 +114,12 @@ export function cardSpecimen(card: Flashcard, prompt: string, target: string): M
 /** A standalone MCQ set about one card. */
 export function multipleChoiceDeckRequest(
   specimen: MultipleChoiceSpecimenContext,
-  { count, flowMode, llmProvider }: { count: number; flowMode: McqFlowMode; llmProvider: string },
+  { count, llmProvider }: { count: number; llmProvider: string },
 ): MultipleChoiceDrillsRequest {
   return {
-    questionType: `skill-map-mcq:card:${flowMode}`,
+    questionType: 'skill-map-mcq',
     count,
-    skillMap: cardSkillMap(specimen.algorithm, { title: specimen.cardTitle, tags: specimen.tags }),
     difficulty: MULTIPLE_CHOICE_DIFFICULTY,
-    sourceMode: 'card',
-    flowMode,
     specimen,
     llmProvider,
   }
@@ -154,12 +144,9 @@ export function flowMultipleChoiceRequest({
   const patternTag = getPrimaryPatternTag(card.tags)
   const algorithm = (patternTag ? patternLabelFromSlug(patternTag) : card.title) || 'Algorithm'
   return {
-    questionType: `skill-map-mcq:card:progressive:flow-${flow.runId}-step-${flow.step}`,
+    questionType: `skill-map-mcq:flow-${flow.runId}-step-${flow.step}`,
     count: 1,
-    skillMap: cardSkillMap(algorithm, card),
     difficulty: context.phase === 'challenge' || context.phase === 'mastered' ? 'Hard' : MULTIPLE_CHOICE_DIFFICULTY,
-    sourceMode: 'card',
-    flowMode: 'progressive',
     specimen: {
       cardId: card.id,
       cardTitle: card.title,

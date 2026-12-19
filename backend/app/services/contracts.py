@@ -35,22 +35,6 @@ class SkillMapCardGenerationContext(TypedDict):
 	templateTargets: dict[str, str]
 
 
-class MultipleChoiceChoicePayload(TypedDict):
-	id: str
-	text: str
-
-
-class MultipleChoiceQuestionPayload(TypedDict, total=False):
-	id: str
-	title: str
-	algorithm: str
-	difficulty: str
-	question: str
-	choices: list[MultipleChoiceChoicePayload]
-	correctChoiceId: str
-	explanation: str
-	tags: list[str]
-
 HistoryEntry: TypeAlias = AttemptHistoryEntry
 
 
@@ -120,8 +104,3 @@ class FeedbackPayload(TypedDict, total=False):
 	signals: dict[str, Any]
 
 PersistSkillMapDrills: TypeAlias = Callable[[list[SkillMapDrillPayload], bool, SkillMapProgressSummary], Awaitable[None]]
-# The cards, then each card's LLM exchanges (prompt, payload, reply, usage, timing), in order.
-PersistGeneratedQuestions: TypeAlias = Callable[
-	[list[MultipleChoiceQuestionPayload], list[list[dict[str, Any]]]],
-	Awaitable[list[MultipleChoiceQuestionPayload | None] | None],
-]

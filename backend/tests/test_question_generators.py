@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 
 import pytest
 
-from app.contracts.coaching import FlowMicroDrillRequest, SlidingWindowLadderRequest
+from app.contracts.coaching import FlowMicroDrillRequest, MultipleChoiceDrillsRequest, SlidingWindowLadderRequest
 from app.contracts.errors import GenerationError
 from app.core.generator import base
 from app.core.generator.base import Generated, QuestionGenerator
 from app.core.generator.inputs import CardSubject, GenerationInput, UserContext
 from app.core.generator.ladder import LadderGenerator, ladder_input
+from app.core.generator.mcq import McqGenerator, mcq_inputs
 from app.core.generator.microdrill import MicrodrillGenerator, microdrill_input
 from app.core.generator.prompt import CODE_STYLE, PAYLOAD_GUIDE, RETRY_NOTE, GeneratorPrompt, reply_schema
 
@@ -22,11 +24,16 @@ RUNG = {
     "starterCode": "def add(counts, key):\n    pass",
     "solution": "def add(counts, key):\n    counts[key] = counts.get(key, 0) + 1",
 }
+QUESTION = {
+    "title": "Window", "skill": "shrink", "question": "Why shrink?", "correctChoiceId": "B", "explanation": "To restore validity.",
+    "choices": [{"id": label, "text": f"Because {label}"} for label in "ABCD"],
+}
 
 # Each generator, an input for it, and a reply it accepts.
 CASES = {
     "microdrill": (MicrodrillGenerator(), microdrill_input(FlowMicroDrillRequest(cardTitle="W", prompt="p", target="t")), DRILL),
     "ladder": (LadderGenerator(), ladder_input(SlidingWindowLadderRequest(cardTitle="W", technique="fixed", rungIndex=0, rep=1)), RUNG),
+    "mcq": (McqGenerator(), mcq_inputs(MultipleChoiceDrillsRequest(count=1, specimen={"cardTitle": "W", "algorithm": "Sliding Window"}))[0], QUESTION),
 }
 
 
@@ -47,11 +54,15 @@ def test_prompt_is_the_same_three_sections(case) -> None:
     assert output.startswith("# How to build the output\n") and reply_schema(generator.reply_model) in output
 
 
+def _named_fields(text: str) -> set[str]:
+    """The `fields` a prompt names; ``` fences aren't fields."""
+    return set(re.findall(r"(?<!`)`([\w.]+)`(?!`)", text))
+
+
 def test_output_rules_only_name_fields_the_reply_has(case) -> None:
     """`backticked` words in the output section are reply fields or Python keywords."""
     generator, _, _ = case
-    named = set(generator.prompt.output.split("`")[1::2])
-    assert named <= set(generator.reply_model.model_fields) | {"pass"}
+    assert _named_fields(generator.prompt.output) <= set(generator.reply_model.model_fields) | {"pass"}
 
 
 def test_context_rules_only_name_fields_the_payload_has(case) -> None:
@@ -59,8 +70,7 @@ def test_context_rules_only_name_fields_the_payload_has(case) -> None:
     known = {"task", "subject", "learner"}
     known |= {f"task.{key}" for key in source.task} | {f"subject.{key}" for key in type(source.subject).model_fields}
     known |= {f"learner.{key}" for key in UserContext.model_fields} | {"strength", "weakness"}
-    text = generator.prompt.question + generator.prompt.context
-    assert set(text.split("`")[1::2]) <= known
+    assert _named_fields(generator.prompt.question + generator.prompt.context) <= known
 
 
 def test_payload_has_the_same_three_parts(case) -> None:

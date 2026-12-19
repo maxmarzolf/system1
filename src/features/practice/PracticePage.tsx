@@ -79,7 +79,7 @@ function PracticePage() {
   const skillMapLoading = recallDeck.loading
   const mcqDeck = useMultipleChoiceDeck(
     practiceMode === 'multiple-choice' && mcqSourceSpecimen
-      ? multipleChoiceDeckRequest(mcqSourceSpecimen, { count: multipleChoiceQuestionCount, flowMode: practiceSettings.mcqFlowMode, llmProvider: requestLlmProvider })
+      ? multipleChoiceDeckRequest(mcqSourceSpecimen, { count: multipleChoiceQuestionCount, llmProvider: requestLlmProvider })
       : null,
     mcqRequestId,
     requestedQuestionType,
@@ -156,7 +156,6 @@ function PracticePage() {
     mode: currentPracticeMode,
     flow: practiceFlow,
     inlineEnabled,
-    mcqFlowMode: practiceSettings.mcqFlowMode,
     hasDeck,
   })
   const activeDeck = currentPracticeMode === 'multiple-choice' ? (isFlowActive ? flowMcqDeck : mcqDeck) : recallDeck

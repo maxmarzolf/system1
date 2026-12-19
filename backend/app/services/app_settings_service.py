@@ -66,7 +66,6 @@ class GenerationSettingsModel(BaseModel):
 
 class PracticeSettingsModel(BaseModel):
     mcqQuestionCount: int = Field(default=5, ge=1, le=30)
-    mcqFlowMode: Literal["random", "progressive"] = "random"
     playlistOrder: Literal["curated", "google-15", "solution-length", "family", "difficulty", "mastery"] = "mastery"
     ghostScriptEnabled: bool = True
     # Switched off: never offered, generated or graded until switched back on.

@@ -20,7 +20,6 @@ class CardSubject(BaseModel):
     prompt: str = ""
     target: str = ""
     algorithm: str = ""
-    skills: list[str] = Field(default_factory=list)
 
 
 class LearnerAttempt(BaseModel):

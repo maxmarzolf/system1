@@ -20,7 +20,7 @@ from app.models import (
     SkillMapDrillsRequest,
     SkillMapDrillsResponse,
 )
-from app.services import inline_completion_service, live_coach_service, micro_drill_service, sliding_window_ladder_service
+from app.services import inline_completion_service, live_coach_service, micro_drill_service, multiple_choice_service, sliding_window_ladder_service
 from app.services import coach_orchestration_service, flow_control, history_service
 from app.services import problem_practice_service
 
@@ -105,7 +105,7 @@ async def coach_static_playlist_drills(
 
 @router.post("/multiple-choice-drills", response_model=MultipleChoiceDrillsResponse)
 async def coach_multiple_choice_drills(body: MultipleChoiceDrillsRequest):
-    return await coach_orchestration_service.coach_multiple_choice_drills(body)
+    return await multiple_choice_service.generate_multiple_choice_drills(body)
 
 
 @router.post("/micro-drill", response_model=FlowMicroDrillResponse)

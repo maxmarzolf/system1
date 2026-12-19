@@ -144,3 +144,17 @@ def model(monkeypatch) -> ModelReplies:
     monkeypatch.setattr(base.QuestionGenerator, "retry_delays_seconds", (0.0, 0.0))
     monkeypatch.setattr(question_generation, "llm_provider_available", lambda provider: provider == "openai")
     return replies
+
+
+@pytest.fixture
+def generation_settings(monkeypatch):
+    """Generation settings without a database: the defaults, with a recognisable specimen style."""
+    from app.services import app_settings_service
+
+    settings = app_settings_service.GenerationSettingsModel(specimen={"typeHints": "include", "comments": "brief"})
+
+    async def generation():
+        return settings
+
+    monkeypatch.setattr(app_settings_service, "generation", generation)
+    return settings

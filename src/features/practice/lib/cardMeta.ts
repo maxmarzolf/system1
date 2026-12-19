@@ -1,4 +1,3 @@
-import type { McqFlowMode } from '@/api/queries'
 import { MULTIPLE_CHOICE_DIFFICULTY } from './types'
 import { INLINE_LENS, RECALL_TARGET_MODE } from './targets'
 import type { Flashcard, MultipleChoiceCard, PracticeFlowState, PracticeMode } from './types'
@@ -8,14 +7,13 @@ const HIDDEN_TAGS = new Set(['skill-map', 'skill-map-mcq'])
 /**
  * How the current card is labelled: its header title, badges, tags, and History link.
  */
-export function describeCard({ card, mcqCard, mode, flow, inlineEnabled, mcqFlowMode, hasDeck }: {
+export function describeCard({ card, mcqCard, mode, flow, inlineEnabled, hasDeck }: {
   /** The recall card (the flow's anchor during a flow). */
   card: Flashcard
   mcqCard: MultipleChoiceCard | null
   mode: PracticeMode
   flow: PracticeFlowState | null
   inlineEnabled: boolean
-  mcqFlowMode: McqFlowMode
   hasDeck: boolean
 }) {
   const mcq = mode === 'multiple-choice'
@@ -38,8 +36,6 @@ export function describeCard({ card, mcqCard, mode, flow, inlineEnabled, mcqFlow
   const mcqSkillTags = [
     ...(mcqCard?.tags ?? []),
     'mode-multiple-choice',
-    'source-card',
-    `flow-${flow ? 'progressive' : mcqFlowMode}`,
     `difficulty-${MULTIPLE_CHOICE_DIFFICULTY === 'Hard' ? 'hard' : 'med'}`,
     ...(flow ? ['mode-flow', `flow-cycle-${flow.cycle}`] : []),
   ]

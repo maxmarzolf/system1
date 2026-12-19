@@ -1556,12 +1556,6 @@ export interface components {
              */
             difficulty?: string;
             /**
-             * Flowmode
-             * @default random
-             * @enum {string}
-             */
-            flowMode?: "random" | "progressive";
-            /**
              * Llmprovider
              * @default openai
              */
@@ -1571,18 +1565,7 @@ export interface components {
              * @default skill-map-mcq
              */
             questionType?: string;
-            /**
-             * Skillmap
-             * @default []
-             */
-            skillMap?: components["schemas"]["SkillMapNode"][];
-            /**
-             * Sourcemode
-             * @default algorithm
-             * @enum {string}
-             */
-            sourceMode?: "algorithm" | "skill-map" | "card";
-            specimen?: components["schemas"]["MultipleChoiceSpecimenContext"] | null;
+            specimen: components["schemas"]["MultipleChoiceSpecimenContext"];
         };
         /** MultipleChoiceDrillsResponse */
         MultipleChoiceDrillsResponse: {
@@ -1770,8 +1753,6 @@ export interface components {
             disabledModalities?: string[];
             /** Ghostscriptenabled */
             ghostScriptEnabled: boolean;
-            /** Mcqflowmode */
-            mcqFlowMode: string;
             /** Mcqquestioncount */
             mcqQuestionCount: number;
             /** Playlistorder */

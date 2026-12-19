@@ -101,11 +101,9 @@ class MultipleChoiceSpecimenContext(BaseModel):
 class MultipleChoiceDrillsRequest(BaseModel):
     questionType: str = "skill-map-mcq"
     count: int = Field(default=12, ge=1, le=30)
-    skillMap: list[SkillMapNode] = []
     difficulty: str = Field(default="Med.")
-    sourceMode: Literal["algorithm", "skill-map", "card"] = "algorithm"
-    flowMode: Literal["random", "progressive"] = "random"
-    specimen: MultipleChoiceSpecimenContext | None = None
+    # The card every question in the set is about.
+    specimen: MultipleChoiceSpecimenContext
     llmProvider: str = "openai"
 
 

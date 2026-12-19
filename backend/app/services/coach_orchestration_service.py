@@ -1,25 +1,19 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
-from typing import Any
 
 from app.core.llm import resolve_llm_provider
-from app.core.taxonomy import algorithm_slug_for_tags
 from app.models import (
     CoachProviderDefaultResponse,
     CoachSessionPlanRequest,
-    MultipleChoiceDrillsRequest,
     SkillMapDrillsRequest,
     SkillMapNode,
 )
-from app.repositories.coach_repository import insert_generated_multiple_choice_question_rows
 from app.repositories.unified_catalog_repository import upsert_generated_recall_question
 from app.services import history_service
 from app.services import drill_generation_service
 from app.services import practice_availability, session_service
 from app.services.contracts import (
-    MultipleChoiceQuestionPayload,
     SkillMapCardGenerationContext,
     SkillMapDrillPayload,
     SkillMapProgressSummary,
@@ -101,31 +95,3 @@ async def coach_skill_map_drills_stream(body: SkillMapDrillsRequest):
         progress_summary=progress_summary,
         persist_skill_map_drills=_persist_skill_map_drills,
     )
-
-
-async def _persist_generated_questions(
-    drills: list[MultipleChoiceQuestionPayload],
-    generation_traces: list[list[dict[str, Any]]],
-) -> list[MultipleChoiceQuestionPayload | None]:
-    stored = await insert_generated_multiple_choice_question_rows(
-        questions=drills,
-        algorithm_slugs=[algorithm_slug_for_tags(list(drill.get("tags") or [])) or None for drill in drills],
-        created_at=datetime.now(tz=timezone.utc),
-        generation_traces=generation_traces,
-    )
-    return [
-        {"id": row["id"], "choices": row["choices"], "correctChoiceId": row["correctChoiceId"]}
-        if row
-        else None
-        for row in stored
-    ]
-
-
-async def coach_multiple_choice_drills(body: MultipleChoiceDrillsRequest):
-    specimen_tags = list(body.specimen.tags) if body.specimen else []
-    await practice_availability.require("mcq", algorithm_slug_for_tags(specimen_tags))
-    return await drill_generation_service.coach_multiple_choice_drills(
-        body,
-        persist_generated_questions=_persist_generated_questions,
-    )
-

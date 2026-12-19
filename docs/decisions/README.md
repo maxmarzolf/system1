@@ -11,6 +11,8 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0003](0003-three-section-prompts.md) | A prompt is three fixed sections; what varies goes in the payload | accepted |
 | [0004](0004-reply-model-defines-output.md) | One reply model defines the output shape, for the prompt and the check | accepted |
 | [0005](0005-stub-user-context.md) | The user context is a typed stub that looks nothing up | accepted |
+| [0006](0006-one-call-per-question.md) | One model call makes one question | accepted |
+| [0007](0007-generators-do-not-store.md) | Generators don't store questions; services do | accepted |
 
 ## Rules
 

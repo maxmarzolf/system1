@@ -95,7 +95,7 @@ There is no global store. Server data goes through TanStack Query (`src/api/quer
 | `system1-practice-deck-v1` | Whether unfiltered random decks include only selected core algorithm families, and which families are selected |
 | `system1-ladder-v1:<card>:<technique>` | Ladder progress per card |
 
-Specimen style, MCQ set size and order, the Google playlist order, the Total Recall ghost script switch and every grading setting are server-side now (Admin → Settings); the practice screen reads them with `usePracticeSettings` (`GET /api/catalog/practice-settings`).
+Specimen style, MCQ set size, the Google playlist order, the Total Recall ghost script switch and every grading setting are server-side now (Admin → Settings); the practice screen reads them with `usePracticeSettings` (`GET /api/catalog/practice-settings`).
 
 The Admin page keeps its view in the URL (`?modality=&scope=`, or `?view=settings`), so views can be linked.
 

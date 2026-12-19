@@ -40,24 +40,6 @@ SkillMapProgressPayload: TypeAlias = dict[str, Any]
 SkillMapDrillPayload: TypeAlias = dict[str, Any]
 
 
-class MultipleChoiceChoicePayload(TypedDict):
-    id: str
-    text: str
-
-
-class MultipleChoiceQuestionPayload(TypedDict, total=False):
-    id: str
-    title: str
-    pattern: str
-    skill: str
-    difficulty: str
-    question: str
-    choices: list[MultipleChoiceChoicePayload]
-    correctChoiceId: str
-    explanation: str
-    tags: list[str]
-
-
 class SkillMapDrillsEnvelope(TypedDict):
     drills: list[SkillMapDrillPayload]
     llmUsed: bool

@@ -125,7 +125,7 @@ export function useMultipleChoiceDeck(
   questionType: string,
 ): Deck<MultipleChoiceCard> {
   return useDeck<MultipleChoiceCard>(
-    ['practice-deck', 'mcq', requestId, questionType, request?.count, request?.flowMode, request?.difficulty, request?.llmProvider],
+    ['practice-deck', 'mcq', requestId, questionType, request?.count, request?.difficulty, request?.llmProvider],
     request !== null,
     () => generateMultipleChoice(request!, 'Multiple choice generation is unavailable right now.'),
   )

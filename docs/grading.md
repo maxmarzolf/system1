@@ -247,7 +247,7 @@ preferences.
   - **Generation**: the code style for generated recall cards (type hints, comments, variable
     names) and the MCQ model per provider. The MCQ model defaults to the `COACH_MCQ_*`
     environment variables, and this setting overrides them.
-  - **Practice**: MCQ set size and order, and the Google playlist order.
+  - **Practice**: MCQ set size, and the Google playlist order.
 
 ## Calibration
 

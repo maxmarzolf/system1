@@ -208,7 +208,7 @@ describe('practice: question type', () => {
 
   it('skips modalities switched off on /admin', async () => {
     const off = (disabledModalities: string[]) => setup({ extra: [{ match: '/api/catalog/practice-settings', body: {
-      mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', ghostScriptEnabled: true,
+      mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true,
       disabledModalities, disabledAlgorithms: [],
     } }] })
     off(['ghost-rep'])

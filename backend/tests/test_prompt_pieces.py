@@ -5,14 +5,10 @@ from __future__ import annotations
 import pytest
 
 from app.contracts.coaching import (
-    MultipleChoiceDrillsRequest,
-    MultipleChoiceSpecimenContext,
-    MultipleChoiceSpecimenFocus,
-    MultipleChoiceSpecimenFocusLine,
     SkillMapDrillsRequest,
     SkillMapNode,
 )
-from app.core.generator import mcq, recall
+from app.core.generator import recall
 from app.core.generator.prompt_pieces import fill, placeholders, render
 
 NODE = SkillMapNode(algorithm="Sliding Window", skills=["fixed window"])
@@ -26,23 +22,6 @@ def test_render_fills_placeholders_and_leaves_literal_braces() -> None:
         fill(pieces["a"], {})
 
 
-def _mcq_prompts() -> list[str]:
-    focus = MultipleChoiceSpecimenFocus(missedLines=[MultipleChoiceSpecimenFocusLine()], weaknessSummary="w", phase="challenge")
-    bodies = [
-        MultipleChoiceDrillsRequest(count=2, skillMap=[NODE]),
-        MultipleChoiceDrillsRequest(count=2, skillMap=[NODE], sourceMode="skill-map", flowMode="progressive"),
-        MultipleChoiceDrillsRequest(count=1, sourceMode="card", specimen=MultipleChoiceSpecimenContext(focus=focus)),
-        MultipleChoiceDrillsRequest(
-            count=1, sourceMode="card", specimen=MultipleChoiceSpecimenContext(focus=MultipleChoiceSpecimenFocus(phase="remediate"))
-        ),
-    ]
-    prompts = []
-    for body in bodies:
-        prompts.append(mcq.question_request(body, NODE, 0, "Med.", "s").system_prompt)
-        prompts.append(mcq.progressive_set_request(body, [NODE], "Med.", "s").system_prompt)
-    return prompts
-
-
 def _recall_prompts() -> list[str]:
     summary = {"overall": {}, "patterns": {}}
     return [
@@ -54,7 +33,6 @@ def _recall_prompts() -> list[str]:
 # Each generator, the prompts it can build, and the placeholders it fills.
 GENERATORS = {
     "recall": (recall.PIECES, _recall_prompts, {"prompt_words", "template_prompt_min_words", "specimen_style"}),
-    "mcq": (mcq.PIECES, _mcq_prompts, {"fields", "angle"}),
 }
 
 
@@ -70,7 +48,7 @@ def test_prompts_are_made_of_pieces_only(name, monkeypatch) -> None:
     """Each prompt is exactly what ``render`` made from the generator's pieces: the code adds no
     prose of its own. Across the sample requests, every piece is used (no dead text)."""
     pieces, prompts, _filled = GENERATORS[name]
-    module = {"recall": recall, "mcq": mcq}[name]
+    module = {"recall": recall}[name]
     rendered: list[str] = []
     used: set[str] = set()
 

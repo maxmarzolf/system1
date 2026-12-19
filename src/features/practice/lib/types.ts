@@ -1,9 +1,7 @@
 import type { FlowGenerationContext, FlowStage, SubmissionModality } from '../flow/practiceFlow'
 import type { SkillMapNode } from '@/shared/data/skill-map'
-import type { McqFlowMode } from '@/api/queries'
 import type { SubmitResponse } from '@/shared/evaluation/evaluation'
 
-export type McqSourceMode = 'algorithm' | 'skill-map' | 'card'
 
 export type Flashcard = {
   id: string
@@ -158,11 +156,8 @@ export type SkillMapDrillsRequest = {
 export type MultipleChoiceDrillsRequest = {
   questionType: string
   count: number
-  skillMap: SkillMapNode[]
   difficulty: MultipleChoiceDifficulty
-  sourceMode: McqSourceMode
-  flowMode: McqFlowMode
-  specimen?: MultipleChoiceSpecimenContext
+  specimen: MultipleChoiceSpecimenContext
   llmProvider: string
 }
 

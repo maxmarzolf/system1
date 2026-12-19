@@ -2054,15 +2054,6 @@
             "title": "Difficulty",
             "type": "string"
           },
-          "flowMode": {
-            "default": "random",
-            "enum": [
-              "random",
-              "progressive"
-            ],
-            "title": "Flowmode",
-            "type": "string"
-          },
           "llmProvider": {
             "default": "openai",
             "title": "Llmprovider",
@@ -2073,35 +2064,13 @@
             "title": "Questiontype",
             "type": "string"
           },
-          "skillMap": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/SkillMapNode"
-            },
-            "title": "Skillmap",
-            "type": "array"
-          },
-          "sourceMode": {
-            "default": "algorithm",
-            "enum": [
-              "algorithm",
-              "skill-map",
-              "card"
-            ],
-            "title": "Sourcemode",
-            "type": "string"
-          },
           "specimen": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MultipleChoiceSpecimenContext"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/MultipleChoiceSpecimenContext"
           }
         },
+        "required": [
+          "specimen"
+        ],
         "title": "MultipleChoiceDrillsRequest",
         "type": "object"
       },
@@ -2419,10 +2388,6 @@
             "title": "Ghostscriptenabled",
             "type": "boolean"
           },
-          "mcqFlowMode": {
-            "title": "Mcqflowmode",
-            "type": "string"
-          },
           "mcqQuestionCount": {
             "title": "Mcqquestioncount",
             "type": "integer"
@@ -2434,7 +2399,6 @@
         },
         "required": [
           "mcqQuestionCount",
-          "mcqFlowMode",
           "playlistOrder",
           "ghostScriptEnabled"
         ],

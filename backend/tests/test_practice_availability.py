@@ -13,6 +13,7 @@ from app.services import (
     coach_orchestration_service,
     flow_control,
     micro_drill_service,
+    multiple_choice_service,
     practice_availability,
     problem_practice_service,
 )
@@ -121,7 +122,7 @@ async def test_generators_refuse_switched_off_modalities_and_algorithms(switched
             FlowMicroDrillRequest(cardTitle="Heap", prompt="p", target="t", tags=["skill-map", "heap"])
         )
     with pytest.raises(PracticeDisabledError) as mcq:
-        await coach_orchestration_service.coach_multiple_choice_drills(
+        await multiple_choice_service.generate_multiple_choice_drills(
             MultipleChoiceDrillsRequest(specimen={"tags": ["skill-map", "heap"]})
         )
     with pytest.raises(PracticeDisabledError) as deck:

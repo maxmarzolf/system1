@@ -6,20 +6,11 @@ import pytest
 
 from app.core.signals import registry as signal_registry
 from app.core.llm import LlmUnavailableError
-from app.models import AttemptCreate, InlineCompletionRequest, MultipleChoiceDrillsRequest
+from app.models import AttemptCreate, InlineCompletionRequest
 from app.services import app_settings_service, drill_generation_service, inline_completion_service
 
 
-@pytest.fixture(autouse=True)
-def generation_settings(monkeypatch):
-    """Generation settings without a database: the defaults, with a recognisable specimen style."""
-    settings = app_settings_service.GenerationSettingsModel(specimen={"typeHints": "include", "comments": "brief"})
-
-    async def generation():
-        return settings
-
-    monkeypatch.setattr(app_settings_service, "generation", generation)
-    return settings
+pytestmark = pytest.mark.usefixtures("generation_settings")
 
 
 def test_unknown_deterministic_implementation() -> None:
@@ -45,26 +36,9 @@ async def test_skill_map_generation_uses_the_configured_generator(monkeypatch, s
     assert "event: done" in text
 
 
-async def test_multiple_choice_generator_errors_become_feedback_unavailable(monkeypatch) -> None:
-    async def failing(*_args, **_kwargs):
-        raise LlmUnavailableError(
-            code="coach_llm_no_response", message="none", provider="openai", api_error_code="x"
-        )
-
-    monkeypatch.setattr(drill_generation_service, "generate_multiple_choice_drills_response", failing)
-    with pytest.raises(LlmUnavailableError) as error:
-        await drill_generation_service.coach_multiple_choice_drills(MultipleChoiceDrillsRequest(), None)
-    assert error.value.code == "coach_llm_no_response"
-
-
 async def test_generated_cards_use_the_server_specimen_style(skill_map_request) -> None:
     body = await drill_generation_service._with_server_specimen(skill_map_request.model_copy(update={"specimenTuning": {"typeHints": "omit"}}))
     assert body.specimenTuning == {"typeHints": "include", "comments": "brief", "variableNames": "readable"}
-
-
-def test_mcq_generation_uses_the_admin_models(generation_settings) -> None:
-    call = drill_generation_service.mcq_generation_call(generation_settings)
-    assert call.models == generation_settings.mcqModels.model_dump() and call.temperature == 0.7
 
 
 # ── inline completion ──
