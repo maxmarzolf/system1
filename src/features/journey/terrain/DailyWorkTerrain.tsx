@@ -1142,21 +1142,25 @@ export default function DailyWorkTerrain({
     svg.style.opacity = '1'
   }, [])
 
+  // These callbacks reach the effect that builds the scene, so they may depend only on who owns each
+  // value. Depending on the value itself rebuilt the whole scene on every click.
+  const ownsDate = controlledDate === undefined
+  const ownsCompetencyOpen = controlledCompetencyOpen === undefined
   const setCompetencyOpen = useCallback(
     (next: boolean) => {
-      if (controlledCompetencyOpen === undefined) setUncontrolledCompetencyOpen(next)
+      if (ownsCompetencyOpen) setUncontrolledCompetencyOpen(next)
       onCompetencyOpenChangeRef.current?.(next)
     },
-    [controlledCompetencyOpen],
+    [ownsCompetencyOpen],
   )
 
   const setInspectedDate = useCallback(
     (next: string | null) => {
       if (next) setCompetencyOpen(false)
-      if (controlledDate === undefined) setUncontrolledDate(next)
+      if (ownsDate) setUncontrolledDate(next)
       onInspectDateRef.current?.(next)
     },
-    [controlledDate, setCompetencyOpen],
+    [ownsDate, setCompetencyOpen],
   )
 
   const toggleCompetency = useCallback(() => {

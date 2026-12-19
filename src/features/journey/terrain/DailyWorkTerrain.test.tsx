@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -834,6 +835,46 @@ describe('DailyWorkTerrain', () => {
     expect(camera.position.distanceTo(settled)).toBeLessThan(0.001)
     const steps = travelled.map((distance, index) => distance - (travelled[index - 1] ?? 0))
     expect(Math.max(...steps) / total).toBeLessThan(0.05)
+  })
+
+  it('keeps the same scene when its owner changes the inspected day or the Competency HUD', async () => {
+    mockFetch([
+      { match: '/api/history/competency', body: competencyTerrain() },
+      { match: '/api/history/submissions', body: { date: '2026-03-03', algorithms: [], submissions: [] } },
+    ])
+    const activity = sampleActivity()
+    // Journey owns both values, unlike the tests that leave them to the terrain.
+    function Owner() {
+      const [date, setDate] = useState<string | null>(null)
+      const [open, setOpen] = useState(false)
+      return (
+        <DailyWorkTerrain
+          activity={activity}
+          algorithmOrder={sampleAlgorithms}
+          inspectedDate={date}
+          onInspectDate={setDate}
+          competencyOpen={open}
+          onCompetencyOpenChange={setOpen}
+          onSelectCompetencyDay={vi.fn()}
+        />
+      )
+    }
+    render(<MemoryRouter><ThemeProvider><Owner /></ThemeProvider></MemoryRouter>)
+    runFrames(0)
+    runFrames(performance.now() + 2000)
+    const canvas = renderers[0].domElement
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    columnHits = [{ instanceId: 1 }]
+    clickCanvas(canvas, 400, 300)
+    expect(await screen.findByRole('complementary', { name: /Submission inspector for/ })).toBeInTheDocument()
+    runFrames(performance.now() + 2100)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    runFrames(performance.now() + 2200)
+    await userEvent.click(screen.getByRole('button', { name: /Competency/ }))
+    expect(await screen.findByRole('complementary', { name: 'Competency by algorithm' })).toBeInTheDocument()
+    runFrames(performance.now() + 2300)
+    expect(renderers).toHaveLength(1)
+    expect(renderers[0].disposed).toBe(false)
   })
 
   it('opens Competency HUD from the dock pill, shifts the 3D camera, and closes on Escape', async () => {
