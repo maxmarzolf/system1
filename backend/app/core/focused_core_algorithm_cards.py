@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 from app.core.taxonomy import algorithm_slug as pattern_family_slug
 from app.core.taxonomy import slugify as method_slug
 from app.core.taxonomy import slugify as pattern_slug
-
-
-def _limit_words(value: str, max_words: int) -> str:
-    words = re.findall(r"[A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)?", str(value or ""))
-    if len(words) <= max_words:
-        return re.sub(r"\s+", " ", str(value or "").strip())
-    return " ".join(words[:max_words])
 
 
 def _entry(
@@ -1663,32 +1655,6 @@ def focused_profile(pattern: str, method: str) -> dict[str, Any]:
         **generic_profile,
         "difficulty": STATIC_DIFFICULTY_CATALOG.get((family, slug), generic_profile.get("difficulty", "Med.")),
     }
-
-
-def focused_difficulty(pattern: str, method: str) -> str:
-    difficulty = str(focused_profile(pattern, method).get("difficulty", "Med.")).strip()
-    return difficulty if difficulty in {"Easy", "Med.", "Hard"} else "Med."
-
-
-def focused_prompt(pattern: str, method: str) -> str:
-    return _limit_words(str(focused_profile(pattern, method).get("prompt", "")), 8)
-
-
-def focused_title(pattern: str, method: str) -> str:
-    return str(focused_profile(pattern, method).get("title") or "Pattern Drill")
-
-
-def focused_hint(pattern: str, method: str) -> str:
-    return _limit_words(str(focused_profile(pattern, method).get("hint", "")), 12)
-
-
-def focused_target_terms(pattern: str, method: str) -> tuple[str, ...]:
-    terms = focused_profile(pattern, method).get("targetTerms", ())
-    return tuple(str(term) for term in terms)
-
-
-def focused_skeleton_for_method(pattern: str, method: str) -> str:
-    return str(focused_profile(pattern, method).get("skeleton", "")).strip()
 
 
 def pattern_examples(pattern_or_slug: str) -> list[str]:

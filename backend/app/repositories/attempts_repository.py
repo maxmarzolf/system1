@@ -25,7 +25,6 @@ async def insert_submission_attempt_row(
     successful: bool,
     evaluation: dict[str, Any] | None,
     flow_context: dict[str, Any] | None,
-    modality_context: dict[str, Any] | None,
     live_coach_used: bool,
     modality: str,
     created_at: datetime,
@@ -34,19 +33,17 @@ async def insert_submission_attempt_row(
     its evaluation (``submission_evaluation``) and one ``submission_signal`` row per signal, in one
     transaction."""
     async with acquire_connection() as conn, conn.transaction():
-        column, question_id = await link_question(conn, modality=modality, record=record)
+        column, question_id = await link_question(conn, modality=modality, record=record, card_id=card_id)
         row = await conn.fetchrow(
             f"""
             INSERT INTO submission
-                (answer, successful, flow_context, modality_context, card_id, {column}, live_coach_used, created_at)
-            VALUES ($1,$2,$3::text::jsonb,$4::text::jsonb,$5,$6,$7,$8)
+                (answer, successful, flow_context, {column}, live_coach_used, created_at)
+            VALUES ($1,$2,$3::text::jsonb,$4,$5,$6)
             RETURNING id
             """,
             str(record.user_answer or ""),
             successful,
             json.dumps(flow_context) if flow_context else None,
-            json.dumps(modality_context) if modality_context is not None else None,
-            card_id or None,
             question_id,
             live_coach_used,
             created_at,
@@ -80,14 +77,13 @@ async def fetch_skill_map_overview_attempt_rows() -> list[SkillMapOverviewAttemp
             f"""
             SELECT
                 COALESCE(a.generated_card_id, a.multiple_choice_problem_id) AS tracked_card_id,
-                COALESCE(a.card_title, q.question_text, a.multiple_choice_problem_id) AS card_title,
+                COALESCE(a.card_title, NULLIF(a.question, ''), a.multiple_choice_problem_id) AS card_title,
                 a.algorithm_slug,
                 a.successful,
                 a.created_at,
                 a.modality,
                 a.live_coach_used
             FROM {SUBMISSION_WITH_QUESTION} a
-            LEFT JOIN mcq_question q ON q.id = a.multiple_choice_problem_id
             ORDER BY a.created_at DESC
             """
         )
@@ -300,11 +296,11 @@ async def fetch_history_day_rows(day_start: datetime, day_end: datetime) -> list
                 a.correct_answer,
                 a.elapsed_ms,
                 a.flow_context,
-                a.modality_context,
                 a.multiple_choice_problem_id,
                 a.problem_slug,
                 COALESCE(a.card_title, a.generated_card_id, a.multiple_choice_problem_id) AS title,
-                COALESCE(q.question_text, NULLIF(a.generated_card->>'question', ''), NULLIF(a.generated_card->>'prompt', ''), '') AS question,
+                COALESCE(NULLIF(a.question, ''), NULLIF(a.generated_card->>'question', ''),
+                         NULLIF(a.generated_card->>'prompt', ''), '') AS question,
                 q.choices AS multiple_choice_choices,
                 q.correct_choice_id AS multiple_choice_correct_choice_id,
                 q.generation_trace AS multiple_choice_generation_trace

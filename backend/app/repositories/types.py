@@ -51,6 +51,7 @@ class ProblemPracticeRow(TypedDict):
     title: str
     difficulty: str
     description: str
+    prompt: str
     code: str
     tags: list[str] | None
     leetcode_examples: list[str] | str | None

@@ -1,3 +1,11 @@
+"""Signal definitions, their versions and their revision log.
+
+A definition's ``version`` counts content changes (its writable columns): saving an edit or
+restoring an older version makes a new one, recorded with its content in
+``signal_definition_version``. Archiving, restoring (status) and a save that changes nothing keep
+the number. Every write, versioned or not, is logged in ``signal_definition_revision``.
+"""
+
 from __future__ import annotations
 
 import json
@@ -28,8 +36,36 @@ DIRECTIVE_COLUMNS = (
 _SIGNALS_ONLY = "role <> 'correctness'"
 
 
+# A definition row's content as a version stores it (the writable columns).
+_VERSION_CONTENT = "jsonb_build_object(" + ", ".join(
+    f"'{column}', {column}::jsonb" if column == "criteria" else f"'{column}', {column}" for column in WRITABLE_COLUMNS
+) + ")"
+
+
 class SignalVersionConflict(RuntimeError):
     pass
+
+
+async def _record_version(conn: Any, modality: str, key: str, action: str, restored_from: int | None = None) -> None:
+    """Store the row's current version and content (call after the row is written)."""
+    await conn.execute(
+        f"""
+        INSERT INTO signal_definition_version (definition_id, version, content, action, restored_from)
+        SELECT id, version, {_VERSION_CONTENT}, $3, $4 FROM signal_definition WHERE modality = $1 AND key = $2
+        ON CONFLICT (definition_id, version) DO NOTHING
+        """,
+        modality, key, action, restored_from,
+    )
+
+
+def _comparable(value: Any) -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = float(value)  # 1 and 1.0 are the same weight
+    return json.dumps(value, sort_keys=True)
+
+
+def _same_content(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    return all(_comparable(before.get(column)) == _comparable(after.get(column)) for column in WRITABLE_COLUMNS)
 
 
 def revision_subject(modality: str, key: str) -> str:
@@ -125,6 +161,7 @@ async def insert_definition(definition: dict[str, Any], modality: str) -> dict[s
         if row is None:
             return None
         created = _definition(row)
+        await _record_version(conn, modality, created["key"], "create")
         await _insert_revision(conn, revision_subject(modality, created["key"]), "create", None, created)
     return created
 
@@ -143,6 +180,8 @@ async def update_definition(modality: str, key: str, definition: dict[str, Any],
             return None
         if before["version"] != expected_version:
             raise SignalVersionConflict(f"{key!r} changed since it was loaded (version {before['version']}).")
+        if _same_content(_definition(before), definition):
+            return _definition(before)  # nothing changed: no new version
         row = await conn.fetchrow(
             f"""
             UPDATE signal_definition
@@ -156,11 +195,13 @@ async def update_definition(modality: str, key: str, definition: dict[str, Any],
             *_params(definition),
         )
         updated = _definition(row)
+        await _record_version(conn, modality, key, "update")
         await _insert_revision(conn, revision_subject(modality, key), "update", _definition(before), updated)
     return updated
 
 
 async def set_definition_status(modality: str, key: str, status: str, expected_version: int) -> dict[str, Any] | None:
+    """Archive or restore a signal. Its content doesn't change, so neither does its version."""
     action = "archive" if status == "archived" else "restore"
     async with acquire_connection() as conn, conn.transaction():
         before = await conn.fetchrow(
@@ -171,12 +212,13 @@ async def set_definition_status(modality: str, key: str, status: str, expected_v
             return None
         if before["version"] != expected_version:
             raise SignalVersionConflict(f"{key!r} changed since it was loaded (version {before['version']}).")
+        if before["status"] == status:
+            return _definition(before)
         row = await conn.fetchrow(
             f"""
             UPDATE signal_definition
             SET status = $3::varchar,
                 archived_at = CASE WHEN $3::varchar = 'archived' THEN NOW() ELSE NULL END,
-                version = version + 1,
                 updated_at = NOW()
             WHERE modality = $1 AND key = $2
             RETURNING {DEFINITION_COLUMNS}
@@ -213,6 +255,11 @@ async def update_directive(modality: str, directive: dict[str, Any], expected_ve
         if before["version"] != expected_version:
             raise SignalVersionConflict(f"The {modality} correctness question changed since it was loaded.")
         source = directive.get("correctness_source") or before["correctness_source"]
+        current = _directive(before)
+        if (current["instructions"], current["criteria"], float(current["correctness_weight"]), current["correctness_source"]) == (
+            directive["instructions"], directive["criteria"], float(directive["correctness_weight"]), source,
+        ):
+            return current  # nothing changed: no new version
         row = await conn.fetchrow(
             f"""
             UPDATE signal_definition
@@ -230,6 +277,7 @@ async def update_directive(modality: str, directive: dict[str, Any], expected_ve
             source,
         )
         updated = _directive(row)
+        await _record_version(conn, modality, CORRECTNESS_KEY, "update")
         await _insert_revision(conn, revision_subject(modality, CORRECTNESS_KEY), "update", _directive(before), updated)
     return updated
 
@@ -267,6 +315,7 @@ async def seed_defaults(directive: dict[str, Any], definitions: list[dict[str, A
         )
         if row is not None:
             inserted += 1
+            await _record_version(conn, directive["modality"], CORRECTNESS_KEY, "seed")
             await _insert_revision(conn, revision_subject(directive["modality"], CORRECTNESS_KEY), "seed", None, directive)
         for order, definition in enumerate(definitions, start=1):
             row = await conn.fetchrow(
@@ -282,6 +331,7 @@ async def seed_defaults(directive: dict[str, Any], definitions: list[dict[str, A
             )
             if row is not None:
                 inserted += 1
+                await _record_version(conn, definition["modality"], definition["key"], "seed")
                 await _insert_revision(conn, revision_subject(definition["modality"], definition["key"]), "seed", None, definition)
     return inserted
 
@@ -310,6 +360,94 @@ async def fetch_revisions(subject: str, limit: int = 50) -> list[dict[str, Any]]
         }
         for row in rows
     ]
+
+
+async def fetch_versions(modality: str, key: str) -> list[dict[str, Any]] | None:
+    """Every version of a definition, newest first, with how many graded signal rows used it; None if unknown."""
+    async with acquire_connection() as conn:
+        definition_id = await conn.fetchval("SELECT id FROM signal_definition WHERE modality = $1 AND key = $2", modality, key)
+        if definition_id is None:
+            return None
+        rows = await conn.fetch(
+            """
+            SELECT v.version, v.content, v.action, v.restored_from, v.created_at,
+                   (SELECT count(*) FROM submission_signal ss
+                    WHERE ss.signal_definition_id = v.definition_id AND ss.definition_version = v.version) AS graded
+            FROM signal_definition_version v
+            WHERE v.definition_id = $1
+            ORDER BY v.version DESC
+            """,
+            definition_id,
+        )
+    return [
+        {
+            "version": row["version"],
+            "content": _decode(row["content"]),
+            "action": row["action"],
+            "restoredFrom": row["restored_from"],
+            "createdAt": row["created_at"].isoformat(),
+            "graded": int(row["graded"]),
+        }
+        for row in rows
+    ]
+
+
+async def fetch_version_content(modality: str, key: str, version: int) -> dict[str, Any] | None:
+    async with acquire_connection() as conn:
+        content = await conn.fetchval(
+            """
+            SELECT v.content FROM signal_definition_version v JOIN signal_definition d ON d.id = v.definition_id
+            WHERE d.modality = $1 AND d.key = $2 AND v.version = $3
+            """,
+            modality, key, version,
+        )
+    return _decode(content) if content is not None else None
+
+
+async def restore_version(modality: str, key: str, version: int, expected_version: int) -> dict[str, Any] | None:
+    """Make ``version``'s content the definition's next version; None when the definition or version is unknown.
+
+    The status (active or archived) is kept. Restoring the content already current is a no-op.
+    """
+    assignments = ", ".join(
+        f"{column} = ${index}::{JSON_COLUMN_TYPES[column]}" if column in JSON_COLUMNS else f"{column} = ${index}"
+        for index, column in enumerate(WRITABLE_COLUMNS, start=3)
+    )
+    async with acquire_connection() as conn, conn.transaction():
+        before = await conn.fetchrow(
+            f"SELECT {DEFINITION_COLUMNS} FROM signal_definition WHERE modality = $1 AND key = $2 FOR UPDATE", modality, key
+        )
+        if before is None:
+            return None
+        if before["version"] != expected_version:
+            raise SignalVersionConflict(f"{key!r} changed since it was loaded (version {before['version']}).")
+        content = await conn.fetchval(
+            """
+            SELECT v.content FROM signal_definition_version v JOIN signal_definition d ON d.id = v.definition_id
+            WHERE d.modality = $1 AND d.key = $2 AND v.version = $3
+            """,
+            modality, key, version,
+        )
+        if content is None:
+            return None
+        restored = {**_definition(before), **_decode(content)}
+        if _same_content(_definition(before), restored):
+            return _definition(before)
+        row = await conn.fetchrow(
+            f"""
+            UPDATE signal_definition
+            SET {assignments}, version = version + 1, updated_at = NOW()
+            WHERE modality = $1 AND key = $2
+            RETURNING {DEFINITION_COLUMNS}
+            """,
+            modality,
+            key,
+            *_params(restored),
+        )
+        updated = _definition(row)
+        await _record_version(conn, modality, key, "revert", restored_from=version)
+        await _insert_revision(conn, revision_subject(modality, key), "revert", _definition(before), {**updated, "restoredFrom": version})
+    return updated
 
 
 async def fetch_algorithms() -> list[dict[str, str]]:

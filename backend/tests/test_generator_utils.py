@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from app.models import TemplateMode
-from app.core.generator import TEMPLATE_MODE_ORDER, apply_specimen_tuning_to_target
-from app.core.generator.inline_notes import core_shape_template_target, normalize_inline_template_target
-from app.core.generator.prompts import normalize_drill_difficulty
-from app.core.generator.text import clean_concise_prompt, template_mode_value
+from app.core.generator import prompts
+from app.core.generator.code_style import apply_specimen_tuning_to_target
+from app.core.generator.inline_notes import normalize_inline_template_target
+from app.core.generator.text import clean_concise_prompt
 
 
 def test_clean_concise_prompt_truncates_on_word_boundary() -> None:
@@ -60,29 +59,6 @@ def test_specimen_tuning_normalizes_python_skeletons_to_pep8() -> None:
         "                queue.append(neighbor)\n"
         "    return output"
     )
-
-
-def test_template_mode_value_defaults_to_algorithm() -> None:
-    assert template_mode_value(None) == TemplateMode.algorithm.value
-    assert template_mode_value("unknown") == TemplateMode.algorithm.value
-
-
-def test_template_mode_value_accepts_enum_and_casefolds_strings() -> None:
-    assert template_mode_value(TemplateMode.algorithm) == TemplateMode.algorithm.value
-    assert template_mode_value("PSEUDO") == TemplateMode.algorithm.value
-    assert template_mode_value("INVARIANT") == TemplateMode.algorithm.value
-    assert template_mode_value("TOTAL") == TemplateMode.algorithm.value
-    assert template_mode_value("INLINE") == TemplateMode.algorithm.value
-
-
-def test_template_mode_order_contains_expected_values() -> None:
-    assert TEMPLATE_MODE_ORDER == ("algorithm",)
-
-
-def test_normalize_drill_difficulty_handles_aliases_and_unknowns() -> None:
-    assert normalize_drill_difficulty("easy") == "Easy"
-    assert normalize_drill_difficulty("advanced") == "Hard"
-    assert normalize_drill_difficulty("?") == "Med."
 
 
 def test_inline_template_normalization_does_not_duplicate_existing_notes() -> None:
@@ -167,39 +143,6 @@ def test_inline_template_normalization_keeps_sliding_window_notes_sparse() -> No
     assert "ch = s[i]" not in normalized.split("include entering value", 1)[0].splitlines()[-1]
 
 
-def test_core_shape_extracts_nested_backtracking_helper() -> None:
-    target = (
-        "def enumerate_all(items):\n"
-        "    res = []\n"
-        "    path = []\n"
-        "    def dfs(i):\n"
-        "        if i == len(items):\n"
-        "            res.append(path[:])\n"
-        "            return\n"
-        "        dfs(i + 1)\n"
-        "        path.append(items[i])\n"
-        "        dfs(i + 1)\n"
-        "        path.pop()\n"
-        "    dfs(0)\n"
-        "    return res"
-    )
-
-    core_shape = core_shape_template_target("backtracking", target)
-
-    assert core_shape.startswith("def dfs(i):")
-    assert "def enumerate_all" not in core_shape
-    assert "dfs(0)" not in core_shape
-    assert "return res" not in core_shape
-    assert "if i == n:" in core_shape
-    assert "choose current item" not in core_shape
-    assert "undo current choice" not in core_shape
-
-    inline_core_shape = normalize_inline_template_target("backtracking", core_shape)
-
-    assert "choose current item" in inline_core_shape
-    assert "undo current choice" in inline_core_shape
-
-
 def test_specimen_tuning_omits_hints_comments_and_renames_x_loop_value() -> None:
     target = (
         "from collections import defaultdict\n\n"
@@ -223,3 +166,11 @@ def test_specimen_tuning_omits_hints_comments_and_renames_x_loop_value() -> None
     assert "# expand right" not in styled
     assert "for r, val in enumerate(nums):" in styled
     assert "cnt[val] += 1" in styled
+
+
+def test_a_prompt_that_says_nothing_is_replaced_by_the_patterns() -> None:
+    for empty in ("", "Recall the code template"):
+        assert prompts.recall_prompt("Two Pointers", empty, "def f(nums):\n    pass", 80) == (
+            "Two Pointers: use order to eliminate the losing side; code the inward pointer scan."
+        )
+    assert prompts.recall_prompt("Two Pointers", "Use sorted order; move the losing side.", "", 80) == "Use sorted order; move the losing side."

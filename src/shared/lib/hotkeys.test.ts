@@ -13,7 +13,7 @@ describe('hotkeys', () => {
   })
 
   it('matches key, modifier and shift bindings', () => {
-    expect(matchesHotkey(key({ key: 'Enter', metaKey: true }), 'start-total-recall')).toBe(true)
+    expect(matchesHotkey(key({ key: 'Enter', metaKey: true }), 'start-adaptive-flow')).toBe(true)
     expect(matchesHotkey(key({ key: 'D', metaKey: true }), 'move-pages')).toBe(true)
     expect(matchesHotkey(key({ key: 'a', ctrlKey: true }), 'move-pages')).toBe(true)
     expect(matchesHotkey(key({ key: 'd' }), 'move-pages')).toBe(false)
@@ -31,7 +31,7 @@ describe('hotkeys', () => {
     const groups = getHotkeyReferenceGroups(true)
     expect(groups.map((group) => group.title)).toEqual(['Navigation', 'Card modalities', 'Recall and Ghost Reps', 'Editor and coaching'])
     expect(groups[0].hotkeys[0]).toMatchObject({ id: 'move-pages', keys: ['⌘ + A / ⌘ + D'] })
-    expect(groups[0].hotkeys.map((hotkey) => hotkey.id)).toEqual(['move-pages', 'start-total-recall'])
+    expect(groups[0].hotkeys.map((hotkey) => hotkey.id)).toEqual(['move-pages', 'start-adaptive-flow'])
     expect(groups.flatMap((group) => group.hotkeys.map((hotkey) => hotkey.id))).not.toContain('toggle-ghost-reps')
     expect(groups[1].hotkeys.slice(0, 4)).toMatchObject([
       { id: 'submit-card', keys: ['⌘', 'Shift', 'Enter'] },

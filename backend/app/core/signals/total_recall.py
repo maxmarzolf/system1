@@ -116,6 +116,10 @@ GENERAL_DEFINITIONS: tuple[dict[str, Any], ...] = (
         axis="fluency", weight=0.05,
         description="Typing time against the reference's length. Computed locally.",
     ),
+    deterministic_definition(
+        TOTAL_RECALL_MODALITY, "missedLines", "missedLines", "Missed lines", role="diagnostic", weight=0.0,
+        description="How many lines differ from the reference. Picks the lines to repair; never scored.",
+    ),
 )
 
 ALGORITHM_DEFINITIONS: tuple[dict[str, Any], ...] = (

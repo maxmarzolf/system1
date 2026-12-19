@@ -34,7 +34,7 @@ async def _insert_submission(problem_id: str) -> int:
     try:
         await conn.execute(
             """
-            INSERT INTO mcq_question (id, question_text, choices, correct_choice_id, fingerprint, generation_trace, algorithm_slug)
+            INSERT INTO mcq_question (id, question, choices, correct_choice_id, fingerprint, generation_trace, algorithm_slug)
             VALUES ($1, 'When does the window shrink?', '[{"id": "A", "text": "While invalid"}, {"id": "B", "text": "Never"}]'::jsonb, 'A', $1, $2::jsonb,
                     'sliding-window'),
                    ($1 || '-heap', 'Which heap?', '[]'::jsonb, 'A', $1 || '-heap', '[]'::jsonb, 'heap')

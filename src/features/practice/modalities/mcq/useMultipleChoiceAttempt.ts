@@ -40,7 +40,7 @@ export function useMultipleChoiceAttempt() {
   const submit = async (
     card: MultipleChoiceCard,
     save: (choice: MultipleChoiceChoice, elapsedMs: number) => Promise<SubmitResponse | null>,
-    onGraded: (saved: SubmitResponse, elapsedMs: number) => void,
+    onGraded?: (saved: SubmitResponse, elapsedMs: number) => void,
   ) => {
     if (grading || !selectedChoiceId) return
     const choice = card.choices.find((candidate) => candidate.id === selectedChoiceId)
@@ -60,7 +60,7 @@ export function useMultipleChoiceAttempt() {
     }
     setResultByCard((previous) => ({ ...previous, [card.id]: saved }))
     setSubmittedByCard((previous) => ({ ...previous, [card.id]: choice.id }))
-    onGraded(saved, elapsedMs)
+    onGraded?.(saved, elapsedMs)
   }
 
   /** How ``card`` stands: what is selected, what was submitted, whether it was right, and Jev's evaluation. */

@@ -1,11 +1,32 @@
 /**
- * Lays the daily activity out like a contribution graph: one column per week (Sunday first),
- * one row per weekday. Only places days; the counts come from the server.
+ * Daily activity as the server sends it, and the calendar/date readings Journey's 3D terrain takes from it
+ * (weeks × weekdays for the rectangular grid, and row dates / month tinting for the square grid).
  */
-import type { DailyWorkDay } from './DailyWorkHistory'
+
+export type DailyWorkSegment = {
+  slug: string
+  count: number
+}
+
+export type DailyWorkDay = {
+  date: string
+  segments: DailyWorkSegment[]
+}
+
+export type DailyWorkActivity = {
+  windowStart?: string
+  windowEnd: string
+  days: DailyWorkDay[]
+}
+
+export type DailyWorkAlgorithm = {
+  algorithm: string
+  slug: string
+}
 
 const weekday = (date: string) => new Date(`${date}T12:00:00`).getDay()
 const monthFormatter = new Intl.DateTimeFormat(undefined, { month: 'short' })
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 /** Weeks of seven slots, Sunday to Saturday; ``null`` before the first day and after the last. */
 export function activityWeeks(days: DailyWorkDay[]): (DailyWorkDay | null)[][] {
@@ -14,9 +35,6 @@ export function activityWeeks(days: DailyWorkDay[]): (DailyWorkDay | null)[][] {
   while (slots.length % 7) slots.push(null)
   return Array.from({ length: slots.length / 7 }, (_, index) => slots.slice(index * 7, index * 7 + 7))
 }
-
-/** Decorative weeks after the last day, shared by the history grid and hologram. */
-export const activityFillerWeeks = (weekCount: number) => Math.round(weekCount / 4)
 
 /** A label for each week that starts a new month (the first week only if a full label fits). */
 export function monthLabels(weeks: (DailyWorkDay | null)[][]): { week: number; label: string }[] {
@@ -36,6 +54,12 @@ export function monthLabels(weeks: (DailyWorkDay | null)[][]): { week: number; l
   })
   return labels
 }
+
+/** A compact date, such as "Mar 4". */
+export const shortDate = (date: string) => shortDateFormatter.format(new Date(`${date}T12:00:00`))
+
+/** Months counted across years, so neighbouring months always differ by one. */
+export const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
 
 /** The algorithms a day had work in, and its total. */
 export const dayWork = (day: DailyWorkDay) => ({

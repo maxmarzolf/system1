@@ -101,7 +101,7 @@ export function DirectiveEditor({ modality, directive, onSaved }: { modality: Mo
           <JsonPreview value={{ correctness: { type: 'choice', instructions: draft.instructions, criteria: draft.criteria } }} />
         </details>
       ) : null}
-      <RevisionHistory modality={modality} subject="directive" />
+      <RevisionHistory modality={modality} subject="directive" currentVersion={directive.version} onRestored={onSaved} />
     </div>
   )
 }

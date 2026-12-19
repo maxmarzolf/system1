@@ -2,11 +2,10 @@
 
 System 1 is a practice app for coding-interview algorithms. You recall code from memory, get graded, and track where you're weak over time.
 
-- **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter opens Total Recall with the code editor focused. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive or custom **flows** that mix all four modalities.
-- **Journey** (`/`, the home page): a 3D *competency terrain* (each algorithm's average signal score per day, fading 2% a day without practice), a daily work grid, and the full stored evaluation of each submission on any day.
-- **Tune** (`/tune`): personal preferences: code editor, AI completion, hotkeys.
-- **Evolve** (`/evolve`): run and review the AlphaEvolve MCQ prompt experiment. See [the experiment guide](examples/openevolve_mcq_prompt/README.md).
-- **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models and practice defaults.
+- **Practice** (`/practice`): always runs as an adaptive **Flow** anchored on the loaded deck (whether opened via `Cmd/Ctrl + Enter`, navbar, `Cmd/Ctrl + A/D`, Tune, Journey's `Practise` buttons, or a direct URL). Cmd/Ctrl + double arrows switches modalities inside the active Flow — Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); `Cmd/Ctrl + Shift + Enter` submits (and repeats submitted Ghost reps or revises a missed Recall); `Cmd/Ctrl + Enter` advances the Flow at Coach's recommended modality. Optional supports: Ghost Reps, Inline notes, AI completion, and a Sliding Window Ladder.
+- **Journey** (`/`, the home page): a single full-viewport 3D *daily work terrain* (weeks across, weekdays deep by default, or consecutive days in a near-square grid via Admin → Settings; extruded column height and color showing submissions per day) with floating frosted HUDs for algorithm filtering, live **Competency** (overall score/trend, weakest-first rankings, history graphs, signals, and `Practise` links), and 3D-tethered submission inspection (full stored evaluations and traces on any clicked day).
+- **Tune** (`/tune`): personal preferences: choose the core algorithm families in random practice decks, code editor, AI completion, hotkeys.
+- **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults, Total Recall ghost script visibility, and Journey's terrain shape (rectangular vs square).
 
 Grading:
 
@@ -23,7 +22,7 @@ Grading:
 | Frontend | React 19, Vite, TypeScript, react-router, CodeMirror, three.js | 5173 |
 | Backend | Python 3.12, FastAPI, asyncpg (raw SQL) | 3001 |
 | Database | PostgreSQL 16 | 5433 on the host, 5432 in Docker |
-| Runtime | Docker Compose (`flashcard-postgres`, `flashcard-backend`, `flashcard-frontend`, `flashcard-evolve`) | n/a |
+| Runtime | Docker Compose (`flashcard-postgres`, `flashcard-backend`, `flashcard-frontend`) | n/a |
 
 ## Getting started
 
@@ -50,12 +49,10 @@ Configuration lives in `backend/.env` (gitignored). The backend reads it only wh
 | `COACH_OPENAI_MODEL`, `COACH_ANTHROPIC_MODEL`, `COACH_GEMMA_MODEL` | Provider models; `*_BASE_URL` overrides exist too. |
 | `COACH_MCQ_ANTHROPIC_MODEL`, `COACH_MCQ_OPENAI_MODEL`, `COACH_MCQ_GEMMA_MODEL` | Default models for MCQ generation only (default `claude-haiku-4-5` for Claude; empty uses the provider model). Admin → Settings → Generation overrides them. An unavailable model falls back to the provider model. |
 | `COACH_LIVE_MODEL` | OpenAI model for live recall coaching (default `gpt-6-astra`). |
-| `COACH_GENERATOR_*` | Drill generator tuning: tokens, timeout, temperature, readiness threshold, prompt length. |
+| `COACH_GENERATOR_*` | Question generation: the timeout for MCQs and recall cards, and the temperature and prompt length for recall cards. |
 | `ADMIN_RESET_TOKEN` | Confirmation token for `npm run reset:practice-history`. |
 
 AI Completion also opens a live coaching WebSocket while a recall answer is being typed or reviewed after submission. The browser connects to `/api/coach/live-coaching`; the backend uses `COACH_OPENAI_API_KEY` (or `OPENAI_API_KEY`). The coaching prompt is in `backend/app/services/live_coach_service.py`, and the panel is in `src/LiveAiCoach.tsx`.
-
-The Evolve page uses a separate Compose service. Run `docker compose up -d --build evolve` to start it; see [the AlphaEvolve guide](examples/openevolve_mcq_prompt/README.md) for setup and run data.
 
 ## How it fits together
 
@@ -63,12 +60,13 @@ The Evolve page uses a separate Compose service. Run `docker compose up -d --bui
 React pages ──► FastAPI endpoints ──► services ──► domain / core ──► repositories ──► Postgres
                                          │
                                          ├──► Jev (grading, /admin "Try it")
-                                         └──► LLM providers (drill generation, recall grading)
+                                         └──► LLM providers (question generation, feedback)
 ```
 
 - Every answer goes to `POST /api/attempts`, and **one grading pipeline** handles every modality. Only the per-modality context builder (which loads the stored item) and the modality's signals differ. The result is stored as one `submission` row.
 - **Signals and settings live in the database** and are read on every submission, so a save in `/admin` applies to the next answer with no restart. Signals are archived, never deleted; every change is versioned and logged.
-- **Recall signal specs** live in `backend/app/core/signal_catalog.py` and are reseeded at startup.
+- **Default signals** are defined in `backend/app/core/signals/` and seeded from there; after that, `/admin` owns them.
+- **Generated questions** (recall cards, MCQs, microdrills, Ladder rungs) each have one generator in `backend/app/core/generator/`, all built on one base class. See [Generating questions](docs/backend-architecture.md#generating-questions).
 - The schema is managed by **Alembic** with raw-SQL revisions in `backend/app/migrations/versions/`. The backend runs `alembic upgrade head` at startup (under a Postgres advisory lock), then seeds the catalog only when its code changed (a hash in `seed_state`). New schema change: `cd backend && alembic revision -m "..." --rev-id <next>`, then restart or `alembic upgrade head`. Details in [docs/database-schema.md](docs/database-schema.md#migrations).
 
 Docs ([index](docs/README.md)):
@@ -80,7 +78,8 @@ Docs ([index](docs/README.md)):
 | [docs/backend-architecture.md](docs/backend-architecture.md) | Layers and enforced rules, where new code goes, module map, request paths |
 | [docs/frontend.md](docs/frontend.md) | Pages, URL parameters, stored settings, the practice flow engine, test helpers |
 | [docs/database-schema.md](docs/database-schema.md) | ER diagram, content rules, what a stored evaluation holds |
-| [docs/history.md](docs/history.md) | The major changes and what they replaced |
+| [docs/decisions/](docs/decisions/README.md) | Why each design was chosen, one record per decision |
+| [docs/history.md](docs/history.md) | Major changes before the decision records began, and what they replaced |
 
 ### Backend layering rules
 
@@ -99,7 +98,7 @@ Docs ([index](docs/README.md)):
 | `backend/app/services/read_models/` | Journey: daily activity, submissions and competency |
 | `src/api/` | The typed API client: `client.ts` (openapi-fetch typed from the generated `schema.d.ts`, one `ApiError` for every error shape) and `queries.ts` (TanStack Query hooks for shared reads) |
 | `src/app/` | The shell: routes, TopNav, theme and the global styles (`app/styles/`, imported in cascade order) |
-| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the competency terrain), `admin/`, `tune/`, `evolve/` |
+| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the 3D daily work terrain), `admin/`, `tune/` |
 | `src/shared/` | Components, helpers, settings and catalogs used by more than one page |
 
 ## API
@@ -108,7 +107,7 @@ Docs ([index](docs/README.md)):
 |---|---|---|
 | GET | `/api/health` | Health check |
 | POST | `/api/attempts` | Submit an answer; returns the evaluation |
-| GET | `/api/skill-map`, `/api/skill-map-overview?historyDays=&tz=` | Algorithm catalog; the daily work grid's algorithms and activity |
+| GET | `/api/skill-map`, `/api/skill-map-overview?historyDays=&tz=` | Algorithm catalog; the 3D daily work terrain's algorithms and activity |
 | GET | `/api/history/submissions?date=&algorithm=&tz=`, `/api/history/competency?tz=` | Submissions for a day, algorithms over the last year, or both; competency per algorithm per day |
 | GET | `/api/catalog/playlists`, `/api/catalog/signal-specs` | Playlists; recall signal specs |
 | GET | `/api/coach/problem-drills[/{algorithm}]`, `/api/coach/playlist-drills/{slug}` | Catalog drills |
@@ -120,8 +119,9 @@ Docs ([index](docs/README.md)):
 | PUT | `/api/admin/signals/{modality}/{key}`, `/api/admin/signals/{modality}/directive` | Edit a signal; edit the correctness question |
 | POST | `/api/admin/signals/{modality}/{key}/archive`, `/restore` | Archive or restore |
 | POST, GET | `/api/admin/signals/{modality}/preview`, `/try`, `/samples`, `/revisions/{subject}` | Preview the Jev question; try a draft; sample stored items; change history |
-| GET, PUT | `/api/admin/settings`, `/api/admin/settings/{section}` | Read all settings; save one section (`grading`, `generation`, `practice`) |
+| GET, PUT | `/api/admin/settings`, `/api/admin/settings/{section}` | Read all settings; save one section (`grading`, `generation`, `practice`, `journey`) |
 | GET | `/api/catalog/practice-settings` | The practice section, for the practice screen |
+| GET | `/api/catalog/journey-settings` | The journey section, for the Journey terrain |
 | POST | `/api/admin/reset-practice-history` | Clear submissions and generated problems |
 
 ## Testing

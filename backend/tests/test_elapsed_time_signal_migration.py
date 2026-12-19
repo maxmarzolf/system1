@@ -10,9 +10,15 @@ from __future__ import annotations
 import asyncpg
 import pytest
 
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from app.repositories.submission_signal_repository import definition_refs, fetch_evaluations, insert_evaluation
 from tests.test_question_tables_migration import _run, _upgrade
+
+# The reader's elapsed time as of 0024 (the app's reader has moved on with later revisions).
+_READER_ELAPSED_AT_0024 = """COALESCE((
+    SELECT round(ss.value_number)::int FROM submission_signal ss
+    JOIN signal_definition sd ON sd.id = ss.signal_definition_id
+    WHERE ss.submission_id = s.id AND sd.key = 'completionTime' AND ss.value_number IS NOT NULL LIMIT 1
+), 0)"""
 
 SPEED = {"key": "completionTime", "label": "Speed and fluency", "role": "modifier"}
 CONCEPT = {"key": "conceptRecognition", "label": "Concept", "role": "dimension"}
@@ -87,7 +93,7 @@ async def _migrate_and_read(url: str) -> dict:
             "after": await fetch_evaluations(conn, ids.values()),
             "columns": await _columns(conn),
             "elapsed": {row["id"]: row["elapsed_ms"] for row in await conn.fetch(
-                f"SELECT a.id, a.elapsed_ms FROM {SUBMISSION_WITH_QUESTION} a")},
+                f"SELECT s.id, {_READER_ELAPSED_AT_0024} AS elapsed_ms FROM submission s")},
             "timing_rows": {row["submission_id"]: dict(row) for row in await conn.fetch(
                 """SELECT ss.* FROM submission_signal ss JOIN signal_definition d ON d.id = ss.signal_definition_id
                    WHERE d.key = 'completionTime'""")},

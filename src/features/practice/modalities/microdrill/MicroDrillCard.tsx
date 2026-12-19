@@ -80,12 +80,13 @@ export default function MicroDrillCard({ title, prompt, target, tags, focus, rep
 
   return (
     <div className="card-grid micro-drill-card-grid drill-fade-in">
-      <div className="panel prompt-surface-panel">
-        <div className="prompt-surface-section">
-          <div className="prompt-section-content">
-            <span className="prompt-section-label">Microdrill · Rep {rep}</span>
-            {drill ? <div className="prompt prompt-surface-body micro-drill-prompt"><MicroDrillInstructions text={drill.prompt} /></div> : !error && <p className="prompt prompt-surface-body" role="status">Preparing your microdrill…</p>}
-            {error && <p className="prompt prompt-surface-body" role="alert">{error}</p>}
+      <div className="panel question_panel">
+        <div className="question_section">
+          <div className="question_content">
+            <span className="question_label">Question</span>
+            <p className="question_topic">Microdrill · Rep {rep}</p>
+            {drill ? <div className="question_body"><MicroDrillInstructions text={drill.prompt} /></div> : !error && <p className="question_body" role="status">Preparing your microdrill…</p>}
+            {error && <p className="question_body" role="alert">{error}</p>}
             {!drill && error && <button type="button" className="secondary" onClick={() => { setDrill(null); setError(''); setRetry(value => value + 1) }}>Try again</button>}
             {result && <div className="submission-feedback-detail" role="status">
               <EvaluationResult evaluation={result.evaluation} />

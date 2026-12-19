@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncpg
 import pytest
 
-from app.repositories.question_repository import SUBMISSION_WITH_QUESTION
 from tests.test_question_tables_migration import _run, _upgrade
 
 QUESTIONS = (
@@ -21,6 +20,14 @@ QUESTIONS = (
      "INSERT INTO microdrill_question (id, prompt, reference) VALUES ('fx-drill', 'p', 'r') RETURNING id"),
     ("ladder", "ladder_question_id", "INSERT INTO ladder_question (id, prompt, reference) VALUES ('fx-rung', 'p', 'r') RETURNING id"),
 )
+# The reader's derived modality as of 0025 (the app's reader has moved on with later revisions).
+_READER_MODALITY_AT_0025 = """CASE
+    WHEN s.mcq_question_id IS NOT NULL THEN 'mcq'
+    WHEN s.recall_question_id IS NOT NULL THEN 'total-recall'
+    WHEN s.ghost_question_id IS NOT NULL THEN 'ghost-rep'
+    WHEN s.microdrill_question_id IS NOT NULL THEN 'microdrill'
+    ELSE 'ladder'
+END"""
 DROPPED = {"modality", "session_id", "interaction_id"}
 
 
@@ -56,7 +63,7 @@ async def _migrate_and_read(url: str) -> dict:
     conn = await asyncpg.connect(url)
     try:
         columns, constraints = await _schema(conn)
-        after = {row["id"]: row["modality"] for row in await conn.fetch(f"SELECT a.id, a.modality FROM {SUBMISSION_WITH_QUESTION} a")}
+        after = {row["id"]: row["modality"] for row in await conn.fetch(f"SELECT s.id, {_READER_MODALITY_AT_0025} AS modality FROM submission s")}
         return {"before": before, "after": after, "columns": columns, "constraints": constraints}
     finally:
         await conn.close()

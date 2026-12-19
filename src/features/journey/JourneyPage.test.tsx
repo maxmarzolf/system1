@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import * as THREE from 'three'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { queryClient } from '@/api/client'
 import { ThemeProvider } from '@/app/theme'
 import JourneyPage from './JourneyPage'
 import { competencyTerrain } from '@/test/competency'
@@ -11,7 +12,10 @@ import { mockFetch } from '@/test/fetch'
 // A WebGL renderer that draws nothing: the scene, camera, controls and raycasting are real three.js.
 const renderers: FakeRenderer[] = []
 class FakeRenderer {
-  domElement = document.createElement('canvas')
+  domElement = Object.assign(document.createElement('canvas'), {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: vi.fn(),
+  })
   rendered = 0
   disposed = false
   constructor() {
@@ -35,9 +39,6 @@ vi.mock('three', async (importOriginal) => {
 })
 
 const context2d = {
-  arc: vi.fn(),
-  beginPath: vi.fn(),
-  fill: vi.fn(),
   fillText: vi.fn(),
   measureText: (text: string) => ({ width: text.length * 10 }),
 }
@@ -45,6 +46,7 @@ const context2d = {
 let intersections: { index?: number }[] = []
 
 beforeEach(() => {
+  queryClient.clear()
   renderers.length = 0
   intersections = []
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((type: string) =>
@@ -57,20 +59,20 @@ beforeEach(() => {
   // Run animation frames on demand, never on their own.
   vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
-})
-
-afterEach(() => {
-  document.documentElement.classList.remove('journey-snap')
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
 })
 
 const overview = {
-  algorithms: [{ algorithm: 'Heap', slug: 'heap' }],
+  algorithms: [
+    { algorithm: 'Heap', slug: 'heap' },
+    { algorithm: 'Trees', slug: 'trees' },
+  ],
   ghostRepActivity: {
     windowEnd: '2026-03-03',
     days: [
-      { date: '2026-03-02', segments: [{ slug: 'heap', count: 1 }] },
+      { date: '2026-03-01', segments: [{ slug: 'heap', count: 1 }] },
+      { date: '2026-03-02', segments: [{ slug: 'heap', count: 1 }, { slug: 'trees', count: 2 }] },
       { date: '2026-03-03', segments: [] },
     ],
   },
@@ -94,138 +96,98 @@ const submissions = (url: string) => {
 }
 
 describe('JourneyPage', () => {
-  const routes = (overrides: Record<string, unknown> = {}) =>
+  const routes = (overrides: Record<string, unknown> = {}, journeySettings: Record<string, unknown> = { body: { terrainShape: 'rectangular' } }) =>
     mockFetch([
       { match: '/api/coach/provider-default', body: { provider: 'openai' } },
-      { match: '/api/history/competency', body: { decayPerDay: 0.02, freeFallDays: 10, overall: { competency: null, weekChange: null, trend: null, days: [] }, algorithms: [], unpractised: [], days: [], cells: [] } },
+      { match: '/api/catalog/journey-settings', ...journeySettings },
+      { match: '/api/history/competency', body: competencyTerrain() },
       { match: '/api/history/submissions', respond: submissions },
       { match: '/api/skill-map-overview', body: overview, ...overrides },
     ])
 
-  it('loads a year, selects the latest active day, and filters two ways', async () => {
+  it('renders a single full-viewport 3D hologram with algorithm filter and submission HUD', async () => {
     const fetch = routes()
     renderJourney()
-    expect(document.documentElement).toHaveClass('journey-snap')
-    await screen.findByText('No submissions recorded on this day.')
+    const terrainStage = await screen.findByRole('group', { name: /3D daily work terrain/ })
+    expect(document.querySelectorAll('.app-history > section')).toHaveLength(1)
     expect(fetch.calls.find((call) => call.url.includes('skill-map-overview'))?.url).toContain('historyDays=365')
-    const submissionCalls = () => fetch.calls.filter((call) => call.url.includes('/api/history/submissions')).map((call) => call.url)
-    expect(submissionCalls()[0]).toContain('date=2026-03-02')
 
-    // A day, narrowed to an algorithm practised that day.
-    const heap = screen.getByRole('button', { name: 'Heap' })
-    await userEvent.click(heap)
-    expect(heap).toHaveAttribute('aria-pressed', 'true')
-    // Filtering resizes the card, so snapping pauses until the next scroll input.
-    expect(document.documentElement).toHaveClass('journey-snap-paused')
-    fireEvent.wheel(window, { deltaY: 5 })
-    expect(document.documentElement).not.toHaveClass('journey-snap-paused')
-    await waitFor(() => expect(submissionCalls().at(-1)).toMatch(/date=2026-03-02.*algorithm=heap|algorithm=heap.*date=2026-03-02/))
+    // Filter to Heap + Trees in the hologram popover, inspect a day in the HUD, then clear filters.
+    await userEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const popover = screen.getByRole('group', { name: 'Filter terrain by algorithm' })
+    await userEvent.click(within(popover).getByRole('button', { name: /Heap/ }))
+    await userEvent.click(within(popover).getByRole('button', { name: /Trees/ }))
+    fireEvent.keyDown(document, { key: 'Escape' })
 
-    // Clearing the day keeps the algorithm: its days light up and its whole year is listed.
-    await userEvent.click(screen.getByRole('button', { name: /^Mon Mar 2/ }))
-    await waitFor(() => expect(submissionCalls().at(-1)).not.toContain('date='))
-    expect(screen.getByRole('button', { name: /^Mon Mar 2/ })).toHaveClass('activity-cell-highlighted')
+    fireEvent.focus(terrainStage)
+    fireEvent.keyDown(terrainStage, { key: 'Enter' })
+    expect(await screen.findByRole('complementary', { name: /Submission inspector for/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetch.calls.some((call) =>
+        call.url.includes('/api/history/submissions')
+        && call.url.includes('date=2026-03-02')
+        && call.url.includes('algorithm=heap')
+        && call.url.includes('algorithm=trees'))).toBe(true),
+    )
 
-    // Choosing a day again starts fresh: all of its submissions.
-    await userEvent.click(screen.getByRole('button', { name: /^Mon Mar 2/ }))
-    expect(screen.getByRole('button', { name: 'Heap' })).toHaveAttribute('aria-pressed', 'false')
-    await userEvent.click(screen.getByRole('button', { name: /^Mon Mar 2/ }))
-    await screen.findByText(/Select a day on the grid/)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Trees filter' }))
+    expect(screen.queryByRole('button', { name: 'Remove Trees filter' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Heap filter' }))
+    expect(screen.queryByRole('button', { name: 'Remove Heap filter' })).toBeNull()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Heap' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
-    expect(screen.getByRole('button', { name: 'Heap' })).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(within(screen.getByRole('group', { name: 'Filter terrain by algorithm' })).getByRole('button', { name: /Heap/ }))
+    await userEvent.click(within(screen.getByRole('group', { name: 'Filter terrain by algorithm' })).getByRole('button', { name: 'Clear algorithm filters' }))
+    expect(screen.queryByRole('button', { name: 'Remove Heap filter' })).toBeNull()
   })
 
-  it('opens a practised day from an expanded competency row, filtered to its algorithm', async () => {
-    const fetch = mockFetch([
-      { match: '/api/coach/provider-default', body: { provider: 'openai' } },
-      { match: '/api/history/competency', body: competencyTerrain() },
-      { match: '/api/history/submissions', respond: submissions },
-      { match: '/api/skill-map-overview', body: overview },
-    ])
+  it('opens Competency HUD from the dock pill, filters the terrain inline, and transitions into Submission HUD on day click', async () => {
+    const fetch = routes()
     renderJourney()
-    await screen.findByText('No submissions recorded on this day.')
+    await screen.findByRole('group', { name: /3D daily work terrain/ })
+
+    // Live Competency pill displays overall score & opens the frosted Competency HUD drawer.
+    const pill = await screen.findByRole('button', { name: /Competency\s*83/ })
+    await userEvent.click(pill)
+    expect(await screen.findByRole('complementary', { name: 'Competency by algorithm' })).toBeInTheDocument()
+
+    // Clicking a practised day in an expanded row closes Competency HUD, isolates Heap, and opens the Submission HUD.
     await userEvent.click(await screen.findByRole('listitem', { name: 'Heap: show details' }))
-    const heapDay = await screen.findByRole('button', { name: /^Heap · Mar 1 · competency 80.0/ })
-    await userEvent.click(heapDay)
-    await waitFor(() => expect(fetch.calls.some((call) => call.url.includes('/api/history/submissions') && call.url.includes('date=2026-03-01') && call.url.includes('algorithm=heap'))).toBe(true))
-    expect(within(screen.getByRole('group', { name: /Algorithms practised on/ })).getByRole('button', { name: 'Heap' })).toHaveAttribute('aria-pressed', 'true')
-    // The scroll to the submission detail waits a frame.
-    const frame = vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0]
-    expect(() => act(() => frame?.(0))).not.toThrow()
+    await userEvent.click(await screen.findByRole('button', { name: /^Heap · Mar 1 · competency 80.0/ }))
+    expect(screen.queryByRole('complementary', { name: 'Competency by algorithm' })).toBeNull()
+    expect(await screen.findByRole('complementary', { name: /Submission inspector for Sunday, March 1, 2026/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(fetch.calls.some((call) =>
+        call.url.includes('/api/history/submissions')
+        && call.url.includes('date=2026-03-01')
+        && call.url.includes('algorithm=heap'))).toBe(true),
+    )
+    expect(screen.getByRole('button', { name: 'Remove Heap filter' })).toBeInTheDocument()
   })
 
   it('does not open Practice when Enter is pressed on the Journey background', async () => {
     routes()
     renderJourney()
-    await screen.findByText('No submissions recorded on this day.')
+    await screen.findByRole('group', { name: /3D daily work terrain/ })
     fireEvent.keyDown(document.body, { key: 'Enter' })
     expect(screen.queryByTestId('practice')).toBeNull()
   })
 
-  it('reports an unavailable history', async () => {
+  it('reports an unavailable daily work terrain', async () => {
     routes({ status: 500 })
     renderJourney()
-    expect(await screen.findByText('Daily work history is unavailable right now.')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('500')
   })
 
-  it('turns the nav solid once scrolling settles below the top', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    routes()
-    const { container } = renderJourney()
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 500 })
-    fireEvent.scroll(window)
-    act(() => vi.advanceTimersByTime(200))
-    expect(container.querySelector('nav')).toHaveClass('navbar-solid')
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
-    vi.useRealTimers()
-  })
+  it('uses the square terrain layout when configured in Admin settings, and falls back to rectangular on error', async () => {
+    routes({}, { body: { terrainShape: 'square' } })
+    const { unmount } = renderJourney()
+    expect(await screen.findByRole('group', { name: /across 3 days/ })).toBeInTheDocument()
+    unmount()
 
-  it('moves one section per wheel gesture from a snapped position', async () => {
-    routes()
+    queryClient.clear()
+    routes({}, { status: 500 })
     renderJourney()
-    await screen.findByText('No submissions recorded on this day.')
-    const sections = [...document.querySelectorAll<HTMLElement>('.app-history > section')]
-    sections.forEach((section, index) => {
-      vi.spyOn(section, 'getBoundingClientRect').mockImplementation(() => ({
-        top: index * 1000 - window.scrollY,
-        bottom: index * 1000 + 900 - window.scrollY,
-      }) as DOMRect)
-    })
-    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    let now = 100_000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-
-    const wheel = (init: WheelEventInit) => {
-      const event = new WheelEvent('wheel', { cancelable: true, ...init })
-      window.dispatchEvent(event)
-      return event
-    }
-
-    expect(wheel({ deltaY: 40, ctrlKey: true }).defaultPrevented).toBe(false) // terrain zoom
-    expect(wheel({ deltaX: 50, deltaY: 5 }).defaultPrevented).toBe(false) // sideways
-    expect(wheel({ deltaY: -40 }).defaultPrevented).toBe(false) // nothing above the first section
-
-    now = 101_000
-    expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(true)
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'smooth' })
-    now = 101_050
-    expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(true) // swallowed while animating
-    window.dispatchEvent(new Event('scrollend'))
-    now = 101_100
-    expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(true) // momentum of the same swipe
-
-    now = 105_000
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 500 })
-    expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(false) // between snap points
-
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 1000 })
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 100 })
-    now = 109_000
-    expect(wheel({ deltaY: 40 }).defaultPrevented).toBe(false) // long section: more to read
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+    expect(await screen.findByRole('group', { name: /across 1 week/ })).toBeInTheDocument()
   })
 })

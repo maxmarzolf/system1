@@ -8,7 +8,7 @@ than silently dropped; declare it here to make it part of the contract.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -234,6 +234,22 @@ class SignalAdminCatalog(ApiModel):
     implementations: list[DeterministicImplementation]
 
 
+class SignalVersion(ApiModel):
+    """One version of a signal: its content (API field names), how it was made, and how many graded rows used it."""
+
+    version: int
+    content: dict[str, Any]
+    action: str
+    restoredFrom: int | None = None
+    createdAt: str
+    graded: int
+
+
+class SignalVersionRestored(ApiModel):
+    version: int
+    restoredFrom: int
+
+
 class SignalRevision(ApiModel):
     id: int
     subject: str
@@ -273,12 +289,19 @@ class AdminSettings(ApiModel):
     grading: SettingsSection
     generation: SettingsSection
     practice: SettingsSection
+    journey: SettingsSection
 
 
 class PracticeSettings(ApiModel):
     mcqQuestionCount: int
-    mcqFlowMode: str
     playlistOrder: str
+    ghostScriptEnabled: bool
+    disabledModalities: list[str] = []
+    disabledAlgorithms: list[str] = []
+
+
+class JourneySettings(ApiModel):
+    terrainShape: Literal["rectangular", "square"] = "rectangular"
 
 
 class SignalResultJson(ApiModel):

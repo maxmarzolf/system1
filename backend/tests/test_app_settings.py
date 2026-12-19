@@ -38,26 +38,41 @@ def stored(monkeypatch):
 
 async def test_never_saved_sections_use_their_defaults(stored) -> None:
     everything = await service.all_settings()
-    assert {key: section["version"] for key, section in everything.items()} == {"grading": 0, "generation": 0, "practice": 0}
+    assert {key: section["version"] for key, section in everything.items()} == {
+        "grading": 0, "generation": 0, "practice": 0, "journey": 0,
+    }
     assert everything["grading"]["value"] == {
         "feedbackModalities": ["total-recall", "microdrill", "ladder"], "nearMissThreshold": 75.0, "lowConfidenceThreshold": 0.6, "competencyDecayPerDay": 0.02, "competencyFreeFallDays": 10,
     }
-    assert everything["practice"]["value"] == {"mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery"}
+    assert everything["practice"]["value"] == {
+        "mcqQuestionCount": 5, "playlistOrder": "mastery",
+        "ghostScriptEnabled": True, "disabledModalities": [], "disabledAlgorithms": [],
+    }
+    assert everything["journey"]["value"] == {"terrainShape": "rectangular"}
     assert everything["generation"]["value"]["mcqModels"]["claude"] == app_config.coach_mcq_anthropic_model
 
 
 async def test_saved_sections_merge_over_the_defaults(stored) -> None:
     rows, _writes = stored
     rows["generation"] = ({"specimen": {"typeHints": "include"}}, 3)
+    rows["practice"] = ({"mcqQuestionCount": 8}, 2)
     generation = await service.generation()
     assert generation.specimen.typeHints == "include" and generation.specimen.comments == "omit"
     assert (await service.all_settings())["generation"]["version"] == 3
+    assert (await service.practice()).ghostScriptEnabled is True
 
 
 async def test_a_stored_value_that_no_longer_validates_falls_back_to_defaults(stored) -> None:
     rows, _writes = stored
     rows["practice"] = ({"mcqQuestionCount": 999}, 1)
     assert (await service.practice()).mcqQuestionCount == 5
+
+
+async def test_a_stored_setting_that_was_removed_is_ignored(stored) -> None:
+    rows, _writes = stored
+    rows["practice"] = ({"mcqQuestionCount": 8, "mcqFlowMode": "progressive"}, 1)
+    assert (await service.all_settings())["practice"]["value"]["mcqQuestionCount"] == 8
+    assert "mcqFlowMode" not in (await service.all_settings())["practice"]["value"]
 
 
 async def test_updates_are_validated_ordered_and_versioned(stored) -> None:
@@ -84,18 +99,30 @@ async def test_the_pipeline_reads_grading_settings(stored) -> None:
 def test_settings_endpoints(stored) -> None:
     with TestClient(create_app()) as client:
         practice = client.get("/api/catalog/practice-settings")
+        journey_before = client.get("/api/catalog/journey-settings")
         everything = client.get("/api/admin/settings")
-        saved = client.put("/api/admin/settings/practice", json={"value": {"mcqQuestionCount": 3}, "version": 0})
+        saved = client.put("/api/admin/settings/practice", json={"value": {"mcqQuestionCount": 3, "ghostScriptEnabled": False}, "version": 0})
         stale = client.put("/api/admin/settings/practice", json={"value": {"mcqQuestionCount": 4}, "version": 0})
-        invalid = client.put("/api/admin/settings/practice", json={"value": {"mcqFlowMode": "chaos"}, "version": 1})
+        invalid = client.put("/api/admin/settings/practice", json={"value": {"playlistOrder": "chaos"}, "version": 1})
         after = client.get("/api/catalog/practice-settings")
+        saved_journey = client.put("/api/admin/settings/journey", json={"value": {"terrainShape": "square"}, "version": 0})
+        invalid_journey = client.put("/api/admin/settings/journey", json={"value": {"terrainShape": "hex"}, "version": 1})
+        journey_after = client.get("/api/catalog/journey-settings")
 
-    assert practice.json() == {"mcqQuestionCount": 5, "mcqFlowMode": "random", "playlistOrder": "mastery"}
-    assert set(everything.json()) == {"grading", "generation", "practice"}
+    assert practice.json() == {
+        "mcqQuestionCount": 5, "playlistOrder": "mastery",
+        "ghostScriptEnabled": True, "disabledModalities": [], "disabledAlgorithms": [],
+    }
+    assert journey_before.json() == {"terrainShape": "rectangular"}
+    assert set(everything.json()) == {"grading", "generation", "practice", "journey"}
     assert saved.status_code == 200 and saved.json()["version"] == 1
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "conflict"
-    assert invalid.status_code == 422 and "mcqFlowMode" in invalid.json()["detail"]["errors"]
+    assert invalid.status_code == 422 and "playlistOrder" in invalid.json()["detail"]["errors"]
     assert after.json()["mcqQuestionCount"] == 3
+    assert after.json()["ghostScriptEnabled"] is False
+    assert saved_journey.status_code == 200 and saved_journey.json() == {"value": {"terrainShape": "square"}, "version": 1}
+    assert invalid_journey.status_code == 422 and "terrainShape" in invalid_journey.json()["detail"]["errors"]
+    assert journey_after.json() == {"terrainShape": "square"}
 
 
 async def _db_round_trip() -> tuple[int, int, dict]:

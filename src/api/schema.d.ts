@@ -209,6 +209,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/signals/{modality}/{key}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signal Versions
+         * @description Every version of a signal, newest first; ``directive`` (or ``correctness``) for the correctness question.
+         */
+        get: operations["signal_versions_api_admin_signals__modality___key__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/signals/{modality}/{key}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Signal Version
+         * @description Make an older version's content the signal's next version. ``body.version`` is the version loaded.
+         */
+        post: operations["restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/attempts": {
         parameters: {
             query?: never;
@@ -220,6 +260,26 @@ export interface paths {
         put?: never;
         /** Create Attempt */
         post: operations["create_attempt_api_attempts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/journey-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Journey Settings
+         * @description How Journey's 3D terrain is shaped, set on /admin.
+         */
+        get: operations["get_journey_settings_api_catalog_journey_settings_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -252,12 +312,46 @@ export interface paths {
         };
         /**
          * Get Practice Settings
-         * @description What the practice screen asks for (MCQ set size and order, playlist order), set on /admin.
+         * @description What the practice screen asks for, set on /admin.
          */
         get: operations["get_practice_settings_api_catalog_practice_settings_get"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/coach/adapt-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Coach Adapt Target */
+        post: operations["coach_adapt_target_api_coach_adapt_target_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/coach/card-variant/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Coach Reset Card Variant */
+        delete: operations["coach_reset_card_variant_api_coach_card_variant__card_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -580,6 +674,63 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdaptTargetRequest */
+        AdaptTargetRequest: {
+            /**
+             * Allowllm
+             * @default true
+             */
+            allowLlm?: boolean;
+            /** Cardid */
+            cardId: string;
+            /**
+             * Cardtitle
+             * @default
+             */
+            cardTitle?: string;
+            /**
+             * Learnercode
+             * @default
+             */
+            learnerCode?: string;
+            /**
+             * Llmprovider
+             * @default
+             */
+            llmProvider?: string;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt?: string;
+            /** Referencetarget */
+            referenceTarget: string;
+        };
+        /** AdaptTargetResponse */
+        AdaptTargetResponse: {
+            /**
+             * Adaptedby
+             * @default none
+             * @enum {string}
+             */
+            adaptedBy?: "none" | "naming" | "idiom";
+            /** Adaptedtarget */
+            adaptedTarget: string;
+            /** Namingmap */
+            namingMap?: {
+                [key: string]: string;
+            };
+            /**
+             * Reason
+             * @default
+             */
+            reason?: string;
+            /**
+             * Viable
+             * @default true
+             */
+            viable?: boolean;
+        };
         /** AdminAlgorithm */
         AdminAlgorithm: {
             /** Name */
@@ -620,6 +771,7 @@ export interface components {
         AdminSettings: {
             generation: components["schemas"]["SettingsSection"];
             grading: components["schemas"]["SettingsSection"];
+            journey: components["schemas"]["SettingsSection"];
             practice: components["schemas"]["SettingsSection"];
         } & {
             [key: string]: unknown;
@@ -691,6 +843,8 @@ export interface components {
         AttemptCreate: {
             /** Activityformat */
             activityFormat?: ("recall" | "multiple-choice" | "code-completion") | null;
+            /** Adaptedtarget */
+            adaptedTarget?: string | null;
             /** Cardid */
             cardId: string;
             /** Cardtitle */
@@ -715,6 +869,8 @@ export interface components {
             } | null;
             /** Generatedcardid */
             generatedCardId?: string | null;
+            /** Livecoachsessionid */
+            liveCoachSessionId?: number | null;
             /**
              * Livecoachused
              * @default false
@@ -755,6 +911,13 @@ export interface components {
             successful: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** CardVariantResetResponse */
+        CardVariantResetResponse: {
+            /** Cardid */
+            cardId: string;
+            /** Reset */
+            reset: boolean;
         };
         /** CoachPracticeHistoryEntry */
         CoachPracticeHistoryEntry: {
@@ -1242,6 +1405,11 @@ export interface components {
             proficiency: number;
             /** Recentaverage */
             recentAverage: number;
+            /**
+             * Selfcorrections
+             * @default 0
+             */
+            selfCorrections?: number;
             /** Successfulmodalities */
             successfulModalities: number;
             /** Weaknesses */
@@ -1445,6 +1613,17 @@ export interface components {
              */
             prediction?: string;
         };
+        /** JourneySettings */
+        JourneySettings: {
+            /**
+             * Terrainshape
+             * @default rectangular
+             * @enum {string}
+             */
+            terrainShape?: "rectangular" | "square";
+        } & {
+            [key: string]: unknown;
+        };
         /** McqChoice */
         McqChoice: {
             /** Id */
@@ -1509,12 +1688,6 @@ export interface components {
              */
             difficulty?: string;
             /**
-             * Flowmode
-             * @default random
-             * @enum {string}
-             */
-            flowMode?: "random" | "progressive";
-            /**
              * Llmprovider
              * @default openai
              */
@@ -1524,18 +1697,7 @@ export interface components {
              * @default skill-map-mcq
              */
             questionType?: string;
-            /**
-             * Skillmap
-             * @default []
-             */
-            skillMap?: components["schemas"]["SkillMapNode"][];
-            /**
-             * Sourcemode
-             * @default algorithm
-             * @enum {string}
-             */
-            sourceMode?: "algorithm" | "skill-map" | "card";
-            specimen?: components["schemas"]["MultipleChoiceSpecimenContext"] | null;
+            specimen: components["schemas"]["MultipleChoiceSpecimenContext"];
         };
         /** MultipleChoiceDrillsResponse */
         MultipleChoiceDrillsResponse: {
@@ -1711,8 +1873,18 @@ export interface components {
         };
         /** PracticeSettings */
         PracticeSettings: {
-            /** Mcqflowmode */
-            mcqFlowMode: string;
+            /**
+             * Disabledalgorithms
+             * @default []
+             */
+            disabledAlgorithms?: string[];
+            /**
+             * Disabledmodalities
+             * @default []
+             */
+            disabledModalities?: string[];
+            /** Ghostscriptenabled */
+            ghostScriptEnabled: boolean;
             /** Mcqquestioncount */
             mcqQuestionCount: number;
             /** Playlistorder */
@@ -2161,6 +2333,37 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * SignalVersion
+         * @description One version of a signal: its content (API field names), how it was made, and how many graded rows used it.
+         */
+        SignalVersion: {
+            /** Action */
+            action: string;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            };
+            /** Createdat */
+            createdAt: string;
+            /** Graded */
+            graded: number;
+            /** Restoredfrom */
+            restoredFrom?: number | null;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SignalVersionRestored */
+        SignalVersionRestored: {
+            /** Restoredfrom */
+            restoredFrom: number;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** SkeletonApplicability */
         SkeletonApplicability: {
             /** Applicationabstraction */
@@ -2239,18 +2442,6 @@ export interface components {
              * @default []
              */
             skillMap?: components["schemas"]["SkillMapNode"][];
-            /** Specimentuning */
-            specimenTuning?: {
-                [key: string]: unknown;
-            };
-            /** @default algorithm */
-            templateMode?: components["schemas"]["TemplateMode"];
-            /** Templatetargets */
-            templateTargets?: {
-                [key: string]: {
-                    [key: string]: string;
-                };
-            };
         };
         /** SkillMapDrillsResponse */
         SkillMapDrillsResponse: {
@@ -2534,16 +2725,9 @@ export interface components {
             flow?: {
                 [key: string]: unknown;
             } | null;
-            /** Modality */
-            modality?: {
-                [key: string]: unknown;
-            } | null;
+            /** Missedlines */
+            missedLines?: number | null;
         };
-        /**
-         * TemplateMode
-         * @enum {string}
-         */
-        TemplateMode: "algorithm";
         /** UnpractisedAlgorithm */
         UnpractisedAlgorithm: {
             /** Name */
@@ -3001,6 +3185,75 @@ export interface operations {
             };
         };
     };
+    signal_versions_api_admin_signals__modality___key__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modality: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalVersion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_signal_version_api_admin_signals__modality___key__versions__version__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modality: string;
+                key: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalVersionRestored"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_attempt_api_attempts_post: {
         parameters: {
             query?: never;
@@ -3030,6 +3283,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_journey_settings_api_catalog_journey_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JourneySettings"];
                 };
             };
         };
@@ -3070,6 +3343,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PracticeSettings"];
+                };
+            };
+        };
+    };
+    coach_adapt_target_api_coach_adapt_target_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdaptTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdaptTargetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    coach_reset_card_variant_api_coach_card_variant__card_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardVariantResetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3277,6 +3614,8 @@ export interface operations {
             query?: {
                 count?: number;
                 tag?: string | null;
+                coreFamiliesOnly?: boolean;
+                family?: string[];
             };
             header?: never;
             path?: never;

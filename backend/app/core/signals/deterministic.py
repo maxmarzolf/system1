@@ -65,6 +65,27 @@ def _structural_match(context: SignalContext, successful: bool) -> tuple[bool, f
     return False, similarity * 100, f"{round(similarity * 100)}% similar to the reference."
 
 
+def missed_line_count(reference: str, submitted: str) -> int:
+    """Lines that differ from the reference's line at the same position, trailing whitespace
+    ignored, over the longer of the two. The practice screen's line review counts the same way
+    (``computeLineReview`` in ``src/features/practice/lib/lineReview.ts``)."""
+    expected = [line.rstrip() for line in reference.replace("\r\n", "\n").split("\n")]
+    actual = [line.rstrip() for line in submitted.replace("\r\n", "\n").split("\n")]
+    total = max(len(expected), len(actual), 1)
+    return sum(
+        (expected[index] if index < len(expected) else "") != (actual[index] if index < len(actual) else "")
+        for index in range(total)
+    )
+
+
+def _missed_lines(context: SignalContext, successful: bool) -> tuple[int, None, str]:
+    del successful
+    missed = missed_line_count(
+        str(context.state.get("referenceSolution") or ""), str(context.state.get("submittedAnswer") or "")
+    )
+    return missed, None, f"{missed} line{'s' if missed != 1 else ''} differ from the reference."
+
+
 def _blank_accuracy(context: SignalContext, successful: bool) -> tuple[Sequence[bool] | None, float | None, str]:
     del successful
     template = str(context.state.get("template") or "")
@@ -111,6 +132,13 @@ STRUCTURAL_MATCH = register_implementation(DeterministicSignal(
     compute=_structural_match,
     role="dimension",
     axis="fidelity",
+))
+MISSED_LINES = register_implementation(DeterministicSignal(
+    key="missedLines",
+    label="Missed lines",
+    description="How many lines differ from the reference, line by line (trailing whitespace ignored). Never scored.",
+    compute=_missed_lines,
+    role="diagnostic",
 ))
 BLANK_ACCURACY = register_implementation(DeterministicSignal(
     key="blankAccuracy",

@@ -14,6 +14,7 @@ from app.services import (
     admin_service,
     coach_orchestration_service,
     problem_practice_service,
+    recall_service,
     signal_admin_service,
 )
 from app.services.read_models import history, overview
@@ -76,7 +77,7 @@ def test_coach_routes_reach_their_services(client, monkeypatch) -> None:
         "coach_session_plan",
         returns({"headline": "h", "focusTheme": "f", "warmup": "w", "mainSet": "m", "cooldown": "c", "note": "n"}),
     )
-    monkeypatch.setattr(coach_orchestration_service, "coach_skill_map_drills", returns(DRILLS))
+    monkeypatch.setattr(recall_service, "generate_recall_deck", returns(DRILLS))
     monkeypatch.setattr(problem_practice_service, "problem_drills_for_algorithm", returns(DRILLS))
     monkeypatch.setattr(problem_practice_service, "static_playlist_drills", returns(DRILLS))
 
@@ -153,11 +154,12 @@ async def test_admin_repository_counts_and_clears(monkeypatch) -> None:
         "generated_problems": 0,
     }
     await admin_repository.truncate_practice_history_tables()
-    # Evaluation and signal rows, and the recall and ghost questions answered, are cleared with the submissions.
+    # Evaluation, signal and ghost rows are cleared with submissions; catalog questions remain.
     assert connection.executed[0] == (
-        "TRUNCATE TABLE submission_signal, submission_evaluation, submission, recall_question, ghost_question RESTART IDENTITY"
+        "TRUNCATE TABLE submission_legacy_question_context, submission_signal, submission_evaluation, submission, ghost_question RESTART IDENTITY"
     )
-    assert "generated-llm" in connection.executed[1]
+    assert "target_kind IS DISTINCT FROM 'catalog'" in connection.executed[1]
+    assert "generated-llm" in connection.executed[2]
 
     monkeypatch.setattr(admin_repository, "acquire_connection", fake_acquire(FakeConnection(None)))
     assert await admin_repository.count_practice_history_rows() == {

@@ -36,13 +36,13 @@ def test_create_attempt_forwards_multiple_choice_metadata(monkeypatch) -> None:
 
     assert result == {"saved": True, "attemptId": 91}
     assert captured["modality"] == "mcq"
-    assert captured["record"] is record and captured["card_id"] is None
+    assert captured["record"] is record and captured["card_id"] is None  # recorded on the question, not the answer
     assert "target_source" not in captured
     # The evaluation is written relationally beside the submission; no flow was sent.
     assert "elapsed_ms" not in captured  # stored only as the completionTime signal row
     assert captured["evaluation"] == evaluation.to_stored()
     assert captured["flow_context"] is None
-    assert captured["modality_context"] == {"kind": "mcq"}
+    assert "modality_context" not in captured  # the server derives the answer's facts
 
 
 def test_create_attempt_normalizes_legacy_activity_format(monkeypatch) -> None:
@@ -112,8 +112,8 @@ def test_create_attempt_persists_flow_and_modality_signals(monkeypatch) -> None:
         "step": 1,
         "cycle": 1,
     }
-    # The server sets kind and reserves migrated history fields; client values are ignored.
-    assert captured["modality_context"] == {"kind": "ghost-rep", "missedLineCount": 2}
+    # Modality facts an older client sends are ignored; missedLines is computed by the server.
+    assert "modality_context" not in captured
 
 
 def test_create_attempt_ignores_the_ids_older_clients_send(monkeypatch) -> None:

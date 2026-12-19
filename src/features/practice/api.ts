@@ -3,8 +3,9 @@
  * Saving attempts lives in ./submission.
  */
 import { api, unwrap } from '@/api/client'
-import type { SkillMapNode } from '@/shared/data/skill-map'
-import type { McqFlowMode, PlaylistOrder } from '@/api/queries'
+import { ALL_CORE_FAMILY_SLUGS } from '@/shared/settings/practiceDeckTuning'
+import type { CoreAlgorithmFamilySlug } from '@/shared/settings/practiceDeckTuning'
+import type { PlaylistOrder } from '@/api/queries'
 import type { FlowGenerationContext } from './flow/practiceFlow'
 import { getPrimaryPatternTag, patternLabelFromSlug } from './lib/patterns'
 import { MULTIPLE_CHOICE_DIFFICULTY, type Flashcard, type MultipleChoiceDrillsRequest, type MultipleChoiceDrillsResponse, type MultipleChoiceSpecimenContext, type PracticeFlowState, type SkillMapDrillsRequest, type SkillMapDrillsResponse } from './lib/types'
@@ -20,8 +21,17 @@ export const requestCoreAlgorithmDrills = async (algorithmSlug: string) =>
     'Unable to load core algorithms',
   ) as unknown as SkillMapDrillsResponse
 
-export const requestRandomCoreAlgorithmDrills = async (count = 10) =>
-  unwrap(await api.GET('/api/coach/problem-drills', { params: { query: { count } } }), 'Unable to load core algorithms') as unknown as SkillMapDrillsResponse
+export const requestRandomCoreAlgorithmDrills = async (
+  count = 10,
+  coreFamiliesOnly = false,
+  selectedCoreFamilies: readonly CoreAlgorithmFamilySlug[] = ALL_CORE_FAMILY_SLUGS,
+) => unwrap(await api.GET('/api/coach/problem-drills', {
+  params: { query: {
+    count,
+    ...(coreFamiliesOnly ? { coreFamiliesOnly: true } : {}),
+    ...(coreFamiliesOnly && selectedCoreFamilies.length < ALL_CORE_FAMILY_SLUGS.length ? { family: [...selectedCoreFamilies] } : {}),
+  } },
+}), 'Unable to load core algorithms') as unknown as SkillMapDrillsResponse
 
 export const requestCoreAlgorithmDrillsByTag = async (tagSlug: string, count = 10) =>
   unwrap(
@@ -43,17 +53,74 @@ export const requestMultipleChoiceDrills = async (body: MultipleChoiceDrillsRequ
     'Unable to generate multiple choice questions',
   ) as unknown as MultipleChoiceDrillsResponse
 
+export type AdaptTargetResult = {
+  adaptedTarget: string
+  adaptedBy: 'none' | 'naming' | 'idiom'
+  viable: boolean
+  namingMap: Record<string, string>
+  reason: string
+}
+
+export const requestAdaptTarget = async (body: {
+  cardId: string
+  cardTitle: string
+  prompt: string
+  referenceTarget: string
+  learnerCode: string
+  allowLlm?: boolean
+  llmProvider?: string
+}): Promise<AdaptTargetResult> => {
+  try {
+    const result = unwrap(
+      await api.POST('/api/coach/adapt-target', {
+        body: {
+          cardId: body.cardId,
+          cardTitle: body.cardTitle,
+          prompt: body.prompt,
+          referenceTarget: body.referenceTarget,
+          learnerCode: body.learnerCode,
+          allowLlm: body.allowLlm ?? true,
+          llmProvider: body.llmProvider ?? '',
+        },
+      }),
+      'Unable to adapt target',
+    ) as Partial<AdaptTargetResult>
+    if (result?.adaptedTarget?.trim()) {
+      return {
+        adaptedTarget: result.adaptedTarget,
+        adaptedBy: result.adaptedBy ?? 'none',
+        viable: result.viable ?? true,
+        namingMap: result.namingMap ?? {},
+        reason: result.reason ?? '',
+      }
+    }
+  } catch {
+    // Graceful fallback: keep the reference target if adaptation fails or is offline.
+  }
+  return {
+    adaptedTarget: body.referenceTarget,
+    adaptedBy: 'none',
+    viable: true,
+    namingMap: {},
+    reason: '',
+  }
+}
+
 export const requestSkillMapDrillsStream = async (
   body: SkillMapDrillsRequest,
   onDrill: (drill: Flashcard, index: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<SkillMapDrillsResponse> => {
-  const { response } = await api.POST('/api/coach/skill-map-drills-stream', { body, parseAs: 'stream' })
+  const { response } = await api.POST('/api/coach/skill-map-drills-stream', { body, parseAs: 'stream', signal })
   if (!response.ok || !response.body) throw new Error('Streaming unavailable')
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   const drills: Flashcard[] = []
+  // Kept between reads: an event can be split across two of them.
+  let eventType = ''
+  let eventData = ''
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -62,8 +129,6 @@ export const requestSkillMapDrillsStream = async (
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''
 
-    let eventType = ''
-    let eventData = ''
     for (const line of lines) {
       if (line.startsWith('event: ')) {
         eventType = line.slice(7).trim()
@@ -88,12 +153,6 @@ export const requestSkillMapDrillsStream = async (
 
 // ── MCQ generation requests ──
 
-/** The card's skill-map entry for generation: its pattern plus the card and up to four tags. */
-const cardSkillMap = (algorithm: string, card: { title: string; tags: string[] }): SkillMapNode[] => [{
-  algorithm,
-  skills: [card.title, ...card.tags.filter((tag) => tag !== 'skill-map').slice(0, 4)],
-}]
-
 /** What MCQ generation needs to know about the recall card it starts from. */
 export function cardSpecimen(card: Flashcard, prompt: string, target: string): MultipleChoiceSpecimenContext {
   const patternTag = getPrimaryPatternTag(card.tags)
@@ -110,15 +169,12 @@ export function cardSpecimen(card: Flashcard, prompt: string, target: string): M
 /** A standalone MCQ set about one card. */
 export function multipleChoiceDeckRequest(
   specimen: MultipleChoiceSpecimenContext,
-  { count, flowMode, llmProvider }: { count: number; flowMode: McqFlowMode; llmProvider: string },
+  { count, llmProvider }: { count: number; llmProvider: string },
 ): MultipleChoiceDrillsRequest {
   return {
-    questionType: `skill-map-mcq:card:${flowMode}`,
+    questionType: 'skill-map-mcq',
     count,
-    skillMap: cardSkillMap(specimen.algorithm, { title: specimen.cardTitle, tags: specimen.tags }),
     difficulty: MULTIPLE_CHOICE_DIFFICULTY,
-    sourceMode: 'card',
-    flowMode,
     specimen,
     llmProvider,
   }
@@ -143,12 +199,9 @@ export function flowMultipleChoiceRequest({
   const patternTag = getPrimaryPatternTag(card.tags)
   const algorithm = (patternTag ? patternLabelFromSlug(patternTag) : card.title) || 'Algorithm'
   return {
-    questionType: `skill-map-mcq:card:progressive:flow-${flow.runId}-step-${flow.step}`,
+    questionType: `skill-map-mcq:flow-${flow.runId}-step-${flow.step}`,
     count: 1,
-    skillMap: cardSkillMap(algorithm, card),
     difficulty: context.phase === 'challenge' || context.phase === 'mastered' ? 'Hard' : MULTIPLE_CHOICE_DIFFICULTY,
-    sourceMode: 'card',
-    flowMode: 'progressive',
     specimen: {
       cardId: card.id,
       cardTitle: card.title,

@@ -47,35 +47,19 @@ services:
       timeout: 5s
       retries: 5
 
-  evolve:
-    build:
-      context: .
-      dockerfile: Dockerfile.evolve
-    container_name: flashcard-evolve
-    ports:
-      - "127.0.0.1:3002:3002"
-    env_file:
-      - ./backend/.env
-    volumes:
-      - ./examples/openevolve_mcq_prompt:/app/experiment
-    networks:
-      - flashcard-network
-
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-      args:
-        VITE_API_URL: http://localhost:3001
     container_name: flashcard-frontend
     ports:
       - "5173:5173"
     volumes:
       - ./src:/app/src
-      - ./public:/app/public
+      - ./icons:/app/icons
       - ./index.html:/app/index.html
     environment:
-      VITE_API_URL: http://localhost:3001
+      API_PROXY_TARGET: http://backend:3001
     depends_on:
       backend:
         condition: service_healthy

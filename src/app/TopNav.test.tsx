@@ -27,8 +27,8 @@ describe('TopNav', () => {
   it('lists the pages in order and marks Journey only on /', () => {
     renderNav('/')
     const links = screen.getAllByRole('link').filter((link) => link.classList.contains('navbar-page-link'))
-    expect(links.map((link) => link.textContent)).toEqual(['Practice', 'Journey', 'Tune', 'Evolve', 'Admin'])
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/practice', '/', '/tune', '/evolve', '/admin'])
+    expect(links.map((link) => link.textContent)).toEqual(['Practice', 'Journey', 'Tune', 'Admin'])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/practice', '/', '/tune', '/admin'])
     expect(screen.getByRole('link', { name: 'Journey' })).toHaveClass('active')
     expect(screen.getByRole('link', { name: 'Practice' })).not.toHaveClass('active')
   })

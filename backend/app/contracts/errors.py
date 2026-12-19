@@ -15,8 +15,25 @@ class LlmUnavailableError(RuntimeError):
         self.retryable = retryable
 
 
+class GenerationError(RuntimeError):
+    """A question couldn't be generated. The message is safe to show the learner. Becomes a 503."""
+
+
 PROVIDER_LABELS = {"claude": "Claude", "gemma": "Gemma"}
 
 
 def provider_label(provider: str) -> str:
     return PROVIDER_LABELS.get(provider, "ChatGPT")
+
+
+class PracticeDisabledError(RuntimeError):
+    """A modality or algorithm switched off on /admin (practice settings). Becomes a 409.
+
+    ``code`` is ``modality_disabled`` or ``algorithm_disabled``; ``subject`` names what is off.
+    """
+
+    def __init__(self, code: str, subject: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.subject = subject
+        self.message = message

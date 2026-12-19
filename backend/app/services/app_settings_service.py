@@ -1,13 +1,17 @@
-"""Server-side settings, edited on /admin and read by the graders and generators.
+"""Server-side settings, edited on /admin and read by the graders, generators, practice and Journey.
 
-Three sections, each one versioned JSON document (``app_setting``):
+Four sections, each one versioned JSON document (``app_setting``):
 
 - ``grading``: which modalities get written feedback, the near-miss threshold that bands a wrong
   answer as "close", the confidence below which Jev's correctness is flagged, and how fast
   Journey competency decays on days without practice (and after how many days it is flagged).
 - ``generation``: the specimen style generated recall cards are written in, and the model each
   provider uses for MCQ generation.
-- ``practice``: what the practice screen asks for: MCQ set size and order, playlist order.
+- ``practice``: what the practice screen asks for: MCQ set size and order, playlist order,
+  Total Recall ghost script, and which modalities and algorithms are switched off
+  (``practice_availability`` enforces them).
+- ``journey``: how Journey's 3D daily work terrain is shaped (``rectangular`` weeks × weekdays
+  or ``square`` consecutive days).
 
 A section that was never saved uses its defaults; a saved section is merged over them, so a
 setting added later gets its default until it is edited.
@@ -21,7 +25,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.config import settings
 from app.core.signals.defaults import MODALITIES
-from app.repositories import app_setting_repository
+from app.repositories import app_setting_repository, signal_definition_repository
 from app.repositories.app_setting_repository import SettingVersionConflict
 
 
@@ -64,14 +68,35 @@ class GenerationSettingsModel(BaseModel):
 
 class PracticeSettingsModel(BaseModel):
     mcqQuestionCount: int = Field(default=5, ge=1, le=30)
-    mcqFlowMode: Literal["random", "progressive"] = "random"
     playlistOrder: Literal["curated", "google-15", "solution-length", "family", "difficulty", "mastery"] = "mastery"
+    ghostScriptEnabled: bool = True
+    # Switched off: never offered, generated or graded until switched back on.
+    disabledModalities: list[str] = Field(default_factory=list)
+    disabledAlgorithms: list[str] = Field(default_factory=list)
+
+    @field_validator("disabledModalities")
+    @classmethod
+    def _known_modalities(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - set(MODALITIES))
+        if unknown:
+            raise ValueError(f"Unknown modalities: {', '.join(unknown)}.")
+        return [modality for modality in MODALITIES if modality in value]
+
+    @field_validator("disabledAlgorithms")
+    @classmethod
+    def _unique_algorithms(cls, value: list[str]) -> list[str]:
+        return sorted({slug.strip() for slug in value if slug.strip()})
+
+
+class JourneySettingsModel(BaseModel):
+    terrainShape: Literal["rectangular", "square"] = "rectangular"
 
 
 SECTIONS: dict[str, type[BaseModel]] = {
     "grading": GradingSettingsModel,
     "generation": GenerationSettingsModel,
     "practice": PracticeSettingsModel,
+    "journey": JourneySettingsModel,
 }
 
 
@@ -126,6 +151,10 @@ async def practice() -> PracticeSettingsModel:
     return await section("practice")  # type: ignore[return-value]
 
 
+async def journey() -> JourneySettingsModel:
+    return await section("journey")  # type: ignore[return-value]
+
+
 async def update_section(key: str, value: dict[str, Any], version: int) -> dict[str, Any]:
     model = SECTIONS.get(key)
     if model is None:
@@ -136,6 +165,11 @@ async def update_section(key: str, value: dict[str, Any], version: int) -> dict[
         raise SettingsValidationError(
             {".".join(str(part) for part in issue["loc"]) or key: issue["msg"] for issue in error.errors()}
         ) from error
+    if isinstance(validated, PracticeSettingsModel) and validated.disabledAlgorithms:
+        known = {row["slug"] for row in await signal_definition_repository.fetch_algorithms()}
+        unknown = [slug for slug in validated.disabledAlgorithms if slug not in known]
+        if unknown:
+            raise SettingsValidationError({"disabledAlgorithms": f"Unknown algorithms: {', '.join(unknown)}."})
     try:
         new_version = await app_setting_repository.save_setting(key, validated.model_dump(), version)
     except SettingVersionConflict as error:

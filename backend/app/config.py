@@ -53,6 +53,10 @@ class Settings(BaseSettings):
         default="https://generativelanguage.googleapis.com/v1beta",
         validation_alias=AliasChoices("COACH_GEMMA_BASE_URL"),
     )
+    coach_gemini_thinking_level: str = Field(
+        default="high",
+        validation_alias=AliasChoices("COACH_GEMINI_THINKING_LEVEL"),
+    )
     # Models for MCQ generation only (empty: the provider's general model). A faster model
     # here makes questions quicker; grading and the other generators keep the general model.
     coach_mcq_anthropic_model: str = Field(
@@ -67,10 +71,6 @@ class Settings(BaseSettings):
         default="",
         validation_alias=AliasChoices("COACH_MCQ_GEMMA_MODEL"),
     )
-    coach_generator_max_tokens: int = Field(
-        default=8000,
-        validation_alias=AliasChoices("COACH_GENERATOR_MAX_TOKENS"),
-    )
     coach_generator_timeout_seconds: int = Field(
         default=90,
         validation_alias=AliasChoices("COACH_GENERATOR_TIMEOUT_SECONDS"),
@@ -79,10 +79,6 @@ class Settings(BaseSettings):
         default=0.7,
         validation_alias=AliasChoices("COACH_GENERATOR_TEMPERATURE"),
     )
-    coach_generator_readiness_threshold: float = Field(
-        default=90.0,
-        validation_alias=AliasChoices("COACH_GENERATOR_READINESS_THRESHOLD"),
-    )
     coach_generator_prompt_words: int = Field(
         default=12,
         validation_alias=AliasChoices("COACH_GENERATOR_PROMPT_WORDS"),
@@ -90,10 +86,6 @@ class Settings(BaseSettings):
     coach_generator_prompt_max_chars: int = Field(
         default=80,
         validation_alias=AliasChoices("COACH_GENERATOR_PROMPT_MAX_CHARS"),
-    )
-    coach_generator_pattern_history_limit: int = Field(
-        default=0,
-        validation_alias=AliasChoices("COACH_GENERATOR_PATTERN_HISTORY_LIMIT"),
     )
     typesafe_api_key: str = Field(
         default="",

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { isEditableTarget } from '@/shared/lib/useDoubleTapArrows'
 import { NAV_PAGES, navPageIndex } from './navPages'
 
-/** Cmd/Ctrl + A/D cycles through pages; Cmd/Ctrl + Enter opens Total Recall from elsewhere. */
+/** Cmd/Ctrl + A/D cycles through pages; Cmd/Ctrl + Enter jumps to Practice from elsewhere. */
 export function usePageHotkeys() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -15,7 +15,7 @@ export function usePageHotkeys() {
         if (navPageIndex(pathname) === 0) return
         event.preventDefault()
         event.stopPropagation()
-        navigate('/practice', { state: { startTotalRecall: true } })
+        navigate('/practice')
         return
       }
       if (isEditableTarget(event.target)) return

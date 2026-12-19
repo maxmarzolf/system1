@@ -5,7 +5,7 @@ import { usePracticeHotkeys } from './usePracticeHotkeys'
 describe('usePracticeHotkeys', () => {
   const setup = (overrides: Partial<Parameters<typeof usePracticeHotkeys>[0]> = {}) => {
     const handlers = { onSubmitKey: vi.fn(), onContinueKey: vi.fn(() => false), onToggleAiCompletion: vi.fn(), onToggleInline: vi.fn(), onRevealMcqFeedback: vi.fn(() => false) }
-    renderHook(() => usePracticeHotkeys({ recallActive: true, flowActive: false, ...handlers, ...overrides }))
+    renderHook(() => usePracticeHotkeys({ recallActive: true, inlineAvailable: true, ...handlers, ...overrides }))
     return handlers
   }
   const press = (key: string) => fireEvent.keyDown(window, { key, metaKey: true })
@@ -39,14 +39,14 @@ describe('usePracticeHotkeys', () => {
     expect(formerGhostKey.defaultPrevented).toBe(false)
   })
 
-  it('leaves inline feedback alone in a flow, and everything alone outside recall', () => {
-    const inFlow = setup({ flowActive: true })
+  it('leaves inline feedback alone when unavailable (such as Ghost), and everything alone outside recall', () => {
+    const ghost = setup({ inlineAvailable: false })
     press('i')
     press('l')
-    expect(inFlow.onToggleInline).not.toHaveBeenCalled()
-    expect(inFlow.onToggleAiCompletion).toHaveBeenCalledTimes(1)
+    expect(ghost.onToggleInline).not.toHaveBeenCalled()
+    expect(ghost.onToggleAiCompletion).toHaveBeenCalledTimes(1)
 
-    const outsideRecall = setup({ recallActive: false })
+    const outsideRecall = setup({ recallActive: false, inlineAvailable: false })
     press('l')
     expect(outsideRecall.onToggleAiCompletion).not.toHaveBeenCalled()
   })

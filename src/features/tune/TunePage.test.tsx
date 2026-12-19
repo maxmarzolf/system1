@@ -1,17 +1,15 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import TunePage from './TunePage'
 import { CODE_EDITOR_TUNING_STORAGE_KEY, defaultCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
+import { ALL_CORE_FAMILY_SLUGS, PRACTICE_DECK_TUNING_STORAGE_KEY } from '@/shared/settings/practiceDeckTuning'
 import { ThemeProvider } from '@/app/theme'
 import { mockFetch } from '@/test/fetch'
 
 const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null')
-const PracticeArrival = () => {
-  const { state } = useLocation()
-  return <output data-testid="practice-arrival">{state?.startFlow ? 'flow' : 'standalone'}</output>
-}
+const PracticeArrival = () => <output data-testid="practice-arrival">practice</output>
 
 const renderTune = () => {
   mockFetch([{ match: '/api/coach/provider-default', body: { provider: 'gemma' } }])
@@ -42,6 +40,7 @@ describe('TunePage', () => {
     }
     for (const checkbox of screen.getAllByRole('checkbox')) await userEvent.click(checkbox)
     expect(stored(CODE_EDITOR_TUNING_STORAGE_KEY)).toMatchObject({ language: 'rust', intellisense: false, aiCompletion: false })
+    expect(stored(PRACTICE_DECK_TUNING_STORAGE_KEY)).toMatchObject({ coreFamiliesOnly: true, selectedCoreFamilies: ALL_CORE_FAMILY_SLUGS })
 
     for (const reset of screen.getAllByRole('button', { name: /Reset/ })) await userEvent.click(reset)
     expect(stored(CODE_EDITOR_TUNING_STORAGE_KEY)).toMatchObject({ language: 'python', styleGuide: defaultCodeEditorTuning.styleGuide })
@@ -53,12 +52,24 @@ describe('TunePage', () => {
     expect(screen.getByText('Total Recall')).toBeInTheDocument()
   })
 
-  it('saves Flow setup and starts it from Tune', async () => {
+  it('saves the chosen core families and can select all again', async () => {
+    renderTune()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Limit random decks/ }))
+    expect(screen.getByText('17 of 17 selected')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Graphs' }))
+    expect(screen.getByText('16 of 17 selected')).toBeInTheDocument()
+    expect(stored(PRACTICE_DECK_TUNING_STORAGE_KEY).selectedCoreFamilies).not.toContain('graphs')
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    expect(stored(PRACTICE_DECK_TUNING_STORAGE_KEY).selectedCoreFamilies).toEqual(ALL_CORE_FAMILY_SLUGS)
+  })
+
+  it('starts adaptive Flow from Tune without configuration controls', async () => {
     renderTune()
     expect(screen.getByRole('heading', { name: 'Flow' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Custom sequence' }))
-    expect(stored('practice-flow-v1')).toMatchObject({ mode: 'custom' })
+    expect(screen.queryByText('Build your flow')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Custom sequence' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Random' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Start Flow' }))
-    expect(screen.getByTestId('practice-arrival')).toHaveTextContent('flow')
+    expect(screen.getByTestId('practice-arrival')).toHaveTextContent('practice')
   })
 })

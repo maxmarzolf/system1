@@ -101,7 +101,7 @@ def stores(monkeypatch):
         return state["settings"]
 
     monkeypatch.setattr(signal_registry_service, "load_spec", load_spec)
-    monkeypatch.setattr(code_contexts.unified_catalog_repository, "fetch_problem_for_cards", fetch_problem)
+    monkeypatch.setattr(code_contexts.unified_catalog_repository, "fetch_recall_question_for_cards", fetch_problem)
     monkeypatch.setattr(code_contexts.exercise_repository, "fetch_exercise", fetch_exercise)
     monkeypatch.setattr(mcq_contexts, "fetch_multiple_choice_problem", fetch_mcq)
     monkeypatch.setattr(grading_settings_service, "grading_settings", settings)
@@ -118,21 +118,21 @@ def recall_body(answer: str, **overrides) -> AttemptCreate:
 
 def store_problem(stores) -> None:
     stores["problems"]["first_occurrence"] = {
-        "slug": "first_occurrence", "algorithm_slug": "binary-search", "description": "Find the first index.",
-        "code": REFERENCE, "missing": "# core algorithm complete", "generation_context": {},
+        "slug": "first_occurrence", "algorithm_slug": "binary-search", "prompt": "Find the first index.",
+        "target": REFERENCE, "missing": "# core algorithm complete", "generation_context": {},
     }
 
 
 # ─── Total recall ───
 
 
-async def test_total_recall_is_graded_by_jev_against_the_stored_problem(stores) -> None:
+async def test_total_recall_is_graded_by_jev_against_the_stored_question(stores) -> None:
     store_problem(stores)
     jev = FakeJev({"correctness": correct("1")})
     outcome = await pipeline.evaluate(recall_body(REWRITTEN), gateway_factory=lambda: jev)
 
     state, questions = jev.calls[0]
-    assert state == {"prompt": "Recall first_occurrence(nums, target).", "referenceSolution": REFERENCE, "submittedAnswer": REWRITTEN}
+    assert state == {"prompt": "Find the first index.", "referenceSolution": REFERENCE, "submittedAnswer": REWRITTEN}
     assert {"correctness", "structure", "completeness", "patternFidelity", "searchBounds", "boundUpdate"} <= set(questions)
     assert "syntaxValid" not in questions  # deterministic signals are computed locally
     assert len(jev.calls) == 1  # no needs_correctness signals in the defaults
@@ -147,6 +147,7 @@ async def test_total_recall_is_graded_by_jev_against_the_stored_problem(stores) 
     assert evaluation.jevTrace[0]["state"] == state and evaluation.jevTrace[0]["latencyMs"] == 150
     assert evaluation.provenance.engine == "jev" and evaluation.provenance.flags == []
     assert outcome.record.code_question.target == REFERENCE and outcome.record.code_question.problem_slug == "first_occurrence"
+    assert outcome.record.code_question.prompt == "Find the first index."
 
 
 async def test_an_answer_without_a_measured_time_leaves_speed_out_of_the_score(stores) -> None:
@@ -230,24 +231,15 @@ async def test_missing_jev_key_also_falls_back(stores) -> None:
     assert outcome.successful is True and outcome.evaluation.correctness["source"] == "deterministic-fallback"
 
 
-async def test_without_a_stored_problem_the_browser_reference_is_used_and_flagged(stores) -> None:
+async def test_without_a_stored_recall_question_the_browser_reference_is_rejected(stores) -> None:
     jev = FakeJev({"correctness": correct("1")})
-    outcome = await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=REFERENCE), gateway_factory=lambda: jev)
-    assert jev.calls[0][0]["referenceSolution"] == REFERENCE
-    assert outcome.evaluation.provenance.flags == ["reference_from_client"]
-    assert outcome.record.code_question.problem_slug is None
-    assert outcome.evaluation.signalSpec.algorithm == "binary-search"  # from the tags
-
-    with pytest.raises(SubmissionContextError):
-        await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=""), gateway_factory=lambda: jev)
+    with pytest.raises(SubmissionContextError, match="No stored recall question"):
+        await pipeline.evaluate(recall_body(REFERENCE, correctAnswer=REFERENCE), gateway_factory=lambda: jev)
+    assert jev.calls == []
 
 
-def test_recall_reference_prefers_the_generated_target_and_fills_the_missing_step() -> None:
-    assert code_contexts.recall_reference({"code": "a = 1\n{{missing}}", "missing": "return a"}) == "a = 1\nreturn a"
-    assert code_contexts.recall_reference({
-        "code": "ignored", "missing": "x", "generation_context": {"templateTargets": {"algorithm": "def f():\n    {{missing}}"}},
-    }) == "def f():\n    x"
-    assert code_contexts.recall_reference({"code": REFERENCE, "missing": "# core algorithm complete"}) == REFERENCE
+def test_recall_reference_uses_the_stored_target() -> None:
+    assert code_contexts.recall_reference({"target": REFERENCE}) == REFERENCE
 
 
 async def test_feedback_is_written_from_jevs_result_for_configured_modalities(stores, monkeypatch) -> None:

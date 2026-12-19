@@ -184,6 +184,10 @@
   margin-bottom: 1rem;
 }
 
+.tune-section-header-only {
+  margin-bottom: 0;
+}
+
 .tune-section h3 {
   margin: 0;
   color: var(--hc-fg);
@@ -312,6 +316,46 @@ button.tune-reset {
   display: grid;
   gap: 0.45rem;
   padding: 0.2rem 0 0;
+}
+
+.tune-family-picker {
+  min-width: 0;
+  margin: 0.65rem 0 0;
+  padding: 0.8rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--hc-border-dim);
+}
+
+.tune-family-picker legend {
+  padding: 0 0.4rem 0 0;
+  color: var(--hc-fg);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.tune-family-picker-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--hc-fg-dim);
+  font-size: 0.72rem;
+}
+
+.tune-family-picker-heading button {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--hc-border-dim);
+  background: var(--hc-bg);
+  color: var(--hc-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tune-family-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 0.8rem;
+  margin-top: 0.35rem;
 }
 
 .tune-skill-map-target {
@@ -468,6 +512,10 @@ button.tune-reset {
   .tune-skill-checklist-grid {
     grid-template-columns: 1fr;
   }
+
+  .tune-family-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 720px) {
@@ -478,6 +526,10 @@ button.tune-reset {
 
   .tune-hero {
     flex-direction: column;
+  }
+
+  .tune-family-grid {
+    grid-template-columns: 1fr;
   }
 
   .tune-hero-meta,

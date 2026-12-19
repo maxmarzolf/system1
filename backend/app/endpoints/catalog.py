@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.services import app_settings_service, catalog_service
-from app.api_schemas import PlaylistCatalogResponse, PracticeSettings
+from app.api_schemas import JourneySettings, PlaylistCatalogResponse, PracticeSettings
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
@@ -13,5 +13,11 @@ async def get_playlist_catalog():
 
 @router.get("/practice-settings", response_model=PracticeSettings)
 async def get_practice_settings():
-    """What the practice screen asks for (MCQ set size and order, playlist order), set on /admin."""
+    """What the practice screen asks for, set on /admin."""
     return (await app_settings_service.practice()).model_dump()
+
+
+@router.get("/journey-settings", response_model=JourneySettings)
+async def get_journey_settings():
+    """How Journey's 3D terrain is shaped, set on /admin."""
+    return (await app_settings_service.journey()).model_dump()

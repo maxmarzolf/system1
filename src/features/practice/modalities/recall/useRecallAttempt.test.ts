@@ -38,14 +38,14 @@ describe('useRecallAttempt', () => {
     expect(result.current.phase).toBe('typing')
     type(result, 'a = 2')
     await act(() => result.current.submit())
-    expect(save.mock.calls[0][0]).toMatchObject({ userAnswer: 'a = 2', correctAnswer: 'a = 1', modality: 'total-recall', signals: { modality: { exact: false, missedLineCount: 1 } } })
+    expect(save.mock.calls[0][0]).toMatchObject({ userAnswer: 'a = 2', correctAnswer: 'a = 1', modality: 'total-recall' })
+    expect(save.mock.calls[0][0]).not.toHaveProperty('signals')
     expect(onSubmitted).toHaveBeenCalledWith(expect.objectContaining({ sound: false, closeEnough: false, isGhostRep: false }))
-    expect(result.current).toMatchObject({ phase: 'submitted', closeEnough: false })
+    expect(result.current).toMatchObject({ phase: 'submitted', closeEnough: false, stageSubmitted: true })
     expect(result.current.history).toHaveLength(1)
 
     act(() => result.current.revise())
-    expect(result.current.phase).toBe('typing')
-    expect(result.current.input).toBe('a = 2')
+    expect(result.current).toMatchObject({ phase: 'typing', input: 'a = 2', stageSubmitted: true })
   })
 
   it('names a rejected attempt and a provider outage', async () => {
@@ -96,6 +96,12 @@ describe('useRecallAttempt', () => {
     act(() => ghost.result.current.start())
     expect(ghost.result.current.input).toBe('a = 1\n')
     expect(ghost.result.current.onEnterKey({ value: 'a = 1\n', cursorLineNumber: 1 })).toBe(true)
+
+    // When a flow's ghost stage has no targeted missed lines, start blank instead of pre-filling the whole target.
+    const fullGhostFocus = { sequenceStage: 'recall' as const, focusSummary: '', missedLines: [] } as never
+    const fullGhost = renderHook(() => useRecallAttempt(baseOptions({ flowFocus: fullGhostFocus, ghostStage: true, ghostScaffold: 'a = 1\nb = 2' })))
+    act(() => fullGhost.result.current.start())
+    expect(fullGhost.result.current.input).toBe('')
 
     const inline = renderHook(() => useRecallAttempt(baseOptions({ inlineEnabled: true })))
     act(() => inline.result.current.start())

@@ -1,9 +1,8 @@
 import type { FlowStage } from '../flow/practiceFlow'
 import type { FlowMicroDrillPrimaryActionState, PracticeMode } from './types'
 
-/** What the card's primary action does; the page maps each kind to its handler. */
+/** What the card's submit key (Mod+Shift+Enter) does; the page maps each kind to its handler. */
 export type PrimaryActionKind =
-  | 'flow-next'
   | 'microdrill-submit'
   | 'mcq-submit'
   | 'recall-start'
@@ -21,6 +20,8 @@ export type PrimaryActionState = {
   hasDeck: boolean
   practiceMode: PracticeMode
   mainPhase: 'preview' | 'typing' | 'submitted'
+  /** At least one Recall or Ghost rep has already been submitted on the current Flow stage. */
+  stageSubmitted?: boolean
   coachLoading: boolean
   mcqSubmitted: boolean
   mcqSelected: boolean
@@ -33,21 +34,20 @@ export type PrimaryActionState = {
   mainCloseEnough: boolean
 }
 
-/** The primary action for the current card, or null when there is nothing to do. */
+/**
+ * The submit/repeat/revise action for the current card (Mod+Shift+Enter), or null when there is nothing to submit.
+ * Advancing an active Flow is handled separately by ``canContinueFlow`` (Mod+Enter), so submitted Ghost reps can
+ * repeat as many times as desired without blocking Flow progression.
+ */
 export function resolvePrimaryAction(state: PrimaryActionState): PrimaryAction | null {
-  const inFlow = state.flowStage !== null
   if (state.ladderActive) return null
   if (state.flowStage === 'microdrill') {
     const drill = state.microDrill
-    if (drill.submitted) return { kind: 'flow-next', label: 'Next', disabled: false }
+    if (drill.submitted) return null
     return { kind: 'microdrill-submit', label: 'Submit', disabled: !drill.ready || !drill.complete || drill.saving }
   }
   if (!state.hasDeck) return null
-  if (inFlow && state.practiceMode === 'recall' && state.mainPhase === 'submitted') {
-    return { kind: 'flow-next', label: 'Next', disabled: state.coachLoading }
-  }
   if (state.practiceMode === 'multiple-choice') {
-    if (inFlow && state.mcqSubmitted) return { kind: 'flow-next', label: 'Next', disabled: false }
     if (state.mcqSubmitted) return null
     return {
       kind: 'mcq-submit',
@@ -64,4 +64,13 @@ export function resolvePrimaryAction(state: PrimaryActionState): PrimaryAction |
   if (state.latestSubmittedWasGhostRep) return { kind: 'ghost-repeat', label: 'Submit', disabled: state.sessionFinished }
   if (!state.mainCloseEnough) return { kind: 'recall-revise', label: 'Submit', disabled: state.sessionFinished }
   return null
+}
+
+/** Whether Mod+Enter (Continue practice) can advance the active Flow to Coach's next recommended stage. */
+export function canContinueFlow(state: PrimaryActionState): boolean {
+  if (state.ladderActive || state.flowStage === null) return false
+  if (state.flowStage === 'microdrill') return state.microDrill.submitted
+  if (!state.hasDeck) return false
+  if (state.flowStage === 'multiple-choice') return state.mcqSubmitted
+  return (state.mainPhase === 'submitted' || Boolean(state.stageSubmitted)) && !state.coachLoading
 }

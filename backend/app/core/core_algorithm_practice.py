@@ -39,8 +39,7 @@ def build_core_algorithm_drill(row: dict[str, Any]) -> dict[str, Any]:
         tags.append(algorithm_slug)
     description = str(row.get("description") or "").strip()
     title = str(row["title"])
-    prompt_subject = "Meta question" if "core-meta" in tags else "core algorithm"
-    prompt = f"{algorithm_name}: memorize the {prompt_subject}."
+    prompt = str(row.get("prompt") or description).strip()
     entry_name = _entry_point_name(code) or slug
     examples = _examples(row.get("leetcode_examples"))
     return {

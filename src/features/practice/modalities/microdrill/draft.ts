@@ -16,9 +16,4 @@ export const microdrillDraft = (
   ...timing,
   exerciseId: drill.id,
   supportLayer: 'none',
-  modalitySignals: {
-    blankCount: drill.template.match(/_{3,}/g)?.length ?? 0,
-    language: drill.language,
-    templateLineCount: drill.template.split('\n').length,
-  },
 })

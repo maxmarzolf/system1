@@ -14,19 +14,26 @@ export const queryKeys = {
   historySubmissions: (date: string | null, algorithms: string[], tz: string) => ['history', 'submissions', date, algorithms, tz] as const,
   competencyTerrain: (tz: string) => ['history', 'competency', tz] as const,
   practiceSettings: ['catalog', 'practice-settings'] as const,
+  journeySettings: ['catalog', 'journey-settings'] as const,
 }
 
-export type McqFlowMode = 'random' | 'progressive'
 export type PlaylistOrder = 'curated' | 'google-15' | 'solution-length' | 'family' | 'difficulty' | 'mastery'
 
 /** What the practice screen asks for, set on /admin (server-side). */
 export type PracticeSettings = {
   mcqQuestionCount: number
-  mcqFlowMode: McqFlowMode
   playlistOrder: PlaylistOrder
+  /** Inline code suggestions in Total Recall while live coaching is on. */
+  ghostScriptEnabled: boolean
+  /** Switched off on /admin: never offered, generated or graded. */
+  disabledModalities: string[]
+  disabledAlgorithms: string[]
 }
 
-export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery' }
+export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = {
+  mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true,
+  disabledModalities: [], disabledAlgorithms: [],
+}
 
 export function usePracticeSettings() {
   return useQuery(
@@ -34,6 +41,29 @@ export function usePracticeSettings() {
       queryKey: queryKeys.practiceSettings,
       queryFn: async ({ signal }) =>
         unwrap(await api.GET('/api/catalog/practice-settings', { signal })) as unknown as PracticeSettings,
+      staleTime: 60_000,
+    },
+    queryClient,
+  )
+}
+
+export type TerrainShape = 'rectangular' | 'square'
+
+/** How Journey's 3D daily work terrain is shaped, set on /admin (server-side). */
+export type JourneySettings = {
+  terrainShape: TerrainShape
+}
+
+export const DEFAULT_JOURNEY_SETTINGS: JourneySettings = {
+  terrainShape: 'rectangular',
+}
+
+export function useJourneySettings() {
+  return useQuery(
+    {
+      queryKey: queryKeys.journeySettings,
+      queryFn: async ({ signal }) =>
+        unwrap(await api.GET('/api/catalog/journey-settings', { signal })) as unknown as JourneySettings,
       staleTime: 60_000,
     },
     queryClient,

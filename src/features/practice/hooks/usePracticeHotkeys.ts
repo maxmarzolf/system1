@@ -3,28 +3,27 @@ import { matchesHotkey } from '@/shared/lib/hotkeys'
 import { INLINE_FEEDBACK_ENABLED } from '../lib/types'
 
 /**
- * The practice card's keyboard shortcuts: Mod+Shift+Enter runs the card's action (start or submit
- * Recall, Ghost and MCQ). Mod+Enter advances a submitted Flow stage or moves to the next
- * standalone MCQ.
+ * The practice card's keyboard shortcuts: Mod+Shift+Enter runs the card's submit/repeat/revise
+ * action. Mod+Enter advances the active Flow after a submitted stage.
  * Card navigation and the flow stage hotkeys live with the session and flow hooks.
  */
 export function usePracticeHotkeys({
   onSubmitKey,
   onContinueKey,
   recallActive,
-  flowActive,
+  inlineAvailable,
   onToggleAiCompletion,
   onToggleInline,
   onRevealMcqFeedback,
 }: {
-  /** Mod+Shift+Enter: run the card's primary action, button or not. */
+  /** Mod+Shift+Enter: run the card's submit, repeat, or revise action. */
   onSubmitKey: () => void
-  /** Mod+Enter: continue a completed Flow stage or standalone MCQ. */
+  /** Mod+Enter: advance the active Flow after a submitted stage. */
   onContinueKey: () => boolean
-  /** Recall is on screen; the support toggles only apply to it. */
+  /** Recall or Ghost editor is on screen; AI completion toggle applies to it. */
   recallActive: boolean
-  /** Inline feedback is fixed by the flow while one runs. */
-  flowActive: boolean
+  /** Total Recall (not Ghost) is on screen; inline feedback toggle applies to it. */
+  inlineAvailable: boolean
   onToggleAiCompletion: () => void
   onToggleInline: () => void
   /** Mod+I reveals the incorrect MCQ feedback after grading. */
@@ -66,7 +65,7 @@ export function usePracticeHotkeys({
       onToggleAiCompletion()
       return
     }
-    if (flowActive) return
+    if (!inlineAvailable) return
     if (INLINE_FEEDBACK_ENABLED && matchesHotkey(event, 'toggle-inline-feedback')) {
       event.preventDefault()
       onToggleInline()

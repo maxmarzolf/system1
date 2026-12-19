@@ -13,5 +13,4 @@ export const mcqDraft = (
   answer: choiceId,
   ...timing,
   multipleChoiceProblemId: card.id,
-  modalitySignals: { selectedChoiceId: choiceId },
 })

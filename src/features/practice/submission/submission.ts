@@ -29,8 +29,8 @@ export type SubmissionDraft = {
   exerciseId?: string
   supportLayer?: SupportLayer
   liveCoachUsed?: boolean
-  /** Facts about the answer, stored with it (line counts, blank counts, ladder rung…). */
-  modalitySignals?: Record<string, unknown>
+  liveCoachSessionId?: number | null
+  adaptedTarget?: string | null
   /** The flow context, or null outside a flow. */
   flowSignals?: Record<string, unknown> | null
   llmProvider: string
@@ -64,11 +64,11 @@ export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
     selectedChoiceId: mcq ? draft.answer : undefined,
     exerciseId: draft.exerciseId,
     modality: draft.modality,
-    signals: {
-      ...(draft.flowSignals ? { flow: draft.flowSignals } : {}),
-      modality: { ...(draft.modalitySignals ?? {}), kind: draft.modality },
-    },
+    // Only the flow context: the server derives everything else about the answer.
+    signals: draft.flowSignals ? { flow: draft.flowSignals } : {},
     liveCoachUsed: draft.liveCoachUsed ?? false,
+    liveCoachSessionId: draft.liveCoachSessionId ?? undefined,
+    adaptedTarget: draft.adaptedTarget ?? undefined,
     llmProvider: draft.llmProvider,
   }
 }
