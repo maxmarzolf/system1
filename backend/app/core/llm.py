@@ -606,58 +606,24 @@ async def complete_json_with_fallback(
     *,
     call_json: CallJson = call_llm_json_with,
     retry_delays_seconds: Sequence[float] = (0.4, 0.8),
+    retry_note: str = "",
     label: str = "LLM request",
 ) -> tuple[T, str] | None:
     """Try each provider in order, retrying after each delay, until ``accept`` turns a reply into
-    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent."""
+    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent.
+    ``retry_note`` is added to the prompt after a reply that ``accept`` rejected."""
     for provider in providers:
+        prompt = system_prompt
         attempts = len(retry_delays_seconds) + 1
         for attempt in range(attempts):
-            reply = await asyncio.to_thread(call_json, system_prompt, user_payload, provider, call)
+            reply = await asyncio.to_thread(call_json, prompt, user_payload, provider, call)
             value = accept(reply) if isinstance(reply, dict) else None
             if value is not None:
                 return value, provider
+            if isinstance(reply, dict) and retry_note:
+                prompt = f"{system_prompt}\n\n{retry_note}"
             logger.warning("%s: invalid or empty reply from %s (attempt %s/%s).", label, llm_provider_label(provider), attempt + 1, attempts)
             if attempt < len(retry_delays_seconds):
                 await asyncio.sleep(retry_delays_seconds[attempt])
         logger.warning("%s: retries exhausted for %s; trying the next provider.", label, llm_provider_label(provider))
     return None
-
-
-def stream_openai_text(
-    system_prompt: str,
-    user_payload: dict[str, Any],
-    max_tokens: int = 1800,
-    timeout_seconds: int = 90,
-    temperature: float = 0.7,
-) -> Iterator[str]:
-    """Text deltas of a streamed OpenAI JSON completion; nothing when OpenAI has no key."""
-    if not settings.coach_openai_api_key:
-        return
-    url = f"{settings.coach_openai_base_url.rstrip('/')}/chat/completions"
-    body = {
-        "model": settings.coach_openai_model,
-        "temperature": temperature,
-        "max_completion_tokens": max_tokens,
-        "response_format": {"type": "json_object"},
-        "stream": True,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload)},
-        ],
-    }
-    request = _request(url, body, {"Authorization": f"Bearer {settings.coach_openai_api_key}"})
-    with _urlopen(request, timeout=timeout_seconds) as response:
-        for raw_line in response:
-            line = raw_line.decode("utf-8").strip()
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if data == "[DONE]":
-                break
-            try:
-                delta = json.loads(data).get("choices", [{}])[0].get("delta", {}).get("content", "")
-            except (json.JSONDecodeError, KeyError, IndexError, AttributeError):
-                continue
-            if delta:
-                yield delta

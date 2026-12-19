@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from typing import Any, TypeAlias, TypedDict
 
 from app.domain.coach_context import (
@@ -21,35 +20,16 @@ class SkillMapDrillPayload(TypedDict, total=False):
 	missing: str
 	hint: str
 	tags: list[str]
-	explanation: str
-	templatePrompts: dict[str, str]
 	templateTargets: dict[str, str]
+	plainEnglishPromptDetail: dict[str, Any]
 
 
 class SkillMapCardGenerationContext(TypedDict):
 	llmUsed: bool
 	historySummary: dict[str, Any]
 	patternProgress: PatternProgressSummary
-	explanation: str
-	templatePrompts: dict[str, str]
 	templateTargets: dict[str, str]
 
-
-class MultipleChoiceChoicePayload(TypedDict):
-	id: str
-	text: str
-
-
-class MultipleChoiceQuestionPayload(TypedDict, total=False):
-	id: str
-	title: str
-	algorithm: str
-	difficulty: str
-	question: str
-	choices: list[MultipleChoiceChoicePayload]
-	correctChoiceId: str
-	explanation: str
-	tags: list[str]
 
 HistoryEntry: TypeAlias = AttemptHistoryEntry
 
@@ -118,10 +98,3 @@ class FeedbackPayload(TypedDict, total=False):
 	llmUsed: bool
 	llmProvider: str
 	signals: dict[str, Any]
-
-PersistSkillMapDrills: TypeAlias = Callable[[list[SkillMapDrillPayload], bool, SkillMapProgressSummary], Awaitable[None]]
-# The cards, then each card's LLM exchanges (prompt, payload, reply, usage, timing), in order.
-PersistGeneratedQuestions: TypeAlias = Callable[
-	[list[MultipleChoiceQuestionPayload], list[list[dict[str, Any]]]],
-	Awaitable[list[MultipleChoiceQuestionPayload | None] | None],
-]

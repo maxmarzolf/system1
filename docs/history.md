@@ -2,6 +2,8 @@
 
 The major structural changes, oldest first, and what each one replaced. Use it to understand why the code looks the way it does; for the current design, see [backend-architecture.md](backend-architecture.md) and [frontend.md](frontend.md). Commit history has the detail.
 
+This list is closed at entry 17. Later design changes are recorded, with their reasons, in [decisions/](decisions/README.md).
+
 ## 1. Coach split into layers
 
 The monolithic `app/core/coach.py` and the `app/routers/` folder were replaced by the current layers.

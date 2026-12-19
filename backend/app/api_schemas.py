@@ -293,7 +293,6 @@ class AdminSettings(ApiModel):
 
 class PracticeSettings(ApiModel):
     mcqQuestionCount: int
-    mcqFlowMode: str
     playlistOrder: str
     ghostScriptEnabled: bool
     disabledModalities: list[str] = []

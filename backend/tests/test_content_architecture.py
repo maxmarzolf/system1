@@ -31,7 +31,7 @@ def test_runtime_has_no_practice_content_tables() -> None:
 
 
 def test_runtime_generated_content_targets_recall_question() -> None:
-    source = (BACKEND_APP / "services" / "coach_orchestration_service.py").read_text()
+    source = (BACKEND_APP / "services" / "recall_service.py").read_text()
     repository = (BACKEND_APP / "repositories" / "unified_catalog_repository.py").read_text()
 
     assert "upsert_generated_recall_question" in source

@@ -7,17 +7,13 @@ here lets core and domain use them without depending on the API layer.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
 class GameMode(str, Enum):
     main_recall = "main-recall"
-
-
-class TemplateMode(str, Enum):
-    algorithm = "algorithm"
 
 
 class SubmissionModality(str, Enum):
@@ -39,9 +35,6 @@ class SkillMapDrillsRequest(BaseModel):
     questionType: str = "skill-map"
     count: int = Field(default=12, ge=1, le=60)
     skillMap: list[SkillMapNode] = []
-    templateMode: TemplateMode = TemplateMode.algorithm
-    templateTargets: dict[str, dict[str, str]] = Field(default_factory=dict)
-    specimenTuning: dict[str, Any] = Field(default_factory=dict)
     llmProvider: str = "openai"
 
 
@@ -101,11 +94,9 @@ class MultipleChoiceSpecimenContext(BaseModel):
 class MultipleChoiceDrillsRequest(BaseModel):
     questionType: str = "skill-map-mcq"
     count: int = Field(default=12, ge=1, le=30)
-    skillMap: list[SkillMapNode] = []
     difficulty: str = Field(default="Med.")
-    sourceMode: Literal["algorithm", "skill-map", "card"] = "algorithm"
-    flowMode: Literal["random", "progressive"] = "random"
-    specimen: MultipleChoiceSpecimenContext | None = None
+    # The card every question in the set is about.
+    specimen: MultipleChoiceSpecimenContext
     llmProvider: str = "openai"
 
 

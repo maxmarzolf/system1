@@ -16,13 +16,11 @@ export const queryKeys = {
   practiceSettings: ['catalog', 'practice-settings'] as const,
 }
 
-export type McqFlowMode = 'random' | 'progressive'
 export type PlaylistOrder = 'curated' | 'google-15' | 'solution-length' | 'family' | 'difficulty' | 'mastery'
 
 /** What the practice screen asks for, set on /admin (server-side). */
 export type PracticeSettings = {
   mcqQuestionCount: number
-  mcqFlowMode: McqFlowMode
   playlistOrder: PlaylistOrder
   /** Inline code suggestions in Total Recall while live coaching is on. */
   ghostScriptEnabled: boolean
@@ -32,7 +30,7 @@ export type PracticeSettings = {
 }
 
 export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = {
-  mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', ghostScriptEnabled: true,
+  mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true,
   disabledModalities: [], disabledAlgorithms: [],
 }
 

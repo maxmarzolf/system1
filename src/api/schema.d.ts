@@ -1556,12 +1556,6 @@ export interface components {
              */
             difficulty?: string;
             /**
-             * Flowmode
-             * @default random
-             * @enum {string}
-             */
-            flowMode?: "random" | "progressive";
-            /**
              * Llmprovider
              * @default openai
              */
@@ -1571,18 +1565,7 @@ export interface components {
              * @default skill-map-mcq
              */
             questionType?: string;
-            /**
-             * Skillmap
-             * @default []
-             */
-            skillMap?: components["schemas"]["SkillMapNode"][];
-            /**
-             * Sourcemode
-             * @default algorithm
-             * @enum {string}
-             */
-            sourceMode?: "algorithm" | "skill-map" | "card";
-            specimen?: components["schemas"]["MultipleChoiceSpecimenContext"] | null;
+            specimen: components["schemas"]["MultipleChoiceSpecimenContext"];
         };
         /** MultipleChoiceDrillsResponse */
         MultipleChoiceDrillsResponse: {
@@ -1770,8 +1753,6 @@ export interface components {
             disabledModalities?: string[];
             /** Ghostscriptenabled */
             ghostScriptEnabled: boolean;
-            /** Mcqflowmode */
-            mcqFlowMode: string;
             /** Mcqquestioncount */
             mcqQuestionCount: number;
             /** Playlistorder */
@@ -2329,18 +2310,6 @@ export interface components {
              * @default []
              */
             skillMap?: components["schemas"]["SkillMapNode"][];
-            /** Specimentuning */
-            specimenTuning?: {
-                [key: string]: unknown;
-            };
-            /** @default algorithm */
-            templateMode?: components["schemas"]["TemplateMode"];
-            /** Templatetargets */
-            templateTargets?: {
-                [key: string]: {
-                    [key: string]: string;
-                };
-            };
         };
         /** SkillMapDrillsResponse */
         SkillMapDrillsResponse: {
@@ -2627,11 +2596,6 @@ export interface components {
             /** Missedlines */
             missedLines?: number | null;
         };
-        /**
-         * TemplateMode
-         * @enum {string}
-         */
-        TemplateMode: "algorithm";
         /** UnpractisedAlgorithm */
         UnpractisedAlgorithm: {
             /** Name */

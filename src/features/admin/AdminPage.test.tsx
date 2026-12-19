@@ -81,7 +81,7 @@ const SETTINGS = {
     value: { specimen: { typeHints: 'omit', comments: 'omit', variableNames: 'readable' }, mcqModels: { claude: 'claude-haiku-4-5', openai: '', gemma: '' } },
     version: 2,
   },
-  practice: { value: { mcqQuestionCount: 5, mcqFlowMode: 'random', playlistOrder: 'mastery', ghostScriptEnabled: true, disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
+  practice: { value: { mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true, disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
 }
 
 const PracticeSettingsReader = () => {
@@ -554,7 +554,6 @@ describe('AdminPage: code modalities and settings', () => {
     expect(within(generation).getByLabelText('MCQ model (openai)')).toHaveValue('')
 
     const practice = screen.getByText('What practice asks for').closest('section') as HTMLElement
-    await userEvent.selectOptions(within(practice).getByLabelText('MCQ order'), 'progressive')
     expect(within(practice).getByRole('checkbox', { name: 'Ghost script' })).toBeChecked()
     await userEvent.click(within(practice).getByRole('checkbox', { name: 'Ghost script' }))
     // Switches: every modality and algorithm starts on; unticking one switches it off.
@@ -564,7 +563,7 @@ describe('AdminPage: code modalities and settings', () => {
     await userEvent.click(within(practice).getByRole('button', { name: 'Save practice' }))
     await within(practice).findByText('Saved. Applies from the next request.')
     expect(sent.at(-1)?.body).toMatchObject({
-      value: { mcqFlowMode: 'progressive', ghostScriptEnabled: false, disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
+      value: { ghostScriptEnabled: false, disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
     })
     expect(screen.getByTestId('ghost-script-setting')).toHaveTextContent('off')
   })
