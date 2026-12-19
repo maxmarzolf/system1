@@ -55,7 +55,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Navigation',
     displayKeys: ['Mod + Enter'],
     label: 'Jump to Practice',
-    description: "From any other page, start an adaptive Flow at Coach's recommended modality.",
+    description: "From any other page, jump to Practice and start an adaptive Flow at Coach's recommended modality.",
     bindings: [{ key: 'Enter', modifier: 'mod' }],
   },
   {
@@ -63,7 +63,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Card modalities',
     displayKeys: ['Mod', 'Shift', 'Enter'],
     label: 'Start or submit',
-    description: 'Start or submit Recall, Ghost, MCQ or Microdrill from the keyboard.',
+    description: 'Submit Recall, Ghost, MCQ or Microdrill, repeat a submitted Ghost rep, or revise a missed Recall.',
     bindings: [{ key: 'Enter', modifier: 'mod', shift: true }],
   },
   {
@@ -123,7 +123,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Card modalities',
     displayKeys: ['Mod', 'Enter'],
     label: 'Continue practice',
-    description: 'Advance after a completed Flow stage, Ladder rep, or standalone MCQ.',
+    description: 'Advance the Flow after a submitted stage, or advance a Ladder rep.',
     bindings: [{ key: 'Enter', modifier: 'mod' }],
   },
   {
@@ -157,7 +157,7 @@ const hotkeyDefinitions: HotkeyDefinition[] = [
     group: 'Editor and coaching',
     displayKeys: ['Mod', 'I'],
     label: 'Toggle inline feedback',
-    description: 'Toggle inline code feedback during standalone Recall.',
+    description: 'Toggle inline code feedback during Total Recall.',
     bindings: [{ key: 'i', modifier: 'mod' }],
   },
 ]

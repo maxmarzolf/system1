@@ -51,10 +51,10 @@ function setup(options: Options = {}) {
   ])
 }
 
-const renderApp = (path = '/', arrivalState?: { startFlow?: boolean }) =>
+const renderApp = (path = '/practice') =>
   render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={[arrivalState ? { pathname: path, state: arrivalState } : path]}>
+      <MemoryRouter initialEntries={[path]}>
         <PracticePage />
       </MemoryRouter>
     </ThemeProvider>,
@@ -63,22 +63,25 @@ const renderApp = (path = '/', arrivalState?: { startFlow?: boolean }) =>
 beforeEach(() => setup())
 
 describe('practice: recall', () => {
-  it('loads a deck, then starts, types and submits a recall rep', async () => {
+  it('loads a deck, starts an adaptive Flow immediately, and submits a recall rep', async () => {
     renderApp()
     expect(await screen.findByText('TOPIC: Window a')).toBeInTheDocument()
     expect(fetch.calls.some((call) => call.url.includes('/api/coach/problem-drills?count=10'))).toBe(true)
-    expect(screen.queryByText('Type the full algorithm from memory')).toBeNull()
-    submitKey()
-    expect(screen.getByText('Type the full algorithm from memory')).toBeInTheDocument()
+    expect(await screen.findByText('Type the full algorithm from memory')).toBeInTheDocument()
     typeCode('def f(nums, k):\n    return 0')
     submitKey()
     expect(await screen.findByText('Needs work')).toBeInTheDocument()
-    expect(attempts[0]).toMatchObject({ cardId: 'a', userAnswer: 'def f(nums, k):\n    return 0', modality: 'total-recall' })
+    expect(attempts[0]).toMatchObject({
+      cardId: 'a',
+      userAnswer: 'def f(nums, k):\n    return 0',
+      modality: 'total-recall',
+      signals: { flow: { anchorCardId: 'a', stage: 'recall', step: 0 } },
+    })
   })
 
   it('uses the Tune random deck restriction when starting adaptive Flow', async () => {
     localStorage.setItem(PRACTICE_DECK_TUNING_STORAGE_KEY, JSON.stringify({ coreFamiliesOnly: true, selectedCoreFamilies: ['graphs', 'two-pointers'] }))
-    renderApp('/', { startFlow: true })
+    renderApp()
     await waitFor(() => expect(fetch.calls.some(({ url }) => url.includes('/api/coach/problem-drills?count=10&coreFamiliesOnly=true'))).toBe(true))
     const deckRequest = new URL(fetch.calls.find(({ url }) => url.includes('/api/coach/problem-drills?count=10'))!.url)
     expect(deckRequest.searchParams.getAll('family')).toEqual(['two-pointers', 'graphs'])
@@ -86,9 +89,9 @@ describe('practice: recall', () => {
     expect(fetch.calls.some(({ url }) => url.includes('/api/coach/flow-control'))).toBe(true)
   })
 
-  it('starts an adaptive Flow at Coach\'s recommended stage after a shortcut arrival', async () => {
+  it('starts an adaptive Flow at Coach\'s recommended stage on any arrival', async () => {
     setup({ flowStage: 'ghost' })
-    renderApp('/', { startFlow: true })
+    renderApp()
     expect(await screen.findByText('TOPIC: Window a')).toBeInTheDocument()
     expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/)).toBeInTheDocument()
     expect(screen.getByLabelText('Question type')).toHaveTextContent('Ghost')
@@ -105,8 +108,7 @@ describe('practice: recall', () => {
   it('records a sound answer', async () => {
     setup({ attempt: () => ({ saved: true, attemptId: 1, successful: true, evaluation: evaluation(true) }) })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    submitKey()
+    await screen.findByText('Type the full algorithm from memory')
     typeCode('def f(nums, k):\n    total = sum(nums[:k])\n    return total')
     submitKey()
     expect(await screen.findByText('Sound')).toBeInTheDocument()
@@ -123,8 +125,7 @@ describe('practice: recall', () => {
       }),
     })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    submitKey()
+    await screen.findByText('Type the full algorithm from memory')
     typeCode('x = 1')
     submitKey()
     const panel = await screen.findByLabelText('Submission feedback unavailable')
@@ -137,23 +138,21 @@ describe('practice: recall', () => {
       attempt: () => ({ detail: [{ loc: ['body', 'cardId'], msg: 'String should have at least 1 character' }] }),
     })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    submitKey()
+    await screen.findByText('Type the full algorithm from memory')
     typeCode('x = 1')
     submitKey()
     expect(
-      await screen.findByText('This attempt was rejected: Invalid request: cardId: String should have at least 1 character'),
+      await screen.findByText('Your rep could not be saved: Invalid request: cardId: String should have at least 1 character'),
     ).toBeInTheDocument()
   })
 
   it('keeps the generic message when the server is down', async () => {
     setup({ attemptStatus: 503, attempt: () => ({ detail: 'down' }) })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    submitKey()
+    await screen.findByText('Type the full algorithm from memory')
     typeCode('x = 1')
     submitKey()
-    expect(await screen.findByText('Submission evaluation unavailable for this attempt.')).toBeInTheDocument()
+    expect(await screen.findByText('Your rep could not be saved. Submit again to continue.')).toBeInTheDocument()
   })
 
   it('keeps the practice card free of controls', async () => {
@@ -183,16 +182,16 @@ const modeKey = (key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight') => {
 describe('practice: question type', () => {
   it('has no card toolbar, and shows the question type in the navbar', async () => {
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     expect(screen.queryByRole('group', { name: 'Practice mode' })).toBeNull()
     expect(screen.queryByRole('button', { name: /card controls|Ghost Reps|MCQ/ })).toBeNull()
     expect(document.querySelector('.mcq-session-meta')).toBeNull()
     expect(questionType()).toHaveTextContent('Total Recall')
   })
 
-  it('selects each modality with its double-tapped Cmd + arrow', async () => {
+  it('selects each modality with its double-tapped Cmd + arrow inside the active Flow', async () => {
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     pressKey('ArrowDown', { metaKey: true })
     expect(questionType()).toHaveTextContent('Total Recall')
     pressKey('ArrowDown', { metaKey: true })
@@ -212,23 +211,30 @@ describe('practice: question type', () => {
       disabledModalities, disabledAlgorithms: [],
     } }] })
     off(['ghost-rep'])
-    const { unmount } = renderApp()
-    await screen.findByText('TOPIC: Window a')
+    const first = renderApp()
+    await screen.findByText('Type the full algorithm from memory')
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.practiceSettings)).toBeTruthy())
     modeKey('ArrowRight')
     expect(questionType()).toHaveTextContent('Total Recall')
-    unmount()
+    first.unmount()
     queryClient.clear()
 
-    // The default type is off: practice opens on the first type still on.
+    // The recommended stage is off: Practice moves the Flow to the first stage still on.
     off(['total-recall'])
-    renderApp()
+    const second = renderApp()
     await screen.findByText('TOPIC: Window a')
     await waitFor(() => expect(questionType()).toHaveTextContent('Ghost'))
+    second.unmount()
+    queryClient.clear()
+
+    // Every flow modality is off: show the status notice instead of starting a Flow.
+    off(['total-recall', 'ghost-rep', 'mcq', 'microdrill'])
+    renderApp()
+    expect(await screen.findByText(/switched off in \/admin/)).toBeInTheDocument()
   })
 
-  it('starts a Flow on arrival from Tune without adding controls to the card', async () => {
-    renderApp('/practice', { startFlow: true })
+  it('starts a Flow automatically without adding configuration controls to the card', async () => {
+    renderApp('/practice')
     await screen.findByText('Type the full algorithm from memory')
     expect(screen.queryByLabelText('Flow configuration')).toBeNull()
     expect(document.querySelector('.card-control-bar')).toBeNull()
@@ -236,25 +242,32 @@ describe('practice: question type', () => {
 
   it('explains when an adaptive recommendation cannot be loaded', async () => {
     setup({ extra: [{ method: 'POST', match: '/api/coach/flow-control', status: 503, body: { detail: 'Unavailable' } }] })
-    renderApp('/practice', { startFlow: true })
+    renderApp('/practice')
     expect(await screen.findByRole('alert')).toHaveTextContent('Flow recommendation unavailable; try again.')
   })
 
-  it('runs the Ghost Rep support layer on the typing editor', async () => {
+  it('runs Ghost Reps inside the active Flow and lets you submit repeated reps', async () => {
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     modeKey('ArrowRight')
     expect(questionType()).toHaveTextContent('Ghost')
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/)).toBeInTheDocument()
+    typeCode('def f(nums, k):\n    total = sum(nums[:k])')
+    submitKey()
+    await waitFor(() => expect(attempts[0]).toMatchObject({
+      modality: 'ghost-rep',
+      signals: { flow: { anchorCardId: 'a', stage: 'ghost' } },
+    }))
+    // Submitting again starts another Ghost Rep instead of leaving the Flow.
     submitKey()
     typeCode('def f(nums, k):\n    total = sum(nums[:k])')
     submitKey()
-    await waitFor(() => expect(attempts[0]).toMatchObject({ modality: 'ghost-rep' }))
+    await waitFor(() => expect(attempts).toHaveLength(2))
+    expect(attempts[1]).toMatchObject({ modality: 'ghost-rep', signals: { flow: { anchorCardId: 'a', stage: 'ghost' } } })
   })
 
   it('responds to keyboard shortcuts', async () => {
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    submitKey() // start
     expect(await screen.findByText('Type the full algorithm from memory')).toBeInTheDocument()
     pressKey('g', { metaKey: true })
     pressKey('l', { metaKey: true })
@@ -266,10 +279,10 @@ describe('practice: question type', () => {
 })
 
 describe('practice: multiple choice', () => {
-  it('generates questions and records the chosen answer', async () => {
+  it('generates questions inside the Flow and records the chosen answer', async () => {
     setup({ attempt: (body) => ({ saved: true, attemptId: 1, successful: body.selectedChoiceId === 'A', evaluation: evaluation(body.selectedChoiceId === 'A') }) })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     modeKey('ArrowDown')
     const choices = await screen.findByRole('radiogroup', { name: 'Answer choices' })
     expect(fetch.calls.some((call) => call.url.includes('/api/coach/multiple-choice-drills'))).toBe(true)
@@ -279,33 +292,30 @@ describe('practice: multiple choice', () => {
     pressKey('a') // first answer
     expect(within(choices).getByRole('radio', { name: /A min-heap of size k/ })).toHaveAttribute('aria-checked', 'true')
     submitKey()
-    await waitFor(() => expect(attempts[0]).toMatchObject({ selectedChoiceId: 'A' }))
+    await waitFor(() => expect(attempts[0]).toMatchObject({
+      selectedChoiceId: 'A',
+      signals: { flow: { anchorCardId: 'a', stage: 'multiple-choice' } },
+    }))
   })
 
-  it('continues after a graded MCQ and starts a fresh set after the last question', async () => {
+  it('advances the Flow with Mod+Enter after a graded MCQ', async () => {
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     modeKey('ArrowDown')
     await screen.findByText('Which structure keeps the top k? (1)')
     pressKey('a')
     submitKey()
     await waitFor(() => expect(attempts).toHaveLength(1))
     expect(screen.queryByText('Press Cmd/Ctrl+Enter to continue.')).toBeNull()
+    const flowCallsBefore = fetch.calls.filter((call) => call.url.includes('/api/coach/flow-control')).length
     pressKey('Enter', { metaKey: true })
-    expect(await screen.findByText('Which structure keeps the top k? (2)')).toBeInTheDocument()
-
-    pressKey('a')
-    submitKey()
-    await waitFor(() => expect(attempts).toHaveLength(2))
-    pressKey('Enter', { metaKey: true })
-    await waitFor(() => expect(fetch.calls.filter((call) => call.url.includes('/api/coach/multiple-choice-drills'))).toHaveLength(2))
-    expect(await screen.findByText('Which structure keeps the top k? (1)')).toBeInTheDocument()
+    await waitFor(() => expect(fetch.calls.filter((call) => call.url.includes('/api/coach/flow-control')).length).toBeGreaterThan(flowCallsBefore))
+    expect(await screen.findByText('Type the full algorithm from memory')).toBeInTheDocument()
   })
 
-  it('reveals incorrect MCQ feedback only with Mod+I and resets it for the next question', async () => {
+  it('reveals incorrect MCQ feedback only with Mod+I and resets it on the next MCQ stage', async () => {
+    setup({ flowStage: 'multiple-choice' })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
-    modeKey('ArrowDown')
     await screen.findByText('Which structure keeps the top k? (1)')
     pressKey('b')
     submitKey()
@@ -319,7 +329,8 @@ describe('practice: multiple choice', () => {
     expect(screen.getByText('The heap evicts the smallest.')).toBeInTheDocument()
 
     pressKey('Enter', { metaKey: true })
-    await screen.findByText('Which structure keeps the top k? (2)')
+    await waitFor(() => expect(document.querySelector('.mcq-feedback-incorrect')).toBeNull())
+    await screen.findByText('Which structure keeps the top k? (1)')
     pressKey('b')
     submitKey()
     await waitFor(() => expect(attempts).toHaveLength(2))
@@ -333,7 +344,7 @@ describe('practice: multiple choice', () => {
       attempt: () => ({ detail: { code: 'mcq_unknown_problem', message: "Unknown multiple-choice problem '1'." } }),
     })
     renderApp()
-    await screen.findByText('TOPIC: Window a')
+    await screen.findByText('Type the full algorithm from memory')
     modeKey('ArrowDown')
     const choices = await screen.findByRole('radiogroup', { name: 'Answer choices' })
     await userEvent.click(within(choices).getByText('A min-heap of size k'))
@@ -357,7 +368,7 @@ describe('practice: deck sources', () => {
 
   it('loads a static playlist from the URL', async () => {
     setup({ extra: [{ match: '/api/catalog/playlists', body: playlists }] })
-    renderApp('/?playlist=blind')
+    renderApp('/practice?playlist=blind')
     expect(await screen.findByText('TOPIC: Playlist card')).toBeInTheDocument()
   })
 
@@ -368,7 +379,7 @@ describe('practice: deck sources', () => {
         { method: 'POST', match: '/api/coach/skill-map-drills-stream', text: sse('Streamed card') },
       ],
     })
-    renderApp('/?playlist=live')
+    renderApp('/practice?playlist=live')
     expect(await screen.findByText('TOPIC: Streamed card')).toBeInTheDocument()
   })
 
@@ -379,7 +390,7 @@ describe('practice: deck sources', () => {
         { method: 'POST', match: '/api/coach/skill-map-drills-stream', text: 'event: error\ndata: {"message": "boom"}\n\n' },
       ],
     })
-    renderApp('/?playlist=live')
+    renderApp('/practice?playlist=live')
     expect(await screen.findByText('TOPIC: Generated card')).toBeInTheDocument()
   })
 
@@ -390,20 +401,21 @@ describe('practice: deck sources', () => {
         { match: '/api/coach/playlist-drills/', status: 500 },
       ],
     })
-    renderApp('/?playlist=blind')
+    renderApp('/practice?playlist=blind')
     expect((await screen.findAllByText('Static playlist is unavailable right now.')).length).toBeGreaterThan(0)
   })
 
-  it('focuses a pattern from a focusPattern link', async () => {
+  it('focuses a pattern from a focusPattern link and starts a Flow on that algorithm', async () => {
     setup({ extra: [{ match: '/api/skill-map', body: [{ algorithm: 'Sliding Window', skills: ['expand', 'shrink'] }] }] })
-    renderApp('/?focusPattern=sliding-window')
-    await screen.findByText(/Window|Generated card/)
+    renderApp('/practice?focusPattern=sliding-window')
+    await screen.findByText('Type the full algorithm from memory')
     expect(questionType()).toHaveTextContent('Total Recall')
+    expect(fetch.calls.some((call) => call.url.includes('/api/coach/flow-control'))).toBe(true)
   })
 
   it('focuses a tag', async () => {
-    renderApp('/?focusTag=heap')
-    await screen.findByText('TOPIC: Window a')
+    renderApp('/practice?focusTag=heap')
+    expect(await screen.findByText('TOPIC: Window a')).toBeInTheDocument()
     expect(fetch.calls.some((call) => call.url.includes('tag=heap'))).toBe(true)
   })
 })

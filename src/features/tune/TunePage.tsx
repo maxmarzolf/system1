@@ -63,7 +63,7 @@ export default function TunePage() {
               eyebrow="01"
               title="Flow"
               copy="Adaptive practice uses your results to choose the next modality and advance after mastery."
-              action={<button className="secondary tune-reset" type="button" onClick={() => navigate('/practice', { state: { startFlow: true } })}>Start Flow</button>}
+              action={<button className="secondary tune-reset" type="button" onClick={() => navigate('/practice')}>Start Flow</button>}
             >
               <div className="tune-toggle-list">
                 <ToggleControl

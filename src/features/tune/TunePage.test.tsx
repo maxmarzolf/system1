@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import TunePage from './TunePage'
 import { CODE_EDITOR_TUNING_STORAGE_KEY, defaultCodeEditorTuning } from '@/shared/settings/codeEditorTuning'
@@ -9,10 +9,7 @@ import { ThemeProvider } from '@/app/theme'
 import { mockFetch } from '@/test/fetch'
 
 const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null')
-const PracticeArrival = () => {
-  const { state } = useLocation()
-  return <output data-testid="practice-arrival">{state?.startFlow ? 'flow' : 'standalone'}</output>
-}
+const PracticeArrival = () => <output data-testid="practice-arrival">practice</output>
 
 const renderTune = () => {
   mockFetch([{ match: '/api/coach/provider-default', body: { provider: 'gemma' } }])
@@ -73,6 +70,6 @@ describe('TunePage', () => {
     expect(screen.queryByRole('button', { name: 'Custom sequence' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Random' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Start Flow' }))
-    expect(screen.getByTestId('practice-arrival')).toHaveTextContent('flow')
+    expect(screen.getByTestId('practice-arrival')).toHaveTextContent('practice')
   })
 })

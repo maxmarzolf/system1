@@ -9,7 +9,7 @@ Routes are defined in `src/app/routes.tsx`; every page shares `TopNav` (the acti
 | Route | Component | What it does |
 |---|---|---|
 | `/` | `features/journey/JourneyPage.tsx` | Journey, the home page: a single full-viewport 3D daily work terrain (weeks across, Sunday–Saturday deep by default, or a near-square grid of consecutive days from Admin → Settings; extruded column height and colour = submission count on a damped square-root scale, orbitable). The bottom-left dock offers a live **Competency** status pill (overall score, trend, free-fall `!` alert) and an algorithm **Filter** popover that smoothly resizes columns. Clicking any practised column locks onto it with a half-second camera glide, splits it into one equal section per submission (first on top, coloured by overall score in steps of ten, grey when unscored) while the other columns fade (hovering a section shows its submission's date, score and algorithm; clicking it selects that submission, as its pill in the drawer does; clicking the selected section zooms back out), and adds a 3D scan-ring beacon on the selected submission's section, real-time 3D-to-2D SVG tether, and a floating frosted HUD drawer (`TerrainInspector`) showing that day's submissions across `Summary`, `Signals`, and `Model calls` tabs. Clicking the **Competency** pill glides the terrain left and opens the frosted **Competency** HUD (`CompetencyHud`): an **Overall** summary (average competency, week-trend chip — Improving, Maintaining or Regressing — and full history graph), then a weakest-first list with standing chips (Learn / Review / Strong / Not started), free-fall `!` flags, 30-day sparklines, inline 3D filter toggles, `Practise` buttons, and expandable detail rows (history graph, clickable heat strip that jumps directly into that day's tethered Submission HUD, and strongest/weakest signals) |
-| `/practice` | `features/practice/PracticePage.tsx` | The practice screen: MCQ, Recall and Ghost question types, Inline notes, AI completion, and flows. The card is flat (no frame, header or Previous/Next buttons; its title shows as "TOPIC: …" under the Question or Prompt label) and has no toolbar: Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓), and the navbar shows the current type (or the flow's stage) |
+| `/practice` | `features/practice/PracticePage.tsx` | The practice screen: always starts an adaptive Flow at Coach's recommended modality on every entry (navbar, `Cmd/Ctrl + Enter`, `Cmd/Ctrl + A/D`, Tune's Start Flow, Journey's `Practise` links, or direct URL). The card is flat (no frame, header or Previous/Next buttons; its title shows as "TOPIC: …" under the Question or Prompt label) and has no toolbar: Cmd/Ctrl + double arrows switches modalities inside the active Flow — Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓) — and the navbar shows the current stage |
 | `/tune` | `features/tune/TunePage.tsx` | Personal preferences (random deck pool, code editor, AI completion, hotkeys), stored in the browser and saved as you change them. Links to Admin → Settings for everything server-side |
 | `/admin` | `features/admin/AdminPage.tsx` | Grading and generation configuration: a rail of modalities (MCQ, Total Recall, Ghost, Microdrill, Ladder), each with its correctness question, signals by scope, history and Try; plus **Settings** (grading, generation, practice, journey). Practice settings include the Total Recall ghost script switch, which hides inline code suggestions while leaving live coaching on; Journey settings choose between the rectangular weekly calendar terrain and the near-square consecutive-day grid. See [grading.md](grading.md) |
 
@@ -103,8 +103,8 @@ The Admin page keeps its view in the URL (`?modality=&scope=`, or `?view=setting
 
 A flow keeps one card as its **anchor** and moves between the four modalities around it. Attempts are tagged with `signals.flow.anchorCardId`. On start and advance, Practice requests `POST /api/coach/flow-control`; the backend reads the anchor's saved submissions and returns the next stage, phase, mastery, and generation context. The browser owns the current screen.
 
-Tune's Start Flow action opens Practice and begins an adaptive flow when the deck is ready. Practice shows only the current question; Mod+Enter advances after submission.
-The double-arrow modality hotkeys override the current Flow stage on its anchor card. The next Mod+Enter follows the backend's recommendation again.
+Every entry into `/practice` automatically starts an adaptive flow once the deck and practice settings are ready. Practice shows only the current question; Mod+Shift+Enter submits (and repeats a submitted Ghost rep or revises a missed Recall inside the Flow), while Mod+Enter advances the Flow after any submitted stage.
+The double-arrow modality hotkeys always switch modalities inside the active Flow on its anchor card. The next Mod+Enter follows the backend's recommendation again.
 
 - **Adaptive** (`backend/app/services/flow_control.py`):
   - **On a miss** (failed, scored under 65, or missed lines), it remediates: Recall goes to Ghost; Ghost and MCQ go to Microdrill; Microdrill goes back to Recall, so a fresh line-level weakness can be measured.
@@ -119,12 +119,12 @@ Defined once in `shared/lib/hotkeys.ts` and listed on Tune. Mod is ⌘ on macOS 
 | Keys | Action |
 |---|---|
 | Mod+A / Mod+D | Move left or right through all navbar pages, wrapping at either end |
-| Mod+Enter | From any page outside Practice, start an adaptive Flow at Coach's recommended modality |
-| Mod+↑ ↑ / Mod+← ← / Mod+→ → / Mod+↓ ↓ | On Practice, select Total Recall / Microdrill / Ghost / MCQ directly |
-| Mod+Shift+Enter | Start or submit Recall, Ghost, MCQ or Microdrill from the keyboard |
+| Mod+Enter | From any page outside Practice, jump to Practice (which automatically starts an adaptive Flow) |
+| Mod+↑ ↑ / Mod+← ← / Mod+→ → / Mod+↓ ↓ | On Practice, switch to Total Recall / Microdrill / Ghost / MCQ inside the active Flow |
+| Mod+Shift+Enter | Submit Recall, Ghost, MCQ or Microdrill, repeat a submitted Ghost rep, or revise a missed Recall |
 | A–D / 1–4 | Choose the first to fourth MCQ answer (MCQ only) |
-| Mod+I | Reveal feedback after an incorrect MCQ; toggle inline feedback during standalone Recall |
-| Mod+Enter | On Practice, advance after any completed Flow stage, Ladder rep, or standalone MCQ (a new MCQ set starts after the last question) |
+| Mod+I | Reveal feedback after an incorrect MCQ; toggle inline feedback during Total Recall |
+| Mod+Enter | On Practice, advance the Flow after any submitted stage (including after repeated Ghost reps), or advance a Ladder rep |
 | Mod+L | Toggle AI completion |
 | Enter | Next targeted line, during a Ghost Rep |
 | Tab / Shift+Tab | Indent or outdent |

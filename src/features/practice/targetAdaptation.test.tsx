@@ -106,7 +106,7 @@ describe('learner target adaptation in ghost reps', () => {
 
     render(
       <ThemeProvider>
-        <MemoryRouter initialEntries={[{ pathname: '/practice', state: { startFlow: true } }]}>
+        <MemoryRouter initialEntries={['/practice']}>
           <PracticePage />
         </MemoryRouter>
       </ThemeProvider>,

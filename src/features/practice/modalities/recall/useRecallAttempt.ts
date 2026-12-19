@@ -52,6 +52,7 @@ export type RecallAttemptOptions = {
 export function useRecallAttempt(options: RecallAttemptOptions) {
   const { blocked, flowFocus, ghostStage, ghostScaffold } = options
   const [phase, setPhase] = useState<RecallPhase>('preview')
+  const [stageSubmitted, setStageSubmitted] = useState(false)
   const [input, setInput] = useState('')
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [closeEnough, setCloseEnough] = useState(false)
@@ -81,6 +82,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
 
   const reset = () => {
     setPhase('preview')
+    setStageSubmitted(false)
     setMinHeight(undefined)
     setInput('')
     setInlineTaskProgress(0)
@@ -103,7 +105,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setPhase('typing')
     setStartedAt(Date.now())
     setInlineTaskProgress(0)
-    if (startFromScaffold) {
+    if (startFromScaffold && missedLines.length > 0) {
       setInput(ghostScaffold)
       pendingGhostLine.current = firstIncompleteGhostLineNumber(ghostScaffold, missedLines)
     } else {
@@ -127,9 +129,9 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
     setFailure(null)
   }
 
-  /** Back to typing with the submitted answer, to fix what fell short (outside a flow only). */
+  /** Back to typing with the submitted answer, to fix what fell short. */
   const revise = () => {
-    if (flowFocus || blocked || phase !== 'submitted' || closeEnough) return
+    if (blocked || phase !== 'submitted' || closeEnough) return
     setAiCompletionShown(false)
     focusOnType.current = true
     setPhase('typing')
@@ -225,6 +227,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
       if (isCurrent()) {
         setEvaluating(false)
         setCloseEnough(nowCloseEnough)
+        setStageSubmitted(true)
         setPhase('submitted')
         setHistoryByKey((previous) => ({ ...previous, [key]: [...(previous[key] ?? []), snapshot] }))
       }
@@ -248,6 +251,7 @@ export function useRecallAttempt(options: RecallAttemptOptions) {
 
   return {
     phase,
+    stageSubmitted,
     input,
     submissionInput,
     closeEnough,

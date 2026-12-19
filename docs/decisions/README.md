@@ -24,6 +24,7 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0016](0016-selected-section-click-closes.md) | Clicking a section selects its submission, and clicking the selected one zooms back out | accepted |
 | [0017](0017-rectangular-calendar-grid.md) | Return the daily work terrain to the rectangular weeks-by-weekdays calendar grid | superseded by 0018 |
 | [0018](0018-configurable-terrain-shape.md) | Make Journey's terrain shape (rectangular or square) an Admin setting | accepted |
+| [0019](0019-always-start-practice-flow.md) | Always start an adaptive Flow on Practice and keep modality switches inside it | accepted |
 
 ## Rules
 

@@ -56,7 +56,7 @@ function setup(attempt: (body: Record<string, unknown>) => boolean) {
   ])
   render(
     <ThemeProvider>
-      <MemoryRouter initialEntries={[{ pathname: '/practice', state: { startFlow: true } }]}>
+      <MemoryRouter initialEntries={['/practice']}>
         <PracticePage />
       </MemoryRouter>
     </ThemeProvider>,
@@ -165,6 +165,35 @@ describe('practice flow', () => {
     expect(screen.queryByText('Press Cmd/Ctrl+Enter to continue.')).toBeNull()
     submitKey()
     expect(document.querySelector('.mcq-feedback-correct')).not.toBeNull()
+    continueFlow()
+    expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
+  }, 30000)
+
+  it('lets you submit multiple ghost reps in a row inside a Flow, then continues the Flow on Mod+Enter', async () => {
+    const { attempts } = setup(() => true)
+    await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+
+    pressKey('ArrowRight', { metaKey: true })
+    pressKey('ArrowRight', { metaKey: true })
+    expect(await screen.findByText(/Type only the \d+ targeted lines? from memory/, undefined, SLOW)).toBeInTheDocument()
+
+    // Submit Ghost Rep #1.
+    typeCode('def f(nums, k):\n    total = sum(nums[:k])\n    return total')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(1), SLOW)
+    await waitFor(() => expect(document.querySelector('.recall-submit-summary:not(.recall-submit-summary-loading)')).not.toBeNull(), SLOW)
+    expect(attempts[0]).toMatchObject({ modality: 'ghost-rep', signals: { flow: { anchorCardId: 'a', stage: 'ghost' } } })
+
+    // Press Mod+Shift+Enter again to repeat another Ghost Rep without leaving the Flow.
+    submitKey()
+    await waitFor(() => expect(document.querySelector('.recall-submit-summary')).toBeNull(), SLOW)
+    typeCode('def f(nums, k):\n    total = sum(nums[:k])\n    return total')
+    submitKey()
+    await waitFor(() => expect(attempts).toHaveLength(2), SLOW)
+    await waitFor(() => expect(document.querySelector('.recall-submit-summary:not(.recall-submit-summary-loading)')).not.toBeNull(), SLOW)
+    expect(attempts[1]).toMatchObject({ modality: 'ghost-rep', signals: { flow: { anchorCardId: 'a', stage: 'ghost' } } })
+
+    // Pressing Mod+Enter (Continue practice) advances the Flow via Coach.
     continueFlow()
     expect(await screen.findByText('Fill the window', undefined, SLOW)).toBeInTheDocument()
   }, 30000)
