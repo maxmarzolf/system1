@@ -18,10 +18,11 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0010](0010-hologram-hud-submission-inspector.md) | Inspect 3D daily work submissions via a 3D-tethered HUD drawer | accepted |
 | [0011](0011-retire-2d-daily-work-history-card.md) | Retire the 2D Daily Work History card once the 3D hologram covers its workflows | accepted |
 | [0012](0012-competency-hologram-hud.md) | Integrate Competency into the 3D hologram as a floating HUD and remove the separate Journey card | accepted |
-| [0013](0013-square-day-grid.md) | Lay the daily work terrain out as a square of consecutive days | accepted |
+| [0013](0013-square-day-grid.md) | Lay the daily work terrain out as a square of consecutive days | superseded by 0017 |
 | [0014](0014-score-sections.md) | Split the inspected column into sections coloured by score | accepted |
 | [0015](0015-section-click-selects.md) | Clicking a section of the inspected column selects its submission | superseded by 0016 |
 | [0016](0016-selected-section-click-closes.md) | Clicking a section selects its submission, and clicking the selected one zooms back out | accepted |
+| [0017](0017-rectangular-calendar-grid.md) | Return the daily work terrain to the rectangular weeks-by-weekdays calendar grid | accepted |
 
 ## Rules
 

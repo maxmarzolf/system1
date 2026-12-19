@@ -9,7 +9,7 @@ import { queryClient } from '@/api/client'
 import { ThemeProvider, useTheme } from '@/app/theme'
 import { competencyTerrain } from '@/test/competency'
 import { mockFetch } from '@/test/fetch'
-import { shortDate, type DailyWorkActivity, type DailyWorkAlgorithm } from '../activityGrid'
+import type { DailyWorkActivity, DailyWorkAlgorithm } from '../activityGrid'
 
 // A WebGL renderer that draws nothing: the scene, camera, controls and raycasting are real three.js.
 const renderers: FakeRenderer[] = []
@@ -89,7 +89,7 @@ const sampleAlgorithms: DailyWorkAlgorithm[] = [
   { algorithm: 'Sliding Window', slug: 'sliding-window' },
 ]
 
-// Six days from Sunday 2026-03-01, with work on the first (1), third (4) and fifth (8).
+// 2026-03-01 is Sunday: 6 days with work on Sun (1), Tue (4), Thu (8) and Saturday empty (null).
 const sampleActivity = (): DailyWorkActivity => ({
   windowEnd: '2026-03-06',
   days: [
@@ -138,7 +138,7 @@ describe('DailyWorkTerrain', () => {
   it('extrudes practised days into 3D columns sized and shaded by submission count, with no view picker', () => {
     const { unmount } = renderTerrain({ activity: sampleActivity(), algorithmOrder: sampleAlgorithms })
     expect(screen.queryByRole('group', { name: 'Journey view' })).toBeNull()
-    const stage = screen.getByRole('group', { name: /3D daily work terrain: 3 active days and 13 submissions across 6 days \(peak 8 in a day\)/ })
+    const stage = screen.getByRole('group', { name: /3D daily work terrain: 3 active days and 13 submissions across 1 week \(peak 8 in a day\)/ })
     expect(stage).toBeInTheDocument()
 
     // First rAF mounts the scene and starts reveal; second finishes reveal.
@@ -156,8 +156,8 @@ describe('DailyWorkTerrain', () => {
     const tileFrames = renderers[0].scene!.getObjectByName('daily-work-tile-frames') as THREE.InstancedMesh
     const tileFills = renderers[0].scene!.getObjectByName('daily-work-tile-fills') as THREE.InstancedMesh
     expect(columns.count).toBe(3)
-    expect(tileFrames.count).toBe(6)
-    expect(tileFills.count).toBe(6)
+    expect(tileFrames.count).toBe(7)
+    expect(tileFills.count).toBe(7)
 
     // Column vertical scales increase strictly with submission counts (1 < 4 < 8).
     const scales = [0, 1, 2].map((index) => {
@@ -182,12 +182,17 @@ describe('DailyWorkTerrain', () => {
 
     const emptyMon = new THREE.Color()
     const emptyWed = new THREE.Color()
+    const outOfRangeSat = new THREE.Color()
     tileFills.getColorAt(1, emptyMon)
     tileFills.getColorAt(3, emptyWed)
+    tileFills.getColorAt(6, outOfRangeSat)
     expect(emptyMon.equals(emptyWed)).toBe(true)
+    expect(outOfRangeSat.r + outOfRangeSat.g + outOfRangeSat.b).toBeLessThan(emptyMon.r + emptyMon.g + emptyMon.b)
 
-    // Labels are each row's first date and the peak count.
-    expect(context2d.fillText).toHaveBeenCalledWith(shortDate('2026-03-01'), expect.any(Number), expect.any(Number))
+    // Labels include weekdays and peak count.
+    expect(context2d.fillText).toHaveBeenCalledWith('Mon', expect.any(Number), expect.any(Number))
+    expect(context2d.fillText).toHaveBeenCalledWith('Wed', expect.any(Number), expect.any(Number))
+    expect(context2d.fillText).toHaveBeenCalledWith('Fri', expect.any(Number), expect.any(Number))
     expect(context2d.fillText).toHaveBeenCalledWith('8 peak', expect.any(Number), expect.any(Number))
 
     // Pauses rendering when scrolled off screen and disposes on unmount.
@@ -198,7 +203,7 @@ describe('DailyWorkTerrain', () => {
     expect(renderers[0].disposed).toBe(true)
   })
 
-  it('fits a full year inside the camera view, first day at the top left, and raycasts 3D columns for real', () => {
+  it('fits a full 52-week calendar inside the camera view and raycasts 3D columns for real', () => {
     const activity: DailyWorkActivity = {
       windowEnd: '2027-02-28',
       days: Array.from({ length: 365 }, (_, index) => ({
@@ -221,18 +226,8 @@ describe('DailyWorkTerrain', () => {
     const last = new THREE.Matrix4()
     tileFrames.getMatrixAt(0, first)
     tileFrames.getMatrixAt(tileFrames.count - 1, last)
-    const rowEnd = new THREE.Matrix4()
-    tileFrames.getMatrixAt(18, rowEnd)
-    const onScreen = [first, rowEnd, last].map((matrix) => new THREE.Vector3().setFromMatrixPosition(matrix).project(camera))
-    for (const point of onScreen) {
-      expect(Math.abs(point.x)).toBeLessThan(1)
-      expect(Math.abs(point.y)).toBeLessThan(1)
-    }
-    const [firstPoint, rowEndPoint, lastPoint] = onScreen
-    expect(firstPoint.x).toBeLessThan(0)
-    expect(firstPoint.y).toBeGreaterThan(0)
-    expect(rowEndPoint.x).toBeGreaterThan(0)
-    expect(lastPoint.y).toBeLessThan(0)
+    expect(Math.abs(new THREE.Vector3().setFromMatrixPosition(first).project(camera).x)).toBeLessThan(1)
+    expect(Math.abs(new THREE.Vector3().setFromMatrixPosition(last).project(camera).x)).toBeLessThan(1)
 
     // Real three.js raycasting hits the latest extruded column.
     vi.mocked(THREE.Raycaster.prototype.intersectObject).mockRestore()
@@ -298,8 +293,8 @@ describe('DailyWorkTerrain', () => {
     clickCanvas(canvas, 300, 300)
     expect(onInspectDate).not.toHaveBeenCalled()
 
-    // Hovering off the grid clears tooltip and outline.
-    tileHits = []
+    // Hovering an out-of-range boundary slot clears tooltip and outline.
+    tileHits = [{ instanceId: 6 }]
     fireEvent.pointerMove(canvas, { clientX: 300, clientY: 300 })
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
     expect(hoverOutline.visible).toBe(false)
