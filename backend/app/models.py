@@ -23,7 +23,6 @@ from app.contracts.coaching import (  # noqa: F401  (re-exported API schemas)
     SlidingWindowLadderAttempt,
     SlidingWindowLadderRequest,
     SubmissionModality,
-    TemplateMode,
 )
 from app.contracts.evaluation import Evaluation
 

@@ -49,7 +49,7 @@ Configuration lives in `backend/.env` (gitignored). The backend reads it only wh
 | `COACH_OPENAI_MODEL`, `COACH_ANTHROPIC_MODEL`, `COACH_GEMMA_MODEL` | Provider models; `*_BASE_URL` overrides exist too. |
 | `COACH_MCQ_ANTHROPIC_MODEL`, `COACH_MCQ_OPENAI_MODEL`, `COACH_MCQ_GEMMA_MODEL` | Default models for MCQ generation only (default `claude-haiku-4-5` for Claude; empty uses the provider model). Admin → Settings → Generation overrides them. An unavailable model falls back to the provider model. |
 | `COACH_LIVE_MODEL` | OpenAI model for live recall coaching (default `gpt-6-astra`). |
-| `COACH_GENERATOR_*` | Drill generator tuning: tokens, timeout, temperature, readiness threshold, prompt length. |
+| `COACH_GENERATOR_*` | Question generation: the timeout for MCQs and recall cards, and the temperature and prompt length for recall cards. |
 | `ADMIN_RESET_TOKEN` | Confirmation token for `npm run reset:practice-history`. |
 
 AI Completion also opens a live coaching WebSocket while a recall answer is being typed or reviewed after submission. The browser connects to `/api/coach/live-coaching`; the backend uses `COACH_OPENAI_API_KEY` (or `OPENAI_API_KEY`). The coaching prompt is in `backend/app/services/live_coach_service.py`, and the panel is in `src/LiveAiCoach.tsx`.
@@ -60,12 +60,13 @@ AI Completion also opens a live coaching WebSocket while a recall answer is bein
 React pages ──► FastAPI endpoints ──► services ──► domain / core ──► repositories ──► Postgres
                                          │
                                          ├──► Jev (grading, /admin "Try it")
-                                         └──► LLM providers (drill generation, recall grading)
+                                         └──► LLM providers (question generation, feedback)
 ```
 
 - Every answer goes to `POST /api/attempts`, and **one grading pipeline** handles every modality. Only the per-modality context builder (which loads the stored item) and the modality's signals differ. The result is stored as one `submission` row.
 - **Signals and settings live in the database** and are read on every submission, so a save in `/admin` applies to the next answer with no restart. Signals are archived, never deleted; every change is versioned and logged.
-- **Recall signal specs** live in `backend/app/core/signal_catalog.py` and are reseeded at startup.
+- **Default signals** are defined in `backend/app/core/signals/` and seeded from there; after that, `/admin` owns them.
+- **Generated questions** (recall cards, MCQs, microdrills, Ladder rungs) each have one generator in `backend/app/core/generator/`, all built on one base class. See [Generating questions](docs/backend-architecture.md#generating-questions).
 - The schema is managed by **Alembic** with raw-SQL revisions in `backend/app/migrations/versions/`. The backend runs `alembic upgrade head` at startup (under a Postgres advisory lock), then seeds the catalog only when its code changed (a hash in `seed_state`). New schema change: `cd backend && alembic revision -m "..." --rev-id <next>`, then restart or `alembic upgrade head`. Details in [docs/database-schema.md](docs/database-schema.md#migrations).
 
 Docs ([index](docs/README.md)):
@@ -77,7 +78,8 @@ Docs ([index](docs/README.md)):
 | [docs/backend-architecture.md](docs/backend-architecture.md) | Layers and enforced rules, where new code goes, module map, request paths |
 | [docs/frontend.md](docs/frontend.md) | Pages, URL parameters, stored settings, the practice flow engine, test helpers |
 | [docs/database-schema.md](docs/database-schema.md) | ER diagram, content rules, what a stored evaluation holds |
-| [docs/history.md](docs/history.md) | The major changes and what they replaced |
+| [docs/decisions/](docs/decisions/README.md) | Why each design was chosen, one record per decision |
+| [docs/history.md](docs/history.md) | Major changes before the decision records began, and what they replaced |
 
 ### Backend layering rules
 

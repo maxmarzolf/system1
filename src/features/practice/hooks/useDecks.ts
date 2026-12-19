@@ -68,7 +68,7 @@ export function useRecallDeck(
   const { focusedTagSlug, focusedPatternSlug, requestedPlaylist, requestedQuestionType } = focus
   const queryKey = [
     'practice-deck', 'recall', requestedQuestionType, focusedPatternSlug, focusedTagSlug,
-    focus.requestedSkillMapSignature, focus.requestedTemplateMode, googlePlaylistOrder, llmProvider, coreFamiliesOnly,
+    focus.requestedSkillMapSignature, googlePlaylistOrder, llmProvider, coreFamiliesOnly,
     coreFamiliesOnly ? selectedCoreFamilies.join(',') : '',
   ]
 
@@ -77,8 +77,6 @@ export function useRecallDeck(
       questionType: requestedQuestionType,
       count: focus.requestedSkillMap.length,
       skillMap: focus.requestedSkillMap,
-      templateMode: focus.requestedTemplateMode,
-      templateTargets: focus.requestedTemplateTargets,
       llmProvider,
     }
     try {
@@ -93,9 +91,10 @@ export function useRecallDeck(
       const streamed = await requestSkillMapDrillsStream(body, (drill) => {
         if (signal.aborted) return
         queryClient.setQueryData<DeckResult<Flashcard>>(key, (previous) => ({ drills: [...(previous?.drills ?? []), drill], error: '' }))
-      })
+      }, signal)
       return { drills: streamed.drills, error: '' }
-    } catch {
+    } catch (streamError) {
+      if (signal.aborted) throw streamError
       if (requestedPlaylist?.staticDeck) return { drills: [], error: 'Static playlist is unavailable right now.' }
       if (!requestedPlaylist && coreFamiliesOnly) return { drills: [], error: 'Core algorithm cards are unavailable right now.' }
       try {
@@ -125,7 +124,7 @@ export function useMultipleChoiceDeck(
   questionType: string,
 ): Deck<MultipleChoiceCard> {
   return useDeck<MultipleChoiceCard>(
-    ['practice-deck', 'mcq', requestId, questionType, request?.count, request?.flowMode, request?.difficulty, request?.llmProvider],
+    ['practice-deck', 'mcq', requestId, questionType, request?.count, request?.difficulty, request?.llmProvider],
     request !== null,
     () => generateMultipleChoice(request!, 'Multiple choice generation is unavailable right now.'),
   )

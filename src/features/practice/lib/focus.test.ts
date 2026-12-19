@@ -17,8 +17,6 @@ describe('resolvePracticeFocus', () => {
     const result = focus('')
     expect(result.requestedQuestionType).toBe('skill-map')
     expect(result.requestedSkillMap).toBe(skillMap)
-    expect(result.requestedTemplateMode).toBe('algorithm')
-    expect(Object.keys(result.requestedTemplateTargets)).toEqual(['sliding-window', 'binary-search'])
   })
 
   it('narrows a focused pattern to its algorithm', () => {

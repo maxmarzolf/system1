@@ -14,6 +14,7 @@ from app.services import (
     admin_service,
     coach_orchestration_service,
     problem_practice_service,
+    recall_service,
     signal_admin_service,
 )
 from app.services.read_models import history, overview
@@ -76,7 +77,7 @@ def test_coach_routes_reach_their_services(client, monkeypatch) -> None:
         "coach_session_plan",
         returns({"headline": "h", "focusTheme": "f", "warmup": "w", "mainSet": "m", "cooldown": "c", "note": "n"}),
     )
-    monkeypatch.setattr(coach_orchestration_service, "coach_skill_map_drills", returns(DRILLS))
+    monkeypatch.setattr(recall_service, "generate_recall_deck", returns(DRILLS))
     monkeypatch.setattr(problem_practice_service, "problem_drills_for_algorithm", returns(DRILLS))
     monkeypatch.setattr(problem_practice_service, "static_playlist_drills", returns(DRILLS))
 

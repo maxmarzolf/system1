@@ -1,7 +1,5 @@
 import type { TemplateMode } from './types'
 
-export const TEMPLATE_MODE_ORDER: TemplateMode[] = ['algorithm']
-export const DEFAULT_TEMPLATE_MODES: TemplateMode[] = ['algorithm']
 export const TEMPLATE_MODE_LABELS: Record<TemplateMode, string> = {
   algorithm: 'Algorithm',
 }

@@ -1,9 +1,7 @@
 import type { FlowGenerationContext, FlowStage, SubmissionModality } from '../flow/practiceFlow'
 import type { SkillMapNode } from '@/shared/data/skill-map'
-import type { McqFlowMode } from '@/api/queries'
 import type { SubmitResponse } from '@/shared/evaluation/evaluation'
 
-export type McqSourceMode = 'algorithm' | 'skill-map' | 'card'
 
 export type Flashcard = {
   id: string
@@ -11,8 +9,8 @@ export type Flashcard = {
   difficulty: 'Easy' | 'Med.' | 'Hard'
   prompt: string
   explanation?: string
-  templatePrompts?: Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>
-  templateTargets?: Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>
+  templatePrompts?: Partial<Record<TemplateMode | HelperLayer, string>>
+  templateTargets?: Partial<Record<TemplateMode | HelperLayer, string>>
   solution: string
   missing: string
   hint: string
@@ -91,8 +89,6 @@ export const emptySkillMapCard: Flashcard = {
 
 export type TemplateMode = 'algorithm'
 export type HelperLayer = 'inline'
-export type CoreShapeLayer = 'coreShape'
-export type RecallTargetMode = TemplateMode | CoreShapeLayer
 export type SupportLayer = 'none' | 'ghost-reps'
 export type InlineLens = 'pattern' | 'plainEnglish' | 'why' | 'transfer' | 'debug'
 
@@ -152,19 +148,14 @@ export type SkillMapDrillsRequest = {
   questionType: string
   count: number
   skillMap: SkillMapNode[]
-  templateMode: TemplateMode
-  templateTargets: Record<string, Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>>
   llmProvider: string
 }
 
 export type MultipleChoiceDrillsRequest = {
   questionType: string
   count: number
-  skillMap: SkillMapNode[]
   difficulty: MultipleChoiceDifficulty
-  sourceMode: McqSourceMode
-  flowMode: McqFlowMode
-  specimen?: MultipleChoiceSpecimenContext
+  specimen: MultipleChoiceSpecimenContext
   llmProvider: string
 }
 

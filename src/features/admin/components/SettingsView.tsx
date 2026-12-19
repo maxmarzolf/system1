@@ -130,9 +130,6 @@ export function SettingsView() {
             </fieldset>
             <NumberControl label="MCQs per set" min={1} max={30} value={value.mcqQuestionCount}
               onChange={(mcqQuestionCount) => set({ ...value, mcqQuestionCount })} />
-            <SelectControl label="MCQ order" value={value.mcqFlowMode}
-              options={[{ value: 'random', label: 'Balanced random (parallel, fastest)' }, { value: 'progressive', label: 'Socratic chain' }]}
-              onChange={(mcqFlowMode) => set({ ...value, mcqFlowMode })} />
             <SelectControl label="Google playlist order" value={value.playlistOrder}
               options={[
                 { value: 'mastery', label: 'Mastery' }, { value: 'curated', label: 'Curated' }, { value: 'google-15', label: 'Google 15' },

@@ -23,9 +23,9 @@ from app.models import (
     SkillMapDrillsRequest,
     SkillMapDrillsResponse,
 )
-from app.services import inline_completion_service, live_coach_service, micro_drill_service, sliding_window_ladder_service
+from app.services import inline_completion_service, live_coach_service, micro_drill_service, multiple_choice_service, sliding_window_ladder_service
 from app.services import coach_orchestration_service, flow_control, history_service
-from app.services import problem_practice_service, target_adaptation_service
+from app.services import problem_practice_service, recall_service, target_adaptation_service
 
 router = APIRouter(prefix="/api/coach", tags=["coach"])
 
@@ -67,12 +67,12 @@ async def coach_flow_control(body: FlowControlRequest):
 
 @router.post("/skill-map-drills", response_model=SkillMapDrillsResponse)
 async def coach_skill_map_drills(body: SkillMapDrillsRequest):
-    return await coach_orchestration_service.coach_skill_map_drills(body)
+    return await recall_service.generate_recall_deck(body)
 
 
 @router.post("/skill-map-drills-stream")
 async def coach_skill_map_drills_stream(body: SkillMapDrillsRequest):
-    stream = await coach_orchestration_service.coach_skill_map_drills_stream(body)
+    stream = await recall_service.stream_recall_deck(body)
     return StreamingResponse(stream, media_type="text/event-stream")
 
 
@@ -108,23 +108,17 @@ async def coach_static_playlist_drills(
 
 @router.post("/multiple-choice-drills", response_model=MultipleChoiceDrillsResponse)
 async def coach_multiple_choice_drills(body: MultipleChoiceDrillsRequest):
-    return await coach_orchestration_service.coach_multiple_choice_drills(body)
+    return await multiple_choice_service.generate_multiple_choice_drills(body)
 
 
 @router.post("/micro-drill", response_model=FlowMicroDrillResponse)
 async def coach_micro_drill(body: FlowMicroDrillRequest):
-    try:
-        return await micro_drill_service.generate_flow_micro_drill(body)
-    except micro_drill_service.MicroDrillGenerationError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+    return await micro_drill_service.generate_flow_micro_drill(body)
 
 
 @router.post("/sliding-window-ladder", response_model=SlidingWindowLadderResponse)
 async def coach_sliding_window_ladder(body: SlidingWindowLadderRequest):
-    try:
-        return await sliding_window_ladder_service.generate_ladder_question(body)
-    except sliding_window_ladder_service.LadderGenerationError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+    return await sliding_window_ladder_service.generate_ladder_question(body)
 
 
 @router.post("/adapt-target", response_model=AdaptTargetResponse)

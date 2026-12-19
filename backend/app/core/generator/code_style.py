@@ -274,23 +274,3 @@ def apply_specimen_tuning_to_target(target: str, raw_tuning: Any) -> str:
     if tuning["comments"] == "omit":
         styled = _normalize_python_snippet_display(styled)
     return styled.strip()
-
-
-def specimen_style_prompt(raw_tuning: Any) -> str:
-    tuning = normalize_specimen_tuning(raw_tuning)
-    type_hint_rule = (
-        "Use simple Python type hints on function parameters and returns."
-        if tuning["typeHints"] == "include"
-        else "Do not include Python type hints or return annotations."
-    )
-    comment_rule = (
-        "Use at most two short '#' comments only when they clarify an invariant."
-        if tuning["comments"] == "brief"
-        else "Do not include '#' comments inside the specimen code."
-    )
-    variable_rule = {
-        "concise": "Use concise conventional pattern names such as l, r, cnt, and best when they aid recall.",
-        "descriptive": "Use explicit names such as left, right, value, counts, and best_length; avoid one-letter data variables.",
-        "readable": "Use readable interview names: prefer val over x for element values, keep left/right or l/r when conventional, and avoid unclear one-letter data variables.",
-    }[tuning["variableNames"]]
-    return f"Specimen code style: {type_hint_rule} {comment_rule} {variable_rule}"

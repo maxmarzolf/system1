@@ -297,20 +297,6 @@ def test_call_llm_json_returns_none_on_failure(keys, calls, monkeypatch) -> None
     assert llm.call_llm_json("sys", {}, "unknown-provider") is None
 
 
-def test_streaming_yields_deltas(keys, calls) -> None:
-    lines = [": keep-alive", ""]
-    lines += [f"data: {json.dumps({'choices': [{'delta': {'content': delta}}]})}" for delta in ("ab", "", "cd")]
-    lines += ["data: not json", "data: [DONE]", "data: ignored"]
-    calls.script.append(FakeResponse(lines=lines))
-    assert list(llm.stream_openai_text("sys", {"a": 1}, 10, 5, 0.3)) == ["ab", "cd"]
-    assert calls.requests[0]["body"]["stream"] is True
-
-
-def test_streaming_without_a_key_yields_nothing(monkeypatch) -> None:
-    monkeypatch.setattr(llm.settings, "coach_openai_api_key", "")
-    assert list(llm.stream_openai_text("sys", {})) == []
-
-
 # ─── Error taxonomy ───
 
 

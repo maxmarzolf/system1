@@ -1,23 +1,10 @@
-"""Inline decision notes and core-shape/inline template targets."""
+"""Notes beside each line of a recall target, for the Inline helper."""
 
 from __future__ import annotations
 
 import re
-from typing import Any
 
-from app.core.generator.types import INLINE_NOTE_COLUMN
-from app.core.generator.code_style import (
-    apply_variable_name_style,
-    normalize_specimen_tuning,
-    strip_python_type_hints,
-)
-
-
-def entry_point_from_template_target(template_mode: str, target: str) -> str:
-    lines = str(target or "").replace("\r\n", "\n").split("\n")
-    first_line = next((line.strip() for line in lines if line.strip()), "")
-    match = re.match(r"def\s+([A-Za-z_]\w*)\s*\(([^)]*)\):", first_line)
-    return f"{match.group(1)}({match.group(2)})" if match else ""
+INLINE_NOTE_COLUMN = 48
 
 
 def _shorten_annotation_note(value: str, max_words: int = 16) -> str:
@@ -286,57 +273,3 @@ def normalize_inline_template_target(pattern_slug: str, raw_target: str) -> str:
         else:
             output.insert(0, _append_aligned_note("", _inline_decision_note_for_pattern(pattern_slug)))
     return "\n".join(output).strip()
-
-
-def _strip_inline_annotation_notes(code: str) -> str:
-    lines = []
-    for line in str(code or "").replace("\r\n", "\n").split("\n"):
-        if re.match(rf"^\s{{{INLINE_NOTE_COLUMN},}}\S", line):
-            continue
-        match = re.match(r"^(.*?\S)(\s{6,})(\S.*)$", line)
-        if match:
-            lines.append(match.group(1).rstrip())
-        else:
-            lines.append(line.rstrip())
-    return "\n".join(lines).strip()
-
-
-def apply_core_shape_tuning_to_target(target: str, raw_tuning: Any) -> str:
-    tuning = normalize_specimen_tuning(raw_tuning)
-    styled = str(target or "").replace("\r\n", "\n").strip()
-    if tuning["typeHints"] == "omit":
-        styled = strip_python_type_hints(styled)
-    styled = apply_variable_name_style(styled, tuning["variableNames"])
-    return styled.strip()
-
-
-def _extract_nested_helper_target(algorithm_target: str) -> str:
-    lines = str(algorithm_target or "").replace("\r\n", "\n").strip().split("\n")
-    for start, line in enumerate(lines):
-        match = re.match(r"^(\s*)def\s+(dfs|backtrack|search|helper)\s*\(", line)
-        if not match or not match.group(1):
-            continue
-        base_indent = len(match.group(1))
-        block = [line]
-        for next_line in lines[start + 1 :]:
-            stripped = next_line.strip()
-            indent = len(next_line) - len(next_line.lstrip())
-            if stripped and indent <= base_indent:
-                break
-            block.append(next_line)
-        dedented = [
-            block_line[base_indent:] if len(block_line) >= base_indent else block_line.lstrip()
-            for block_line in block
-        ]
-        helper = "\n".join(dedented).strip()
-        helper = re.sub(r"\blen\((items|nums|arr|values|candidates|choices|s)\)", "n", helper)
-        return helper
-    return ""
-
-
-def core_shape_template_target(pattern_slug: str, algorithm_target: str) -> str:
-    if pattern_slug == "backtracking":
-        nested_helper = _extract_nested_helper_target(algorithm_target)
-        if nested_helper:
-            return _strip_inline_annotation_notes(nested_helper)
-    return _strip_inline_annotation_notes(algorithm_target)

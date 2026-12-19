@@ -108,7 +108,8 @@ describe('useRecallDeck', () => {
 })
 
 const mcqRequest = (overrides: Partial<MultipleChoiceDrillsRequest> = {}): MultipleChoiceDrillsRequest => ({
-  questionType: 'skill-map-mcq:card:random', count: 3, skillMap, difficulty: 'Med.', sourceMode: 'card', flowMode: 'random', llmProvider: '', ...overrides,
+  questionType: 'skill-map-mcq', count: 3, difficulty: 'Med.', llmProvider: '',
+  specimen: { cardId: 'c', cardTitle: 'Card', algorithm: 'Sliding Window', prompt: 'p', target: 't', tags: [] }, ...overrides,
 })
 
 describe('multiple-choice decks', () => {
