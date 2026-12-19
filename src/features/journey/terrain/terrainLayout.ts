@@ -1,12 +1,12 @@
 /**
- * Lays daily work activity out on the 3D terrain grid: weeks left-to-right along X,
- * weekdays Sunday-to-Saturday along Z, and submission count rising vertically along Y
+ * Lays daily work activity out on the 3D terrain grid: days in order from the top left, filling
+ * each row (X) before starting the next (Z), and submission count rising vertically along Y
  * on a gently damped square-root curve. Kept free of three.js for testing.
  */
 import {
-  activityWeeks,
   dayWork,
-  monthLabels,
+  monthIndex,
+  shortDate,
   type DailyWorkActivity,
   type DailyWorkAlgorithm,
   type DailyWorkDay,
@@ -17,10 +17,12 @@ export const MIN_COLUMN_HEIGHT = 0.35
 export const MAX_COLUMN_HEIGHT = 6.2
 /** Reference ceiling so a sparse year doesn't turn a 1-submission day into a skyscraper. */
 export const HEIGHT_SCALE_FLOOR = 16
-export const WEEKDAY_ROWS = 7
+/** A row holds between these many days; the number closest to a square overall wins. */
+export const MIN_ROW_DAYS = 15
+export const MAX_ROW_DAYS = 20
 
 export type DailyWorkTile = {
-  /** Calendar slot index (column * 7 + row). */
+  /** Index inside ``tiles``: the day's place in the window, oldest first. */
   slot: number
   /** Index inside ``columns`` when practised, otherwise null. */
   columnIndex: number | null
@@ -28,15 +30,17 @@ export type DailyWorkTile = {
   row: number
   x: number
   z: number
-  day: DailyWorkDay | null
+  day: DailyWorkDay
+  /** Alternates each calendar month, so months stay visible without breaking the rows. */
+  tinted: boolean
   count: number
   slugs: string[]
   height: number
 }
 
 export type DailyWorkTerrainLayout = {
-  weeks: (DailyWorkDay | null)[][]
-  weekCount: number
+  columnCount: number
+  rowCount: number
   width: number
   depth: number
   maxCount: number
@@ -45,7 +49,17 @@ export type DailyWorkTerrainLayout = {
   activeDays: number
   tiles: DailyWorkTile[]
   columns: DailyWorkTile[]
-  months: { week: number; x: number; label: string }[]
+  /** Each row's first date. */
+  rowLabels: { z: number; label: string }[]
+}
+
+/** Days per row that make the whole grid closest to a square. */
+export function rowDays(dayCount: number): number {
+  let best = MIN_ROW_DAYS
+  for (let days = MIN_ROW_DAYS + 1; days <= MAX_ROW_DAYS; days += 1) {
+    if (Math.abs(dayCount / days - days) < Math.abs(dayCount / best - best)) best = days
+  }
+  return best
 }
 
 /**
@@ -85,7 +99,6 @@ export type FilteredTileWork = {
  * With no algorithms selected, returns the tile's full totals unchanged.
  */
 export function filteredTileWork(tile: DailyWorkTile, selectedAlgorithms: readonly string[]): FilteredTileWork {
-  if (!tile.day) return { count: 0, slugs: [], dimmed: false }
   if (!selectedAlgorithms.length) return { count: tile.count, slugs: tile.slugs, dimmed: false }
   const allowed = new Set(selectedAlgorithms)
   let count = 0
@@ -111,7 +124,7 @@ export function practisedAlgorithms(
   const stats = new Map<string, { submissions: number; days: number }>()
   for (const tile of layout.columns) {
     const seen = new Set<string>()
-    for (const segment of tile.day?.segments ?? []) {
+    for (const segment of tile.day.segments) {
       if (segment.count <= 0) continue
       const entry = stats.get(segment.slug) ?? { submissions: 0, days: 0 }
       entry.submissions += segment.count
@@ -139,80 +152,48 @@ export function practisedAlgorithms(
 }
 
 export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTerrainLayout {
-  const weeks = activityWeeks(activity.days)
-  const weekCount = weeks.length
-  if (!weekCount) {
-    return {
-      weeks,
-      weekCount: 0,
-      width: 0,
-      depth: 0,
-      maxCount: 0,
-      maxHeight: 0,
-      totalSubmissions: 0,
-      activeDays: 0,
-      tiles: [],
-      columns: [],
-      months: [],
-    }
-  }
+  const { days } = activity
+  const columnCount = days.length ? rowDays(days.length) : 0
+  const rowCount = columnCount ? Math.ceil(days.length / columnCount) : 0
+  const work = days.map(dayWork)
+  const maxCount = work.reduce((max, { total }) => Math.max(max, total), 0)
 
-  let maxCount = 0
-  let totalSubmissions = 0
-  let activeDays = 0
-  const workByDate = new Map<string, { total: number; slugs: string[] }>()
-  for (const day of activity.days) {
-    const work = dayWork(day)
-    workByDate.set(day.date, work)
-    if (work.total > 0) {
-      activeDays += 1
-      totalSubmissions += work.total
-      if (work.total > maxCount) maxCount = work.total
-    }
-  }
+  const xOf = (column: number) => (column - (columnCount - 1) / 2) * TILE_PITCH
+  const zOf = (row: number) => (row - (rowCount - 1) / 2) * TILE_PITCH
 
-  const xOf = (column: number) => (column - (weekCount - 1) / 2) * TILE_PITCH
-  const zOf = (row: number) => (row - (WEEKDAY_ROWS - 1) / 2) * TILE_PITCH
-
-  const tiles: DailyWorkTile[] = []
   const columns: DailyWorkTile[] = []
-  for (let column = 0; column < weekCount; column += 1) {
-    for (let row = 0; row < WEEKDAY_ROWS; row += 1) {
-      const slot = column * WEEKDAY_ROWS + row
-      const day = weeks[column]?.[row] ?? null
-      const work = day ? workByDate.get(day.date) : undefined
-      const count = work?.total ?? 0
-      const slugs = work?.slugs ?? []
-      const height = columnHeight(count, maxCount)
-      const columnIndex = count > 0 ? columns.length : null
-      const tile: DailyWorkTile = {
-        slot,
-        columnIndex,
-        column,
-        row,
-        x: xOf(column),
-        z: zOf(row),
-        day,
-        count,
-        slugs,
-        height,
-      }
-      tiles.push(tile)
-      if (count > 0) columns.push(tile)
+  const tiles = days.map((day, slot): DailyWorkTile => {
+    const column = slot % columnCount
+    const row = Math.floor(slot / columnCount)
+    const { total: count, slugs } = work[slot]
+    const tile: DailyWorkTile = {
+      slot,
+      columnIndex: count > 0 ? columns.length : null,
+      column,
+      row,
+      x: xOf(column),
+      z: zOf(row),
+      day,
+      tinted: monthIndex(day.date) % 2 === 1,
+      count,
+      slugs,
+      height: columnHeight(count, maxCount),
     }
-  }
+    if (count > 0) columns.push(tile)
+    return tile
+  })
 
   return {
-    weeks,
-    weekCount,
-    width: weekCount * TILE_PITCH,
-    depth: WEEKDAY_ROWS * TILE_PITCH,
+    columnCount,
+    rowCount,
+    width: columnCount * TILE_PITCH,
+    depth: rowCount * TILE_PITCH,
     maxCount,
     maxHeight: columnHeight(maxCount, maxCount),
-    totalSubmissions,
-    activeDays,
+    totalSubmissions: work.reduce((sum, { total }) => sum + total, 0),
+    activeDays: columns.length,
     tiles,
     columns,
-    months: monthLabels(weeks).map(({ week, label }) => ({ week, x: xOf(week), label })),
+    rowLabels: tiles.filter((tile) => tile.column === 0).map((tile) => ({ z: tile.z, label: shortDate(tile.day.date) })),
   }
 }
