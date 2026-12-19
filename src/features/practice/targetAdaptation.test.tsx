@@ -26,6 +26,19 @@ const PATH_SUM_CARD = {
   tags: ['skill-map', 'core-algorithm', 'trees'],
 }
 
+/**
+ * The text of the mounted editor. CodeMirror mounts in an effect just after the panel's label is
+ * on the page, so wait for the editor itself; its text is right from the moment it mounts.
+ */
+const mountedEditorText = async () => {
+  const content = await waitFor(() => {
+    const element = document.querySelector('.cm-content')
+    expect(element).not.toBeNull()
+    return element!
+  }, SLOW)
+  return content.textContent
+}
+
 const ADAPTED_PATH_SUM = PATH_SUM_CARD.solution.replaceAll('tree_has_path_sum', 'root_path_sum')
 
 describe('learner target adaptation in ghost reps', () => {
@@ -100,6 +113,7 @@ describe('learner target adaptation in ghost reps', () => {
     )
 
     await screen.findByText('Type the full algorithm from memory', undefined, SLOW)
+    expect(await mountedEditorText()).not.toContain('def ')
     typeCode([
       'def root_path_sum(root, target):',
       '    if not root:',
@@ -116,7 +130,7 @@ describe('learner target adaptation in ghost reps', () => {
 
     // Only lines 5 and 6 should be targeted (line 1 with def root_path_sum stays prefilled).
     expect(await screen.findByText('Type only the 2 targeted lines from memory', undefined, SLOW)).toBeInTheDocument()
-    const editorText = document.querySelector('.cm-content')?.textContent ?? ''
+    const editorText = await mountedEditorText()
     expect(editorText).toContain('def root_path_sum(root, target):')
     expect(editorText).not.toContain('def tree_has_path_sum')
     expect(editorText).toContain('root_path_sum(root.left, target - root.val)')
