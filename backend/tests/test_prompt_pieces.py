@@ -5,16 +5,14 @@ from __future__ import annotations
 import pytest
 
 from app.contracts.coaching import (
-    FlowMicroDrillRequest,
     MultipleChoiceDrillsRequest,
     MultipleChoiceSpecimenContext,
     MultipleChoiceSpecimenFocus,
     MultipleChoiceSpecimenFocusLine,
     SkillMapDrillsRequest,
     SkillMapNode,
-    SlidingWindowLadderRequest,
 )
-from app.core.generator import ladder, mcq, microdrill, recall
+from app.core.generator import mcq, recall
 from app.core.generator.prompt_pieces import fill, placeholders, render
 
 NODE = SkillMapNode(algorithm="Sliding Window", skills=["fixed window"])
@@ -53,23 +51,10 @@ def _recall_prompts() -> list[str]:
     ]
 
 
-def _microdrill_prompts() -> list[str]:
-    return [microdrill.system_prompt(FlowMicroDrillRequest(cardTitle="W", prompt="p", target="t"))]
-
-
-def _ladder_prompts() -> list[str]:
-    return [
-        ladder.system_prompt(SlidingWindowLadderRequest(cardTitle="W", technique=technique, rungIndex=index, rep=1), retry=retry)
-        for technique in ("fixed", "variable") for index in range(5) for retry in (False, True)
-    ]
-
-
 # Each generator, the prompts it can build, and the placeholders it fills.
 GENERATORS = {
     "recall": (recall.PIECES, _recall_prompts, {"prompt_words", "template_prompt_min_words", "specimen_style"}),
     "mcq": (mcq.PIECES, _mcq_prompts, {"fields", "angle"}),
-    "microdrill": (microdrill.PIECES, _microdrill_prompts, set()),
-    "ladder": (ladder.PIECES, _ladder_prompts, {"technique", "rung_title", "contract"}),
 }
 
 
@@ -85,7 +70,7 @@ def test_prompts_are_made_of_pieces_only(name, monkeypatch) -> None:
     """Each prompt is exactly what ``render`` made from the generator's pieces: the code adds no
     prose of its own. Across the sample requests, every piece is used (no dead text)."""
     pieces, prompts, _filled = GENERATORS[name]
-    module = {"recall": recall, "mcq": mcq, "microdrill": microdrill, "ladder": ladder}[name]
+    module = {"recall": recall, "mcq": mcq}[name]
     rendered: list[str] = []
     used: set[str] = set()
 

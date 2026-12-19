@@ -1,0 +1,61 @@
+# Design decisions
+
+Why the code is designed the way it is. Each file is an Architecture Decision Record (ADR) in the [MADR](https://adr.github.io/madr/) format: one decision, the problem behind it, the options we considered, and what we accepted by choosing one.
+
+The other docs describe *what* the system does now. Read these before changing a design, so a choice isn't undone without knowing its reason. Design changes from before these records are in [history.md](../history.md).
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-record-design-decisions.md) | Record design decisions as ADRs | accepted |
+| [0002](0002-question-generator-base-class.md) | Every question generator extends one base class | accepted |
+| [0003](0003-three-section-prompts.md) | A prompt is three fixed sections; what varies goes in the payload | accepted |
+| [0004](0004-reply-model-defines-output.md) | One reply model defines the output shape, for the prompt and the check | accepted |
+| [0005](0005-stub-user-context.md) | The user context is a typed stub that looks nothing up | accepted |
+
+## Rules
+
+- **Every change includes this step, in the same commit as the code.** If it makes a design decision, add a record. If it changes an earlier decision, add a record that supersedes the old one. A change with no design decision (a typo, a small bug fix) adds none.
+- **What counts:** a choice someone could reasonably have made differently and that later code has to live with. Module boundaries, data shapes, removed features and rules other code must follow all count.
+- **Don't rewrite the reasoning of an accepted record.** Set its status to `superseded by NNNN` and write a new one. Fixing links and typos is fine.
+- **Name files** `NNNN-short-title.md`, numbered in order, and add a row to the table above. `backend/tests/test_decision_records.py` checks the format, the index and the links.
+
+## Template
+
+```markdown
+---
+status: accepted
+date: YYYY-MM-DD
+---
+
+# The decision, as a short sentence
+
+## Context and Problem Statement
+
+What was wrong or missing, with evidence.
+
+## Decision Drivers
+
+- What the choice had to satisfy
+
+## Considered Options
+
+- The chosen option
+- Each real alternative
+
+## Decision Outcome
+
+Chosen: **the option**, because …
+
+### Consequences
+
+- Good: …
+- Bad: …
+
+### Confirmation
+
+The test, lint rule or review step that shows the decision is being followed.
+
+## More Information
+
+Links to the code and related records.
+```

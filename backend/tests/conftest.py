@@ -110,3 +110,37 @@ def llm_drills_payload() -> dict:
             },
         ]
     }
+
+
+class ModelReplies:
+    """Stands in for the model: answers each call from ``queue`` (the last reply repeats) or with
+    ``answer(system_prompt, payload)``, and records every call."""
+
+    def __init__(self) -> None:
+        self.queue: list = []
+        self.answer = None
+        self.calls: list[dict] = []
+
+    def __call__(self, system_prompt, payload, provider, call):
+        self.calls.append({"prompt": system_prompt, "payload": payload, "provider": provider, "call": call})
+        if self.answer is not None:
+            return self.answer(system_prompt, payload)
+        reply = self.queue.pop(0) if len(self.queue) > 1 else (self.queue[0] if self.queue else None)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+@pytest.fixture
+def model(monkeypatch) -> ModelReplies:
+    """Question generators call this instead of a provider, with no waiting between retries.
+
+    Only OpenAI has a key, unless a test changes ``question_generation.llm_provider_available``."""
+    from app.core.generator import base
+    from app.services import question_generation
+
+    replies = ModelReplies()
+    monkeypatch.setattr(base, "call_llm_json_with", replies)
+    monkeypatch.setattr(base.QuestionGenerator, "retry_delays_seconds", (0.0, 0.0))
+    monkeypatch.setattr(question_generation, "llm_provider_available", lambda provider: provider == "openai")
+    return replies

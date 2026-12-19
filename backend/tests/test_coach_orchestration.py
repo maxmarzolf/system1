@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as app_main
+from app.contracts.errors import GenerationError
 from app.core.llm import LlmUnavailableError
 from app.main import create_app
 from app.models import (
@@ -266,13 +267,13 @@ def test_stream_endpoint_returns_event_stream(client, monkeypatch, skill_map_req
         (
             "/api/coach/micro-drill",
             (micro_drill_service, "generate_flow_micro_drill"),
-            micro_drill_service.MicroDrillGenerationError("down"),
+            GenerationError("down"),
             503,
         ),
         (
             "/api/coach/sliding-window-ladder",
             (sliding_window_ladder_service, "generate_ladder_question"),
-            sliding_window_ladder_service.LadderGenerationError("down"),
+            GenerationError("down"),
             503,
         ),
     ],

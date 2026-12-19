@@ -77,7 +77,8 @@ Docs ([index](docs/README.md)):
 | [docs/backend-architecture.md](docs/backend-architecture.md) | Layers and enforced rules, where new code goes, module map, request paths |
 | [docs/frontend.md](docs/frontend.md) | Pages, URL parameters, stored settings, the practice flow engine, test helpers |
 | [docs/database-schema.md](docs/database-schema.md) | ER diagram, content rules, what a stored evaluation holds |
-| [docs/history.md](docs/history.md) | The major changes and what they replaced |
+| [docs/decisions/](docs/decisions/README.md) | Why each design was chosen, one record per decision |
+| [docs/history.md](docs/history.md) | Major changes before the decision records began, and what they replaced |
 
 ### Backend layering rules
 

@@ -14,10 +14,6 @@ from app.contracts.coaching import SkillMapDrillsRequest, SkillMapNode, Template
 INLINE_NOTE_COLUMN = 48
 
 
-class GenerationError(RuntimeError):
-    """A question generator got no usable reply; the message is safe to show the learner."""
-
-
 TEMPLATE_MODE_ORDER = (
     TemplateMode.algorithm.value,
 )

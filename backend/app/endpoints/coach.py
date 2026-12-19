@@ -110,15 +110,9 @@ async def coach_multiple_choice_drills(body: MultipleChoiceDrillsRequest):
 
 @router.post("/micro-drill", response_model=FlowMicroDrillResponse)
 async def coach_micro_drill(body: FlowMicroDrillRequest):
-    try:
-        return await micro_drill_service.generate_flow_micro_drill(body)
-    except micro_drill_service.MicroDrillGenerationError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+    return await micro_drill_service.generate_flow_micro_drill(body)
 
 
 @router.post("/sliding-window-ladder", response_model=SlidingWindowLadderResponse)
 async def coach_sliding_window_ladder(body: SlidingWindowLadderRequest):
-    try:
-        return await sliding_window_ladder_service.generate_ladder_question(body)
-    except sliding_window_ladder_service.LadderGenerationError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+    return await sliding_window_ladder_service.generate_ladder_question(body)

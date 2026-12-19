@@ -15,6 +15,10 @@ class LlmUnavailableError(RuntimeError):
         self.retryable = retryable
 
 
+class GenerationError(RuntimeError):
+    """A question couldn't be generated. The message is safe to show the learner. Becomes a 503."""
+
+
 PROVIDER_LABELS = {"claude": "Claude", "gemma": "Gemma"}
 
 

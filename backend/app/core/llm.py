@@ -606,17 +606,22 @@ async def complete_json_with_fallback(
     *,
     call_json: CallJson = call_llm_json_with,
     retry_delays_seconds: Sequence[float] = (0.4, 0.8),
+    retry_note: str = "",
     label: str = "LLM request",
 ) -> tuple[T, str] | None:
     """Try each provider in order, retrying after each delay, until ``accept`` turns a reply into
-    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent."""
+    a value. ``(value, provider)``, or ``None`` when every provider and retry is spent.
+    ``retry_note`` is added to the prompt after a reply that ``accept`` rejected."""
     for provider in providers:
+        prompt = system_prompt
         attempts = len(retry_delays_seconds) + 1
         for attempt in range(attempts):
-            reply = await asyncio.to_thread(call_json, system_prompt, user_payload, provider, call)
+            reply = await asyncio.to_thread(call_json, prompt, user_payload, provider, call)
             value = accept(reply) if isinstance(reply, dict) else None
             if value is not None:
                 return value, provider
+            if isinstance(reply, dict) and retry_note:
+                prompt = f"{system_prompt}\n\n{retry_note}"
             logger.warning("%s: invalid or empty reply from %s (attempt %s/%s).", label, llm_provider_label(provider), attempt + 1, attempts)
             if attempt < len(retry_delays_seconds):
                 await asyncio.sleep(retry_delays_seconds[attempt])

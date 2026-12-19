@@ -6,8 +6,8 @@ import pytest
 
 from app.core.signals import registry as signal_registry
 from app.core.llm import LlmUnavailableError
-from app.models import AttemptCreate, FlowMicroDrillRequest, InlineCompletionRequest, MultipleChoiceDrillsRequest
-from app.services import app_settings_service, drill_generation_service, inline_completion_service, micro_drill_service
+from app.models import AttemptCreate, InlineCompletionRequest, MultipleChoiceDrillsRequest
+from app.services import app_settings_service, drill_generation_service, inline_completion_service
 
 
 @pytest.fixture(autouse=True)
@@ -99,15 +99,3 @@ async def test_inline_completion_wraps_provider_crashes(completion_llm) -> None:
     completion_llm["error"] = RuntimeError("socket closed")
     with pytest.raises(inline_completion_service.InlineCompletionGenerationError):
         await inline_completion_service.generate_inline_completion(InlineCompletionRequest(prefix="x", suffix=""))
-
-
-async def test_micro_drill_wraps_provider_crashes(monkeypatch) -> None:
-    monkeypatch.setattr(micro_drill_service, "resolve_available_llm_provider", lambda requested: "openai")
-    monkeypatch.setattr(micro_drill_service, "llm_provider_available", lambda provider: True)
-
-    def crash(*_args):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(micro_drill_service, "call_llm_json_with", crash)
-    with pytest.raises(micro_drill_service.MicroDrillGenerationError, match="failed"):
-        await micro_drill_service.generate_flow_micro_drill(FlowMicroDrillRequest(cardTitle="t", prompt="p", target="x"))

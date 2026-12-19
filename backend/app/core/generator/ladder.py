@@ -1,28 +1,19 @@
-"""Ladder generation: one Sliding Window Ladder rung as a write-the-function question.
-
-Everything about asking the model for a rung lives here: the rungs themselves (:data:`RUNGS`,
-curriculum the prompt is filled from), the prompt text (:data:`PIECES`), the payload, the call
-settings and the check on the reply (:func:`parse`). Storing the question and the API response
-stay in :mod:`app.services.sliding_window_ladder_service`.
-
-A draft that is unusable or repeats a recent question is asked for once more, with the
-``retry`` piece added to the prompt.
-"""
+"""Sliding Window Ladder generation: one write-the-function question for a rung."""
 
 from __future__ import annotations
 
 import ast
-import asyncio
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+
+from pydantic import BaseModel, Field
 
 from app.contracts.coaching import SlidingWindowLadderRequest
-from app.core.generator import common
-from app.core.generator.prompt_pieces import Pieces, render
-from app.core.generator.types import GenerationError
-from app.core.llm import CallJson, LlmCall, call_llm_json_with
+from app.core.generator.base import QuestionGenerator
+from app.core.generator.inputs import CardSubject, GenerationInput, LearnerAttempt, UserContext
+from app.core.generator.prompt import GeneratorPrompt
+from app.core.llm import LlmCall
 
+# The curriculum: each technique's rungs, as (title, contract). Sent to the model in `task`.
 RUNGS = {
     "fixed": (
         ("Add window state", "Write a complete tiny function that adds one entering value to a rolling sum or frequency map. Handle a previously unseen key when using counts."),
@@ -40,58 +31,38 @@ RUNGS = {
     ),
 }
 
-PIECES: Pieces = {
-    **common.PIECES,
-    "role": "You write one Python coding question for a Sliding Window Ladder.",
-    "anchor": "The current card anchors the algorithm and technique, but this is a transferable exercise, not a copy of the card solution.",
-    "rung": "Technique: {technique} window. Current rung: {rung_title}. Contract: {contract}",
-    "shape": "Return strict JSON with question, starterCode, and solution.",
-    "rep": (
-        "Rewrite the task for this new rep: use a fresh concrete scenario, function name, parameters or output requirement, "
-        "while preserving the exact rung skill."
+PROMPT = GeneratorPrompt(
+    question=(
+        "Write one Python coding question for a rung of the Sliding Window Ladder. `task.technique` is the kind of window, "
+        "`task.rungTitle` the rung, and `task.contract` exactly what the learner must write. "
+        "Each rep needs a fresh concrete scenario, function name, and parameters or output requirement, practising the same rung skill. "
+        "Use readable names. Don't mention a timer or time pressure."
     ),
-    "learner": (
-        "Recent attempts show what the learner knows and misses; keep decisions already done well, "
-        "and reinforce a missed decision without switching rungs or repeating a recent question."
+    context=(
+        "The card in `subject` anchors the algorithm and technique, but the question is a transferable exercise, not a copy of the card's solution. "
+        "`learner.recentAttempts` show what the learner knows (`strength`) and misses (`weakness`): reinforce a missed decision, keep what they already do well, "
+        "and don't switch rungs or repeat a recent question."
     ),
-    "question": "The question must explain the function contract, assumptions, and one input/output example without giving code or the solution.",
-    "starter": "starterCode must be a Python function signature, optional docstring, and pass; no implemented logic, no blanks.",
-    "solution": "solution must be the complete correct implementation of that same function signature, 3-35 lines.",
-    "style": "Use readable names, and no Markdown fences.",
-    "no-partial": "Do not include partial solution lines in starterCode. Do not ask for a single missing line.",
-    "no-timer": "Do not use a timer, time pressure, or automatic difficulty change based on elapsed time.",
-    "retry": "The previous draft was incomplete or repeated a recent question. Write a different valid question.",
-}
-PROMPT_KEYS = (
-    "role", "anchor", "common.data-guard", "rung", "shape", "rep", "learner", "question", "starter", "solution", "common.pep8", "style",
-    "no-partial", "no-timer",
+    output=(
+        "`question` explains the function's contract, its assumptions and one input/output example, without giving code or the solution. "
+        "`starterCode` is only a function signature, an optional docstring and `pass`: no logic, no blanks and no partial solution lines. "
+        "`solution` is the complete correct implementation with the same signature, 3 to 35 lines. No Markdown fences."
+    ),
 )
 
-CALL = LlmCall(max_tokens=2400, timeout_seconds=45, temperature=0.5)
-TRIES = 2
+
+class LadderReply(BaseModel):
+    question: str = Field(min_length=1)
+    starterCode: str = Field(min_length=1)
+    solution: str = Field(min_length=1)
 
 
 @dataclass(frozen=True)
-class LadderDraft:
+class LadderQuestion:
     rung_title: str
     question: str
     starter_code: str
     solution: str
-
-
-def rung(request: SlidingWindowLadderRequest) -> tuple[str, str]:
-    """The rung's title and contract."""
-    return RUNGS[request.technique][request.rungIndex]
-
-
-def system_prompt(request: SlidingWindowLadderRequest, *, retry: bool = False) -> str:
-    title, contract = rung(request)
-    keys = PROMPT_KEYS + (("retry",) if retry else ())
-    return render(PIECES, keys, {"technique": request.technique, "rung_title": title, "contract": contract})
-
-
-def payload(request: SlidingWindowLadderRequest) -> dict[str, Any]:
-    return request.model_dump()
 
 
 def _first_function(source: str) -> ast.FunctionDef | None:
@@ -102,61 +73,53 @@ def _first_function(source: str) -> ast.FunctionDef | None:
     return next((node for node in tree.body if isinstance(node, ast.FunctionDef)), None)
 
 
-def _valid_question(raw: Any) -> bool:
-    if not isinstance(raw, dict):
-        return False
-    question = raw.get("question")
-    starter = raw.get("starterCode")
-    solution = raw.get("solution")
-    if not all(isinstance(value, str) and value.strip() for value in (question, starter, solution)):
-        return False
-    if any("```" in value or "___" in value or "{{missing}}" in value for value in (question, starter, solution)):
-        return False
+def _is_docstring(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def _usable_code(starter: str, solution: str) -> bool:
+    """The starter is an empty function, and the solution implements that same function."""
     if len(starter.splitlines()) > 12 or len(solution.splitlines()) > 35:
         return False
-    starter_function = _first_function(starter)
-    solution_function = _first_function(solution)
+    starter_function, solution_function = _first_function(starter), _first_function(solution)
     if starter_function is None or solution_function is None:
         return False
     if starter_function.name != solution_function.name or ast.dump(starter_function.args) != ast.dump(solution_function.args):
         return False
-    starter_body = starter_function.body
-    if not all(
-        isinstance(node, ast.Pass)
-        or (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str))
-        for node in starter_body
-    ):
-        return False
-    if not any(isinstance(node, ast.Pass) for node in starter_body):
+    body = starter_function.body
+    if not all(isinstance(node, ast.Pass) or _is_docstring(node) for node in body) or not any(isinstance(node, ast.Pass) for node in body):
         return False
     return any(not isinstance(node, (ast.Expr, ast.Pass)) for node in solution_function.body)
 
 
-def _repeats_recent(question: str, request: SlidingWindowLadderRequest) -> bool:
+def _repeats_recent(question: str, user: UserContext) -> bool:
     return any(
-        previous.question.strip() and question.strip().casefold().startswith(previous.question.strip().casefold())
-        for previous in request.recentAttempts
+        previous.question.strip() and question.casefold().startswith(previous.question.strip().casefold())
+        for previous in user.recentAttempts
     )
 
 
-def parse(reply: Any, request: SlidingWindowLadderRequest) -> LadderDraft | None:
-    """The reply as a rung question, or ``None`` if it's unusable or repeats a recent question."""
-    if not _valid_question(reply) or _repeats_recent(reply["question"], request):
-        return None
-    return LadderDraft(
-        rung_title=rung(request)[0], question=reply["question"].strip(), starter_code=reply["starterCode"].strip(),
-        solution=reply["solution"].strip(),
+class LadderGenerator(QuestionGenerator[CardSubject, LadderReply, LadderQuestion]):
+    label = "Ladder question"
+    prompt = PROMPT
+    reply_model = LadderReply
+    call = LlmCall(max_tokens=2400, timeout_seconds=45, temperature=0.5)
+
+    def build(self, reply: LadderReply, source: GenerationInput[CardSubject]) -> LadderQuestion | None:
+        question, starter, solution = reply.question.strip(), reply.starterCode.strip(), reply.solution.strip()
+        if not question or any(mark in text for mark in ("```", "___", "{{missing}}") for text in (question, starter, solution)):
+            return None
+        if not _usable_code(starter, solution) or _repeats_recent(question, source.user):
+            return None
+        return LadderQuestion(source.task["rungTitle"], question, starter, solution)
+
+
+def ladder_input(request: SlidingWindowLadderRequest) -> GenerationInput[CardSubject]:
+    title, contract = RUNGS[request.technique][request.rungIndex]
+    return GenerationInput(
+        subject=CardSubject(title=request.cardTitle, prompt=request.cardPrompt, target=request.cardTarget, algorithm="Sliding Window"),
+        task={"technique": request.technique, "rungTitle": title, "contract": contract, "rep": request.rep},
+        user=UserContext(recentAttempts=[
+            LearnerAttempt(modality="ladder", **attempt.model_dump(exclude={"rungIndex"})) for attempt in request.recentAttempts
+        ]),
     )
-
-
-async def generate(
-    request: SlidingWindowLadderRequest, providers: Sequence[str], *, call_json: CallJson = call_llm_json_with
-) -> LadderDraft:
-    """A usable, non-repeated rung question within :data:`TRIES` tries per provider; :class:`GenerationError` if none."""
-    for provider in providers:
-        for attempt in range(TRIES):
-            reply = await asyncio.to_thread(call_json, system_prompt(request, retry=attempt > 0), payload(request), provider, CALL)
-            draft = parse(reply, request)
-            if draft is not None:
-                return draft
-    raise GenerationError("The generated Ladder question was incomplete. Try again.")
