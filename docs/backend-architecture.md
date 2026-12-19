@@ -73,8 +73,8 @@ Top-level modules:
 | Grading (every modality) | `services/evaluation/` (`pipeline`, `context`, `contexts/{mcq,code}`, `jev`, `verdict`, `feedback`), `core/jev/client.py`, `services/jev_gateway.py`, `core/signals/` (`base`, `definitions`, `deterministic`, `spec`, `seed`, `defaults`, one module per modality), `core/code_checks.py`, `core/feedback_writer.py`, `services/signal_registry_service.py`, `domain/feedback_builder.py`. See [grading.md](grading.md) |
 | `/admin` | `services/signal_admin_service.py`, `services/app_settings_service.py`, `domain/signal_definition_rules.py`, `repositories/signal_definition_repository.py`, `repositories/app_setting_repository.py`, `endpoints/admin.py` |
 | Questions | `contracts/question_rows.py` (question tables per modality, `CodeQuestion` and its content hash), `repositories/question_repository.py` (`SUBMISSION_WITH_QUESTION` reader join, `link_question` on write), `repositories/exercise_repository.py` (`microdrill_question` / `ladder_question`, written when generated), `repositories/multiple_choice_repository.py` (`mcq_question`) |
-| Drills | `core/generator/`, one module per generated question type: `recall` (total recall cards; helpers `prompts`, `inline_notes`, `code_style`, `text`), `mcq`, `microdrill`, `ladder`, on the shared `base`, `prompt` and `inputs`; plus `prompt_pieces`, `common` and `types`. See [Generating questions](#generating-questions). The services store and serve them: `services/question_generation.py` (provider choice), `services/drill_generation_service.py` (recall), `services/multiple_choice_service.py`, `services/micro_drill_service.py`, `services/sliding_window_ladder_service.py`. Also `services/problem_practice_service.py` (catalog drills) and `services/inline_completion_service.py` |
-| Coach orchestration | `services/coach_orchestration_service.py` drops switched-off algorithms from a generated recall deck and stores its cards |
+| Drills | `core/generator/`, one module per generated question type: `recall` (total recall cards; helpers `prompts`, `inline_notes`, `code_style`, `text`), `mcq`, `microdrill`, `ladder`, on the shared `base`, `prompt` and `inputs`. See [Generating questions](#generating-questions). The services store and serve them: `services/question_generation.py` (provider choice), `services/recall_service.py`, `services/multiple_choice_service.py`, `services/micro_drill_service.py`, `services/sliding_window_ladder_service.py`. Also `services/problem_practice_service.py` (catalog drills) and `services/inline_completion_service.py` |
+| Coach orchestration | `services/coach_orchestration_service.py` serves the default provider and the session plan |
 | Adaptive flow | `services/flow_control.py` reads saved submissions through `repositories/coach_repository.py` and owns mastery, next modality, next anchor, and generation context |
 | Catalog content | `core/core_algorithm_catalog.py`, `core/core_algorithms.py` and `core/core_meta.py` (answer bank), `core/static_playlists.py`, `core/taxonomy_catalog.py`, `core/taxonomy.py` (slugs and aliases), `services/unified_catalog_service.py`, `services/catalog_service.py` |
 | LLM providers | `core/llm.py`: provider selection, the OpenAI, Claude and Gemma adapters, the error taxonomy, streaming |
@@ -110,7 +110,7 @@ Each generated question type has one module in `core/generator/`. A generator is
 
 | | What it is |
 |---|---|
-| **Input** (`inputs.py`) | `subject` (the card or rung), `task` (our settings for this question) and `user` (a `UserContext`: what we know about the learner, for now only what the request sends) |
+| **Input** (`inputs.py`) | `subject` (the card or rung), `task` (our settings for this question) and `user` (a `UserContext`: what we know about the learner, for now what the request sends, or for recall the pattern's saved progress) |
 | **Prompt** (`prompt.py`) | A `GeneratorPrompt` of three plain-text sections: how to build the question, how to use the context, how to build the output |
 | **Reply model** | A pydantic model of what the model must return. Its JSON schema goes in the prompt, and the reply is validated with it |
 | **`build`** | Checks a schema can't make, then the typed question. `None` rejects the reply |
@@ -122,12 +122,11 @@ Each generated question type has one module in `core/generator/`. A generator is
 | Microdrill | `MicrodrillGenerator` | blanks that don't match the answers, fenced or overlong code, a solution that isn't valid Python |
 | Ladder rung | `LadderGenerator` | a starter with logic in it, a solution with another signature, a repeat of a recent question |
 | MCQ | `McqGenerator` | repeated choices, or an answer that isn't one of the four |
+| Recall card | `RecallGenerator` | a hidden line that isn't exactly one line of the solution, fenced code, a solution that isn't valid Python |
 
-**To add a question type:** write its prompt, reply model, `build` and an input function, and add it to `CASES` in `tests/test_question_generators.py`, which runs the shared tests against every generator. Why it works this way: decisions [0002](decisions/0002-question-generator-base-class.md), [0003](decisions/0003-three-section-prompts.md), [0004](decisions/0004-reply-model-defines-output.md), [0005](decisions/0005-stub-user-context.md), [0006](decisions/0006-one-call-per-question.md) and [0007](decisions/0007-generators-do-not-store.md).
+**To add a question type:** write its prompt, reply model, `build` and an input function, and add it to `CASES` in `tests/test_question_generators.py`, which runs the shared tests against every generator. Why it works this way: decisions [0002](decisions/0002-question-generator-base-class.md), [0003](decisions/0003-three-section-prompts.md), [0004](decisions/0004-reply-model-defines-output.md), [0005](decisions/0005-stub-user-context.md), [0006](decisions/0006-one-call-per-question.md), [0007](decisions/0007-generators-do-not-store.md) and [0008](decisions/0008-server-derives-what-it-can.md).
 
-Recall (`recall.py`) hasn't moved to the base class yet. It builds its prompt from named `PIECES` (`prompt_pieces.py`, `common.py`).
-
-Ghost reps and the catalog decks aren't generated: ghost reuses the recall card, and decks are handwritten (`core/focused_core_algorithm_cards.py`, `core/static_playlists.py`).
+Ghost reps and the catalog decks aren't generated: ghost reuses the recall card, and decks come from the seeded catalog. A generated recall card's prompt detail (its plain-English question and examples) is handwritten too, in `core/focused_core_algorithm_cards.py`.
 
 ### What went into and out of the models
 
@@ -164,8 +163,8 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 ### Drills
 
 - Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`. The random deck accepts `coreFamiliesOnly=true` and repeatable `family=<slug>` filters. `problem_practice_service` refuses an unknown or `meta` family (the endpoint returns 422), and the repository applies the filters before random ordering.
-- Generated drills go through `coach_orchestration_service` → `drill_generation_service` → `core/generator/`. They fall back to template drills when no provider is available.
-- The streaming endpoint returns server-sent events; the generator yields framework-free strings and the endpoint wraps them.
+- Generated recall decks (`/api/coach/skill-map-drills[-stream]`) go through `services/recall_service.py`: it leaves out switched-off algorithms, makes one call per card, and stores each card before serving it. A card no model could write, or every card when no provider is available, is a template card.
+- The streaming endpoint sends each card, in deck order, as soon as it is ready: server-sent `drill` events, then `done` (or `error`). The service yields plain strings and the endpoint wraps them.
 
 ### Reset practice history: `POST /api/admin/reset-practice-history`
 

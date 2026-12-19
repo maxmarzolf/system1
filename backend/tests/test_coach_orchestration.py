@@ -1,4 +1,4 @@
-"""Coach orchestration: error mapping, persistence hooks, catalog drills and the coach endpoints."""
+"""Coach orchestration: error mapping, catalog drills and the coach endpoints."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from app.services import (
     micro_drill_service,
     multiple_choice_service,
     problem_practice_service,
+    recall_service,
     sliding_window_ladder_service,
 )
 
@@ -50,44 +51,6 @@ def test_llm_failures_become_503s(client, monkeypatch, path, target) -> None:
 async def test_provider_default_reports_configured_provider(monkeypatch) -> None:
     monkeypatch.setattr("app.core.llm.settings.coach_llm_provider", "anthropic")
     assert (await orchestration.coach_provider_default()).provider == "claude"
-
-
-async def test_skill_map_drills_are_persisted_with_progress_context(monkeypatch, skill_map_request, progress_summary) -> None:
-    stored: list[dict] = []
-
-    async def summary(_body):
-        return progress_summary
-
-    async def upsert(**kwargs):
-        stored.append(kwargs)
-
-    async def generate(body, *, progress_summary, persist_skill_map_drills):
-        drill = {
-            "id": "llm-1",
-            "title": "t",
-            "difficulty": "Med.",
-            "prompt": "p",
-            "solution": "s",
-            "missing": "m",
-            "hint": "h",
-            "tags": ["skill-map", "sliding-window"],
-            "explanation": "why",
-        }
-        await persist_skill_map_drills([drill], True, progress_summary)
-        return {"drills": [drill], "llmUsed": True}
-
-    monkeypatch.setattr(orchestration.history_service, "load_skill_map_generation_summary", summary)
-    monkeypatch.setattr(orchestration, "upsert_generated_recall_question", upsert)
-    monkeypatch.setattr(orchestration.drill_generation_service, "coach_skill_map_drills", generate)
-    monkeypatch.setattr(orchestration.drill_generation_service, "coach_skill_map_drills_stream", generate)
-
-    for call in (orchestration.coach_skill_map_drills, orchestration.coach_skill_map_drills_stream):
-        result = await call(skill_map_request)
-        assert result["llmUsed"]
-    context = json.loads(stored[0]["generation_context_json"])
-    assert context["patternProgress"] == progress_summary["patterns"]["sliding-window"]
-    assert context["explanation"] == "why"
-    assert stored[0]["question_type"] == "skill-map"
 
 
 # ── catalog drills ──
@@ -221,7 +184,7 @@ def test_stream_endpoint_returns_event_stream(client, monkeypatch, skill_map_req
 
         return events()
 
-    monkeypatch.setattr(orchestration, "coach_skill_map_drills_stream", stream)
+    monkeypatch.setattr(recall_service, "stream_recall_deck", stream)
     response = client.post("/api/coach/skill-map-drills-stream", json=skill_map_request.model_dump(mode="json"))
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.text == "data: {}\n\n"

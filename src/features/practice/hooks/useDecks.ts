@@ -68,7 +68,7 @@ export function useRecallDeck(
   const { focusedTagSlug, focusedPatternSlug, requestedPlaylist, requestedQuestionType } = focus
   const queryKey = [
     'practice-deck', 'recall', requestedQuestionType, focusedPatternSlug, focusedTagSlug,
-    focus.requestedSkillMapSignature, focus.requestedTemplateMode, googlePlaylistOrder, llmProvider, coreFamiliesOnly,
+    focus.requestedSkillMapSignature, googlePlaylistOrder, llmProvider, coreFamiliesOnly,
     coreFamiliesOnly ? selectedCoreFamilies.join(',') : '',
   ]
 
@@ -77,8 +77,6 @@ export function useRecallDeck(
       questionType: requestedQuestionType,
       count: focus.requestedSkillMap.length,
       skillMap: focus.requestedSkillMap,
-      templateMode: focus.requestedTemplateMode,
-      templateTargets: focus.requestedTemplateTargets,
       llmProvider,
     }
     try {

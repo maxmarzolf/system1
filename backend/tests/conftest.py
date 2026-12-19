@@ -5,7 +5,7 @@ import asyncio
 import asyncpg
 import pytest
 
-from app.models import SkillMapDrillsRequest, SkillMapNode, TemplateMode
+from app.models import SkillMapDrillsRequest, SkillMapNode
 from app.services.evaluation.pipeline import CONTEXT_BUILDERS, register_default_context_builders
 
 
@@ -63,8 +63,6 @@ def skill_map_request() -> SkillMapDrillsRequest:
     return SkillMapDrillsRequest(
         questionType="skill-map",
         count=2,
-        templateMode=TemplateMode.algorithm,
-        templateTargets={},
         llmProvider="openai",
         skillMap=[
             SkillMapNode(algorithm="sliding-window", skills=["expand-shrink"]),
@@ -81,34 +79,6 @@ def progress_summary() -> dict:
             "sliding-window": {"attemptCount": 3, "readiness": 62, "successRate": 66.7},
             "two-pointers": {"attemptCount": 1, "readiness": 95, "successRate": 100},
         },
-    }
-
-
-@pytest.fixture
-def llm_drills_payload() -> dict:
-    return {
-        "drills": [
-            {
-                "id": "llm-1",
-                "title": "Sliding Window Core",
-                "difficulty": "medium",
-                "prompt": "Algorithm: recall sliding window update loop.",
-                "solution": "def solve(nums):\n    out = []\n    for n in nums:\n        {{missing}}\n    return out",
-                "missing": "out.append(n)",
-                "hint": "Track window state and update per element.",
-                "tags": ["skill-map", "sliding-window"],
-            },
-            {
-                "id": "llm-2",
-                "title": "Two Pointers Core",
-                "difficulty": "hard",
-                "prompt": "Algorithm: recall pointer movement rule.",
-                "solution": "def solve(nums):\n    left, right = 0, len(nums)-1\n    while left < right:\n        {{missing}}\n    return left",
-                "missing": "left += 1",
-                "hint": "Move one side based on the decision rule.",
-                "tags": ["skill-map", "two-pointers"],
-            },
-        ]
     }
 
 

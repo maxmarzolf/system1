@@ -2310,18 +2310,6 @@ export interface components {
              * @default []
              */
             skillMap?: components["schemas"]["SkillMapNode"][];
-            /** Specimentuning */
-            specimenTuning?: {
-                [key: string]: unknown;
-            };
-            /** @default algorithm */
-            templateMode?: components["schemas"]["TemplateMode"];
-            /** Templatetargets */
-            templateTargets?: {
-                [key: string]: {
-                    [key: string]: string;
-                };
-            };
         };
         /** SkillMapDrillsResponse */
         SkillMapDrillsResponse: {
@@ -2608,11 +2596,6 @@ export interface components {
             /** Missedlines */
             missedLines?: number | null;
         };
-        /**
-         * TemplateMode
-         * @enum {string}
-         */
-        TemplateMode: "algorithm";
         /** UnpractisedAlgorithm */
         UnpractisedAlgorithm: {
             /** Name */

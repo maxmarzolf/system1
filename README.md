@@ -49,7 +49,7 @@ Configuration lives in `backend/.env` (gitignored). The backend reads it only wh
 | `COACH_OPENAI_MODEL`, `COACH_ANTHROPIC_MODEL`, `COACH_GEMMA_MODEL` | Provider models; `*_BASE_URL` overrides exist too. |
 | `COACH_MCQ_ANTHROPIC_MODEL`, `COACH_MCQ_OPENAI_MODEL`, `COACH_MCQ_GEMMA_MODEL` | Default models for MCQ generation only (default `claude-haiku-4-5` for Claude; empty uses the provider model). Admin → Settings → Generation overrides them. An unavailable model falls back to the provider model. |
 | `COACH_LIVE_MODEL` | OpenAI model for live recall coaching (default `gpt-6-astra`). |
-| `COACH_GENERATOR_*` | Drill generator tuning: tokens, timeout, temperature, readiness threshold, prompt length. |
+| `COACH_GENERATOR_*` | Question generation: the timeout for MCQs and recall cards, and the temperature and prompt length for recall cards. |
 | `ADMIN_RESET_TOKEN` | Confirmation token for `npm run reset:practice-history`. |
 
 AI Completion also opens a live coaching WebSocket while a recall answer is being typed or reviewed after submission. The browser connects to `/api/coach/live-coaching`; the backend uses `COACH_OPENAI_API_KEY` (or `OPENAI_API_KEY`). The coaching prompt is in `backend/app/services/live_coach_service.py`, and the panel is in `src/LiveAiCoach.tsx`.

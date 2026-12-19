@@ -7,7 +7,7 @@ here lets core and domain use them without depending on the API layer.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -39,9 +39,6 @@ class SkillMapDrillsRequest(BaseModel):
     questionType: str = "skill-map"
     count: int = Field(default=12, ge=1, le=60)
     skillMap: list[SkillMapNode] = []
-    templateMode: TemplateMode = TemplateMode.algorithm
-    templateTargets: dict[str, dict[str, str]] = Field(default_factory=dict)
-    specimenTuning: dict[str, Any] = Field(default_factory=dict)
     llmProvider: str = "openai"
 
 

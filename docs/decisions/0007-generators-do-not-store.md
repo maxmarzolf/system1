@@ -21,7 +21,7 @@ Core code can't import repositories; the import rules forbid it. MCQ and recall 
 
 ## Decision Outcome
 
-Chosen: **the service stores it**. A generator returns `Generated(question, provider, trace)`. Each question type has a service that checks availability, calls the generator, stores the question with its trace, and serves the stored copy, because answers are graded against what was stored. The callback kept the import rule in letter only: core still decided when to write and what to do when a write failed.
+Chosen: **the service stores it**. A generator returns `Generated(question, provider, trace)`. Each question type has a service that checks availability, calls the generator, stores the question (with its trace, where the table has a column for one), and serves the stored copy, because answers are graded against what was stored. The callback kept the import rule in letter only: core still decided when to write and what to do when a write failed.
 
 ### Consequences
 
@@ -35,4 +35,4 @@ Import-linter keeps repositories out of `app.core`. No generator takes a callbac
 
 ## More Information
 
-[`services/multiple_choice_service.py`](../../backend/app/services/multiple_choice_service.py), [`services/micro_drill_service.py`](../../backend/app/services/micro_drill_service.py)
+[`services/multiple_choice_service.py`](../../backend/app/services/multiple_choice_service.py), [`services/recall_service.py`](../../backend/app/services/recall_service.py), [`services/micro_drill_service.py`](../../backend/app/services/micro_drill_service.py)

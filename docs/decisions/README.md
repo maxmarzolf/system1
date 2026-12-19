@@ -13,6 +13,7 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0005](0005-stub-user-context.md) | The user context is a typed stub that looks nothing up | accepted |
 | [0006](0006-one-call-per-question.md) | One model call makes one question | accepted |
 | [0007](0007-generators-do-not-store.md) | Generators don't store questions; services do | accepted |
+| [0008](0008-server-derives-what-it-can.md) | The server derives what it can instead of asking the model | accepted |
 
 ## Rules
 

@@ -10,12 +10,12 @@ from app.main import create_app
 from app.models import FlowMicroDrillRequest, MultipleChoiceDrillsRequest, SkillMapDrillsRequest, SkillMapNode
 from app.services import (
     app_settings_service,
-    coach_orchestration_service,
     flow_control,
     micro_drill_service,
     multiple_choice_service,
     practice_availability,
     problem_practice_service,
+    recall_service,
 )
 from app.services.practice_availability import Availability, ensure_enabled
 from tests.test_flow_control import submission
@@ -128,7 +128,7 @@ async def test_generators_refuse_switched_off_modalities_and_algorithms(switched
     with pytest.raises(PracticeDisabledError) as deck:
         await problem_practice_service.problem_drills_for_algorithm("heap")
     with pytest.raises(PracticeDisabledError) as skill_map:
-        await coach_orchestration_service.coach_skill_map_drills(
+        await recall_service.generate_recall_deck(
             SkillMapDrillsRequest(skillMap=[SkillMapNode(algorithm="Heap / Priority Queue")])
         )
     assert drill.value.subject == mcq.value.subject == deck.value.subject == skill_map.value.subject == "heap"
@@ -144,29 +144,18 @@ async def test_decks_leave_switched_off_algorithms_out(switched_off, monkeypatch
     async def playlist(_slug, _order):
         return {"drills": [{"id": "a", "tags": ["heap"]}, {"id": "b", "tags": ["sliding-window"]}], "llmUsed": False}
 
-    seen = {}
-
-    async def generate(body, **_kwargs):
-        seen["nodes"] = [node.algorithm for node in body.skillMap]
-        return {"drills": [{"id": "x", "tags": ["skill-map", "sliding-window"]}, {"id": "y", "tags": ["skill-map", "heap"]}], "llmUsed": True}
-
-    async def summary(_body):
-        return {}
-
     monkeypatch.setattr(problem_practice_service, "fetch_random_problem_practice_rows", random_rows)
     monkeypatch.setattr(problem_practice_service, "_static_playlist_drills", playlist)
-    monkeypatch.setattr(coach_orchestration_service.drill_generation_service, "coach_skill_map_drills", generate)
-    monkeypatch.setattr(coach_orchestration_service.history_service, "load_skill_map_generation_summary", summary)
 
     await problem_practice_service.random_problem_drills(5)
     listed = await problem_practice_service.static_playlist_drills("google")
-    generated = await coach_orchestration_service.coach_skill_map_drills(
+    generated = await recall_service._enabled_skill_map(
         SkillMapDrillsRequest(skillMap=[SkillMapNode(algorithm="Sliding Window"), SkillMapNode(algorithm="Heap / Priority Queue")])
     )
 
     assert excluded["random"] == ["heap"]
     assert [drill["id"] for drill in listed["drills"]] == ["b"]
-    assert seen["nodes"] == ["Sliding Window"] and [drill["id"] for drill in generated["drills"]] == ["x"]
+    assert [node.algorithm for node in generated.skillMap] == ["Sliding Window"]
 
 
 def test_switched_off_requests_are_a_409(switched_off) -> None:

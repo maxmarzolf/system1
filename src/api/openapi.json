@@ -3408,25 +3408,6 @@
             },
             "title": "Skillmap",
             "type": "array"
-          },
-          "specimenTuning": {
-            "additionalProperties": true,
-            "title": "Specimentuning",
-            "type": "object"
-          },
-          "templateMode": {
-            "$ref": "#/components/schemas/TemplateMode",
-            "default": "algorithm"
-          },
-          "templateTargets": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Templatetargets",
-            "type": "object"
           }
         },
         "title": "SkillMapDrillsRequest",
@@ -3893,13 +3874,6 @@
         },
         "title": "SubmissionSignals",
         "type": "object"
-      },
-      "TemplateMode": {
-        "enum": [
-          "algorithm"
-        ],
-        "title": "TemplateMode",
-        "type": "string"
       },
       "UnpractisedAlgorithm": {
         "additionalProperties": true,

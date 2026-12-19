@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from typing import Any, TypeAlias, TypedDict
 
 from app.domain.coach_context import (
@@ -21,17 +20,14 @@ class SkillMapDrillPayload(TypedDict, total=False):
 	missing: str
 	hint: str
 	tags: list[str]
-	explanation: str
-	templatePrompts: dict[str, str]
 	templateTargets: dict[str, str]
+	plainEnglishPromptDetail: dict[str, Any]
 
 
 class SkillMapCardGenerationContext(TypedDict):
 	llmUsed: bool
 	historySummary: dict[str, Any]
 	patternProgress: PatternProgressSummary
-	explanation: str
-	templatePrompts: dict[str, str]
 	templateTargets: dict[str, str]
 
 
@@ -102,5 +98,3 @@ class FeedbackPayload(TypedDict, total=False):
 	llmUsed: bool
 	llmProvider: str
 	signals: dict[str, Any]
-
-PersistSkillMapDrills: TypeAlias = Callable[[list[SkillMapDrillPayload], bool, SkillMapProgressSummary], Awaitable[None]]

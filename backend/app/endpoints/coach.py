@@ -22,7 +22,7 @@ from app.models import (
 )
 from app.services import inline_completion_service, live_coach_service, micro_drill_service, multiple_choice_service, sliding_window_ladder_service
 from app.services import coach_orchestration_service, flow_control, history_service
-from app.services import problem_practice_service
+from app.services import problem_practice_service, recall_service
 
 router = APIRouter(prefix="/api/coach", tags=["coach"])
 
@@ -64,12 +64,12 @@ async def coach_flow_control(body: FlowControlRequest):
 
 @router.post("/skill-map-drills", response_model=SkillMapDrillsResponse)
 async def coach_skill_map_drills(body: SkillMapDrillsRequest):
-    return await coach_orchestration_service.coach_skill_map_drills(body)
+    return await recall_service.generate_recall_deck(body)
 
 
 @router.post("/skill-map-drills-stream")
 async def coach_skill_map_drills_stream(body: SkillMapDrillsRequest):
-    stream = await coach_orchestration_service.coach_skill_map_drills_stream(body)
+    stream = await recall_service.stream_recall_deck(body)
     return StreamingResponse(stream, media_type="text/event-stream")
 
 

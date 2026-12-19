@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from app.contracts.coaching import FlowMicroDrillRequest, MultipleChoiceDrillsRequest, SlidingWindowLadderRequest
+from app.contracts.coaching import FlowMicroDrillRequest, MultipleChoiceDrillsRequest, SkillMapDrillsRequest, SkillMapNode, SlidingWindowLadderRequest
 from app.contracts.errors import GenerationError
 from app.core.generator import base
 from app.core.generator.base import Generated, QuestionGenerator
@@ -17,6 +17,7 @@ from app.core.generator.ladder import LadderGenerator, ladder_input
 from app.core.generator.mcq import McqGenerator, mcq_inputs
 from app.core.generator.microdrill import MicrodrillGenerator, microdrill_input
 from app.core.generator.prompt import CODE_STYLE, PAYLOAD_GUIDE, RETRY_NOTE, GeneratorPrompt, reply_schema
+from app.core.generator.recall import RecallGenerator, recall_inputs
 
 DRILL = {"prompt": "Update the total.", "template": "total = ___ + ___\n", "answers": ["total", "value"]}
 RUNG = {
@@ -28,12 +29,18 @@ QUESTION = {
     "title": "Window", "skill": "shrink", "question": "Why shrink?", "correctChoiceId": "B", "explanation": "To restore validity.",
     "choices": [{"id": label, "text": f"Because {label}"} for label in "ABCD"],
 }
+CARD = {
+    "title": "Best window", "difficulty": "Easy", "prompt": "Slide a fixed window; keep the best.", "hint": "Compare each window.",
+    "solution": "def best_sum(nums, k):\n    total = best = sum(nums[:k])\n    for i in range(k, len(nums)):\n        total += nums[i] - nums[i - k]\n        best = max(best, total)\n    return best",
+    "missing": "best = max(best, total)",
+}
 
 # Each generator, an input for it, and a reply it accepts.
 CASES = {
     "microdrill": (MicrodrillGenerator(), microdrill_input(FlowMicroDrillRequest(cardTitle="W", prompt="p", target="t")), DRILL),
     "ladder": (LadderGenerator(), ladder_input(SlidingWindowLadderRequest(cardTitle="W", technique="fixed", rungIndex=0, rep=1)), RUNG),
     "mcq": (McqGenerator(), mcq_inputs(MultipleChoiceDrillsRequest(count=1, specimen={"cardTitle": "W", "algorithm": "Sliding Window"}))[0], QUESTION),
+    "recall": (RecallGenerator(), recall_inputs(SkillMapDrillsRequest(count=1, skillMap=[SkillMapNode(algorithm="Sliding Window", skills=["fixed window"])]), {}, {})[0], CARD),
 }
 
 
@@ -60,9 +67,10 @@ def _named_fields(text: str) -> set[str]:
 
 
 def test_output_rules_only_name_fields_the_reply_has(case) -> None:
-    """`backticked` words in the output section are reply fields or Python keywords."""
-    generator, _, _ = case
-    assert _named_fields(generator.prompt.output) <= set(generator.reply_model.model_fields) | {"pass"}
+    """`backticked` words in the output section are reply fields, our settings or Python keywords."""
+    generator, source, _ = case
+    known = set(generator.reply_model.model_fields) | {f"task.{key}" for key in source.task} | {"pass"}
+    assert _named_fields(generator.prompt.output) <= known
 
 
 def test_context_rules_only_name_fields_the_payload_has(case) -> None:
@@ -70,6 +78,7 @@ def test_context_rules_only_name_fields_the_payload_has(case) -> None:
     known = {"task", "subject", "learner"}
     known |= {f"task.{key}" for key in source.task} | {f"subject.{key}" for key in type(source.subject).model_fields}
     known |= {f"learner.{key}" for key in UserContext.model_fields} | {"strength", "weakness"}
+    known |= set(generator.reply_model.model_fields)
     assert _named_fields(generator.prompt.question + generator.prompt.context) <= known
 
 
@@ -169,42 +178,3 @@ def test_ladder_rejects_a_repeat_of_a_recent_question() -> None:
     )
     assert LadderGenerator().parse(RUNG, ladder_input(body)) is None
     assert LadderGenerator().parse(RUNG, ladder_input(body.model_copy(update={"recentAttempts": []}))) is not None
-
-
-FULL = "def best_sum(nums, k):\n    total = sum(nums[:k])\n    best = total\n    for i in range(k, len(nums)):\n        total += nums[i] - nums[i - k]\n        best = max(best, total)\n    return best"
-
-
-def test_recall_puts_the_placeholder_where_the_model_wrote_the_missing_line() -> None:
-    from app.contracts.coaching import SkillMapDrillsRequest, SkillMapNode
-    from app.core.generator import recall
-
-    placed = recall._with_missing_placeholder(FULL, "total += nums[i] - nums[i - k]")
-    assert "        {{missing}}\n" in placed and placed.replace("{{missing}}", "total += nums[i] - nums[i - k]") == FULL
-    # A reply shaped like the ones models send: the full solution, no placeholder. It now makes a card.
-    node = SkillMapNode(algorithm="Sliding Window", skills=["fixed window"])
-    raw = {"title": "Best window", "prompt": "Slide a fixed window.", "solution": FULL, "missing": "best = max(best, total)", "tags": []}
-    card = recall._process_raw_drill(raw, 0, SkillMapDrillsRequest(count=1, skillMap=[node]), [node])
-    assert card is not None and card["solution"].count("{{missing}}") == 1 and card["missing"] == "best = max(best, total)"
-
-
-@pytest.mark.parametrize(
-    ("solution", "missing"),
-    [
-        (FULL, ""),  # nothing to place
-        (FULL, "return total"),  # not a line of the solution
-        (FULL + "\n    best = max(best, total)", "best = max(best, total)"),  # two candidate lines
-        (FULL, "best = max(best, total)\n    return best"),  # multi-line missing
-        (FULL, "max(best, total)"),  # only part of a line
-    ],
-)
-def test_recall_still_rejects_a_solution_with_no_single_place_for_the_missing_line(solution, missing) -> None:
-    from app.core.generator import recall
-
-    assert recall._with_missing_placeholder(solution, missing) is None
-
-
-def test_recall_keeps_a_placeholder_the_model_already_wrote() -> None:
-    from app.core.generator import recall
-
-    solution = FULL.replace("best = max(best, total)", "{{missing}}")
-    assert recall._with_missing_placeholder(solution, "best = max(best, total)") == solution

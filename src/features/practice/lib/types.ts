@@ -9,8 +9,8 @@ export type Flashcard = {
   difficulty: 'Easy' | 'Med.' | 'Hard'
   prompt: string
   explanation?: string
-  templatePrompts?: Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>
-  templateTargets?: Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>
+  templatePrompts?: Partial<Record<TemplateMode | HelperLayer, string>>
+  templateTargets?: Partial<Record<TemplateMode | HelperLayer, string>>
   solution: string
   missing: string
   hint: string
@@ -88,8 +88,6 @@ export const emptySkillMapCard: Flashcard = {
 
 export type TemplateMode = 'algorithm'
 export type HelperLayer = 'inline'
-export type CoreShapeLayer = 'coreShape'
-export type RecallTargetMode = TemplateMode | CoreShapeLayer
 export type SupportLayer = 'none' | 'ghost-reps'
 export type InlineLens = 'pattern' | 'plainEnglish' | 'why' | 'transfer' | 'debug'
 
@@ -148,8 +146,6 @@ export type SkillMapDrillsRequest = {
   questionType: string
   count: number
   skillMap: SkillMapNode[]
-  templateMode: TemplateMode
-  templateTargets: Record<string, Partial<Record<TemplateMode | HelperLayer | CoreShapeLayer, string>>>
   llmProvider: string
 }
 
