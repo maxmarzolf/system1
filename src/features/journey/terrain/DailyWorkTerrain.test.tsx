@@ -50,6 +50,7 @@ const context2d = {
 
 let columnHits: { instanceId?: number }[] = []
 let tileHits: { instanceId?: number }[] = []
+let sectionHits: { instanceId?: number; distance: number }[] = []
 let visibilityCallback: ((entries: { isIntersecting: boolean }[]) => void) | null = null
 
 beforeEach(() => {
@@ -58,11 +59,12 @@ beforeEach(() => {
   renderers.length = 0
   columnHits = []
   tileHits = []
+  sectionHits = []
   context2d.fillText.mockClear()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((type: string) =>
     type === '2d' ? context2d : {}) as never)
   vi.spyOn(THREE.Raycaster.prototype, 'intersectObject').mockImplementation(((object: THREE.Object3D) =>
-    (object.name === 'daily-work-columns' ? columnHits : tileHits)) as never)
+    (object.name === 'daily-work-columns' ? columnHits : object.name === 'daily-work-sections' ? sectionHits : tileHits)) as never)
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: typeof visibilityCallback) {
       visibilityCallback = callback
@@ -666,6 +668,115 @@ describe('DailyWorkTerrain', () => {
     expect(screen.queryByRole('complementary', { name: /Submission inspector for/ })).toBeNull()
     runFrames(performance.now() + 2000)
     expect(beacon.visible).toBe(false)
+  })
+
+  it('splits the inspected column into equal score-coloured sections and restores it on close', async () => {
+    // Accent, warning and error as pure blue, green and red, so each bucket's mix is readable.
+    const style = document.documentElement.style
+    style.setProperty('--hc-accent', '#0000ff')
+    style.setProperty('--hc-warning', '#00ff00')
+    style.setProperty('--hc-error', '#ff0000')
+    style.setProperty('--hc-fg-dim', '#808080')
+    style.setProperty('--hc-bg', '#000000')
+    const submission = (id: number, score: number | null) => ({
+      id,
+      createdAt: '2026-03-03T14:00:00Z',
+      modality: 'recall',
+      title: `Attempt ${id}`,
+      question: '',
+      choices: [],
+      userAnswer: '',
+      correctAnswer: '',
+      successful: true,
+      elapsedMs: 0,
+      algorithms: [{ slug: 'heap', algorithm: 'Heap' }],
+      evaluation: score === null ? {} : { score: { overall: score } },
+      generationTrace: [],
+    })
+    const fetchMock = mockFetch([{
+      match: '/api/history/submissions',
+      body: {
+        date: '2026-03-03',
+        algorithms: [],
+        submissions: [submission(1, 100), submission(2, 57), submission(3, 4), submission(4, null)],
+      },
+    }])
+    const onInspectDate = vi.fn()
+    renderTerrain({ activity: sampleActivity(), algorithmOrder: sampleAlgorithms, onInspectDate })
+    runFrames(0)
+    runFrames(performance.now() + 2000)
+    const scene = renderers[0].scene!
+    const canvas = renderers[0].domElement
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    const columns = scene.getObjectByName('daily-work-columns') as THREE.InstancedMesh
+    const scaleOf = (mesh: THREE.InstancedMesh, index: number) => {
+      const matrix = new THREE.Matrix4()
+      mesh.getMatrixAt(index, matrix)
+      return { y: matrix.elements[13], height: matrix.elements[5] }
+    }
+    const wholeHeight = scaleOf(columns, 1).height
+    const fullOpacity = (columns.material as THREE.Material).opacity
+
+    columnHits = [{ instanceId: 1 }]
+    clickCanvas(canvas, 400, 300)
+    expect(await screen.findByText('Attempt 1')).toBeInTheDocument()
+    const sections = scene.getObjectByName('daily-work-sections') as THREE.InstancedMesh
+    expect(sections.count).toBe(4)
+    // The inspector and the sections share one request.
+    expect(fetchMock.calls.filter(({ url }) => url.includes('/history/submissions'))).toHaveLength(1)
+
+    // At this narrow width the drawer covers the lower part of the stage, so the column sits in the upper third.
+    runFrames(performance.now() + 800)
+    const camera = renderers[0].camera!
+    camera.updateMatrixWorld(true)
+    const columnMatrix = new THREE.Matrix4()
+    sections.getMatrixAt(2, columnMatrix)
+    expect(new THREE.Vector3().setFromMatrixPosition(columnMatrix).project(camera).y).toBeGreaterThan(0.3)
+
+    // Four equal slices fill the column's height, the first submission on top; the whole column is hidden.
+    const slices = [0, 1, 2, 3].map((index) => scaleOf(sections, index))
+    const slice = wholeHeight / 4
+    slices.forEach(({ y, height }, index) => {
+      expect(y).toBeCloseTo(0.004 + slice * (3 - index))
+      expect(height).toBeCloseTo(slices[0].height)
+    })
+    expect(slices[0].height).toBeLessThan(slice)
+    expect(scaleOf(columns, 1).height).toBe(0)
+    expect(scaleOf(columns, 0).height).toBeGreaterThan(0)
+
+    const [perfect, middling, failed, unscored] = [0, 1, 2, 3].map((index) => {
+      const color = new THREE.Color()
+      sections.getColorAt(index, color)
+      return color
+    })
+    expect([perfect.r, perfect.g]).toEqual([0, 0])
+    expect(middling.b).toBeCloseTo(0) // 57 falls in the 50 bucket: pure warning.
+    expect(middling.g).toBeGreaterThan(0.5)
+    expect([failed.g, failed.b]).toEqual([0, 0])
+    expect(unscored.r).toBeCloseTo(unscored.g)
+    expect(unscored.g).toBeCloseTo(unscored.b)
+
+    // The other columns fade, and the beacon sits inside each chosen submission's own section.
+    const beacon = scene.getObjectByName('daily-work-focus-beacon') as THREE.LineLoop
+    for (const [index, { y, height }] of slices.entries()) {
+      await userEvent.click(screen.getByRole('button', { name: new RegExp(`#${index + 1}`) }))
+      for (let step = 0; step < 40; step += 1) runFrames(performance.now() + 900 + step * 16)
+      expect(beacon.position.y).toBeGreaterThan(y)
+      expect(beacon.position.y).toBeLessThan(y + height)
+    }
+    expect((columns.material as THREE.Material).opacity).toBeLessThan(fullOpacity / 2)
+
+    // Clicking the split column closes it.
+    onInspectDate.mockClear()
+    columnHits = []
+    sectionHits = [{ instanceId: 0, distance: 1 }]
+    clickCanvas(canvas, 400, 300)
+    expect(onInspectDate).toHaveBeenCalledWith(null)
+    expect(scene.getObjectByName('daily-work-sections')).toBeUndefined()
+    expect(scaleOf(columns, 1).height).toBeCloseTo(wholeHeight)
+    for (let step = 0; step < 40; step += 1) runFrames(performance.now() + 2000 + step * 16)
+    expect((columns.material as THREE.Material).opacity).toBeCloseTo(fullOpacity)
+    for (const name of ['accent', 'warning', 'error', 'fg-dim', 'bg']) style.removeProperty(`--hc-${name}`)
   })
 
   it('opens Competency HUD from the dock pill, shifts the 3D camera, and closes on Escape', async () => {

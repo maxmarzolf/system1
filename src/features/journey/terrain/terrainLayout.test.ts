@@ -10,6 +10,8 @@ import {
   filteredTileWork,
   practisedAlgorithms,
   rowDays,
+  scoreBucket,
+  sectionFraction,
   submissionHeat,
 } from './terrainLayout'
 
@@ -52,6 +54,21 @@ const daysFrom = (from: string, count: number, work: Record<number, DailyWorkAct
     date.setUTCDate(date.getUTCDate() + index)
     return { date: date.toISOString().slice(0, 10), segments: work[index] ?? [] }
   })
+
+describe('scoreBucket', () => {
+  it('rounds down to the ten, keeping 100 for a perfect score', () => {
+    expect([0, 9.9, 10, 47, 99.9, 100].map(scoreBucket)).toEqual([0, 0, 10, 40, 90, 100])
+    expect([-5, 140].map(scoreBucket)).toEqual([0, 100])
+  })
+})
+
+describe('sectionFraction', () => {
+  it('centres on the equal section the inspector means, first submission on top', () => {
+    expect(sectionFraction(1, 1)).toBe(0.5)
+    expect(sectionFraction(0.92, 4)).toBeCloseTo(0.875)
+    expect(sectionFraction(0.15, 4)).toBeCloseTo(0.125)
+  })
+})
 
 describe('rowDays', () => {
   it('picks the row length from 15 to 20 that is closest to a square', () => {

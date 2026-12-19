@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { formatCalendarDate, formatCalendarWeekday } from '@/shared/lib/dailyWork'
+import { useHistorySubmissions } from '@/api/queries'
 import { useTheme } from '@/app/theme'
 import type { DailyWorkActivity, DailyWorkAlgorithm } from '../activityGrid'
 import CompetencyHud, { CompetencyPill } from '../competency/CompetencyHud'
+import { overallScore } from '../traceFormat'
 import TerrainInspector from './TerrainInspector'
 import {
   TILE_PITCH,
@@ -13,6 +15,8 @@ import {
   dailyWorkTerrainLayout,
   filteredTileWork,
   practisedAlgorithms,
+  scoreBucket,
+  sectionFraction,
   submissionHeat,
   type DailyWorkTerrainLayout,
   type DailyWorkTile,
@@ -31,10 +35,13 @@ type Tooltip = {
 
 type ScreenPoint = { x: number; y: number }
 
+/** One score per submission on the inspected day, first submission first; null when it was never scored. */
+type SectionScores = readonly (number | null)[]
+
 type TerrainController = {
   setSelectedDate: (date: string | null) => void
   setFilter: (selectedAlgorithms: readonly string[]) => void
-  setInspection: (date: string | null, sliceFraction: number) => void
+  setInspection: (date: string | null, sliceFraction: number, scores: SectionScores | null) => void
   setDrawerOpen: (open: boolean) => void
   dispose: () => void
 }
@@ -43,6 +50,9 @@ const REVEAL_MS = 1600
 const REVEAL_MS_REDUCED = 400
 const FILTER_MORPH_MS = 360
 const FOCUS_GLIDE_MS = 540
+/** How far the other columns fade while one is split into its submissions. */
+const SPLIT_FADE = 0.72
+const SECTION_GAP = 0.05
 const REVEAL_DOLLY = 0.3
 const DRAG_CLICK_THRESHOLD_PX = 6
 const WIDE_INSPECTOR_PX = 820
@@ -104,8 +114,8 @@ function disposeScene(scene: THREE.Scene) {
   })
 }
 
-/** Write the 12 wireframe edges of one column into ``target`` (72 floats per column). */
-function writeBoxEdges(target: Float32Array, index: number, x: number, z: number, halfWidth: number, height: number) {
+/** Write the 12 wireframe edges of one box standing on ``base`` into ``target`` (72 floats per box). */
+function writeBoxEdges(target: Float32Array, index: number, x: number, z: number, halfWidth: number, height: number, base = 0.004) {
   const offset = index * 72
   if (height <= 0.002) {
     for (let i = 0; i < 72; i += 3) {
@@ -115,7 +125,7 @@ function writeBoxEdges(target: Float32Array, index: number, x: number, z: number
     }
     return
   }
-  const y0 = 0.004
+  const y0 = base
   const y1 = y0 + height
   const x0 = x - halfWidth
   const x1 = x + halfWidth
@@ -174,6 +184,9 @@ function mountDailyWorkTerrain(
   const spectrumColor = (t: number) =>
     t < 0.5 ? accent.clone().lerp(partial, t / 0.5) : partial.clone().lerp(failing, (t - 0.5) / 0.5)
   const submissionColor = (count: number) => spectrumColor(submissionHeat(count))
+  // The Competency HUD's scale: error at 0, warning at 50, accent at 100.
+  const unscoredColor = cssColor('--hc-fg-dim', '#7c8791')
+  const scoreColor = (score: number | null) => (score === null ? unscoredColor : spectrumColor(1 - scoreBucket(score) / 100))
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -281,6 +294,13 @@ function mountDailyWorkTerrain(
   const columnEdges = new THREE.LineSegments(edgeGeometry, edgeMaterial)
   columnEdges.name = 'daily-work-column-edges'
   columnGroup.add(columnEdges)
+
+  // The inspected column, split into one equal section per submission (built in ``setSections``).
+  type Sections = { tile: DailyWorkTile; scores: SectionScores; mesh: THREE.InstancedMesh; edges: THREE.LineSegments }
+  let sections: Sections | null = null
+  let splitFade = 0
+  const sectionMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: light ? 0.94 : 0.9 })
+  const sectionEdgeMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: edgeOpacity, depthWrite: false })
 
   // Horizontal scan-ring beacon locking onto the inspected submission's vertical slice.
   const beaconHalf = columnWidth * 0.62
@@ -418,9 +438,33 @@ function mountDailyWorkTerrain(
     edgeColorAttribute.needsUpdate = true
   }
 
+  const applySectionGeometry = () => {
+    if (!sections) return
+    const { tile, scores, mesh, edges } = sections
+    const height = tile.columnIndex !== null ? currentHeights[tile.columnIndex] : 0
+    const slice = height / scores.length
+    const body = slice - Math.min(SECTION_GAP, slice * 0.12)
+    const positions = edges.geometry.getAttribute('position') as THREE.BufferAttribute
+    const shown = height > 0.002
+    mesh.visible = shown
+    edges.visible = shown
+    for (let index = 0; index < scores.length; index += 1) {
+      // The first submission is the top section, matching the beacon.
+      const base = 0.004 + slice * (scores.length - 1 - index)
+      transform.position.set(tile.x, base, tile.z)
+      transform.scale.set(columnWidth, Math.max(body, 0.001), columnWidth)
+      transform.updateMatrix()
+      mesh.setMatrixAt(index, transform.matrix)
+      writeBoxEdges(positions.array as Float32Array, index, tile.x, tile.z, edgeHalfWidth, body, base)
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.boundingSphere = null
+    positions.needsUpdate = true
+  }
+
   const applyColumnGeometry = () => {
     for (const [index, tile] of layout.columns.entries()) {
-      const height = currentHeights[index]
+      const height = tile === sections?.tile ? 0 : currentHeights[index]
       if (height <= 0.002) {
         transform.position.set(tile.x, 0, tile.z)
         transform.scale.set(0, 0, 0)
@@ -435,7 +479,43 @@ function mountDailyWorkTerrain(
     columnsMesh.instanceMatrix.needsUpdate = true
     columnsMesh.boundingSphere = null
     edgePositionAttribute.needsUpdate = true
+    applySectionGeometry()
     positionHoverOutline()
+  }
+
+  /** Split ``tile``'s column into one section per score, or put the whole column back with ``null``. */
+  const setSections = (tile: DailyWorkTile | null, scores: SectionScores | null) => {
+    const next = tile && tile.columnIndex !== null && scores?.length ? { tile, scores } : null
+    if (next?.tile === sections?.tile && next?.scores === sections?.scores) return
+    if (sections) {
+      columnGroup.remove(sections.mesh, sections.edges)
+      sections.mesh.dispose()
+      sections.edges.geometry.dispose()
+      sections = null
+    }
+    if (next) {
+      const count = next.scores.length
+      const mesh = new THREE.InstancedMesh(columnGeometry, sectionMaterial, count)
+      mesh.name = 'daily-work-sections'
+      const edgeTints = new Float32Array(count * 72)
+      for (const [index, score] of next.scores.entries()) {
+        const color = scoreColor(score)
+        mesh.setColorAt(index, backgroundColor.clone().lerp(color, light ? 0.88 : 0.82))
+        for (let vertex = 0; vertex < 24; vertex += 1) color.toArray(edgeTints, index * 72 + vertex * 3)
+      }
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 72), 3))
+      geometry.setAttribute('color', new THREE.BufferAttribute(edgeTints, 3))
+      const edges = new THREE.LineSegments(geometry, sectionEdgeMaterial)
+      edges.name = 'daily-work-section-edges'
+      edges.frustumCulled = false
+      // Drawn after the faded columns, which write no depth, so none of them tints a score's colour.
+      mesh.renderOrder = 4
+      edges.renderOrder = 4
+      columnGroup.add(mesh, edges)
+      sections = { ...next, mesh, edges }
+    }
+    applyColumnGeometry()
   }
 
   for (const [index, tile] of layout.columns.entries()) {
@@ -621,10 +701,11 @@ function mountDailyWorkTerrain(
     }
   }
 
-  const setInspection = (date: string | null, sliceFraction: number) => {
+  const setInspection = (date: string | null, sliceFraction: number, scores: SectionScores | null) => {
     const nextTile = date ? tileByDate.get(date) ?? null : null
-    targetSliceFraction = sliceFraction
-    if (reduceMotion || nextTile !== inspectedTile) currentSliceFraction = sliceFraction
+    setSections(nextTile, scores)
+    targetSliceFraction = scores?.length ? sectionFraction(sliceFraction, scores.length) : sliceFraction
+    if (reduceMotion || nextTile !== inspectedTile) currentSliceFraction = targetSliceFraction
 
     if (nextTile === inspectedTile) return
     const previousTile = inspectedTile
@@ -640,8 +721,10 @@ function mountDailyWorkTerrain(
       const focusDistance = THREE.MathUtils.clamp(Math.max(h * 3.1, 11), 10, Math.max(fittedDistance * 0.72, 11))
       const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
       // Shift target right of the column on wide screens so the column sits cleanly beside the HUD drawer.
-      const shift = container.clientWidth >= WIDE_INSPECTOR_PX ? 0.25 * focusDistance * tanV * camera.aspect : 0
-      const toTarget = columnMid.clone().addScaledVector(camRight, shift)
+      // On narrow ones the drawer docks at the bottom, so aim below the column to lift it above the drawer.
+      const toTarget = container.clientWidth >= WIDE_INSPECTOR_PX
+        ? columnMid.clone().addScaledVector(camRight, 0.25 * focusDistance * tanV * camera.aspect)
+        : columnMid.clone().addScaledVector(camUp, -0.58 * focusDistance * tanV)
       const toPosition = toTarget.clone().addScaledVector(viewDirection, focusDistance)
       startCameraGlide(toPosition, toTarget)
     } else {
@@ -662,11 +745,14 @@ function mountDailyWorkTerrain(
     const rect = renderer.domElement.getBoundingClientRect()
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
     raycaster.setFromCamera(pointer, camera)
+    const sectionHit = sections?.mesh.visible ? raycaster.intersectObject(sections.mesh)[0] : undefined
     for (const hit of raycaster.intersectObject(columnsMesh)) {
       if (hit.instanceId === undefined) continue
+      if (sectionHit && sectionHit.distance < hit.distance) break
       const tile = layout.columns[hit.instanceId]
       if (tile && tileWork[tile.slot].count > 0) return tile
     }
+    if (sections && sectionHit) return sections.tile
     const tileHit = raycaster.intersectObject(tileFills)[0]
     if (tileHit?.instanceId !== undefined) return layout.tiles[tileHit.instanceId] ?? null
     return null
@@ -769,6 +855,8 @@ function mountDailyWorkTerrain(
 
   let frame = 0
   renderer.compile(scene, camera)
+  let columnFade = 0
+  let labelStrength = 0
   const revealMs = reduceMotion ? REVEAL_MS_REDUCED : REVEAL_MS
   let revealStart = -1
   const reveal = (now: number) => {
@@ -780,10 +868,9 @@ function mountDailyWorkTerrain(
     columnGroup.scale.y = revealHeight
     tileFrameMaterial.opacity = 0.65 * fade
     tileFillMaterial.opacity = 0.95 * fade
-    columnMaterial.opacity = columnOpacity * fade
-    edgeMaterial.opacity = edgeOpacity * fade
+    columnFade = fade
     tickMaterial.opacity = 0.45 * labelFade
-    for (const label of labels) (label.material as THREE.SpriteMaterial).opacity = labelFade
+    labelStrength = labelFade
     positionHoverOutline()
     if (!userMoved && !inspectedTile && !drawerOpen && !cameraGlide) {
       dolly = reduceMotion ? 0 : REVEAL_DOLLY * (1 - easeOutCubic(t))
@@ -793,6 +880,18 @@ function mountDailyWorkTerrain(
       revealed = true
       controls.autoRotate = resumeRotation()
     }
+  }
+  const stepSplitFade = () => {
+    const target = sections ? 1 : 0
+    splitFade = reduceMotion || Math.abs(target - splitFade) < 0.01 ? target : splitFade + (target - splitFade) * 0.16
+    const strength = columnFade * (1 - SPLIT_FADE * splitFade)
+    columnMaterial.opacity = columnOpacity * strength
+    edgeMaterial.opacity = edgeOpacity * strength
+    // Faded columns stop hiding what is behind them, so they draw over the floor instead of under it.
+    columnMaterial.depthWrite = splitFade === 0
+    columnsMesh.renderOrder = splitFade === 0 ? 0 : 3
+    columnEdges.renderOrder = columnsMesh.renderOrder
+    for (const label of labels) label.material.opacity = labelStrength * (1 - SPLIT_FADE * splitFade)
   }
   const stepFilterMorph = (now: number) => {
     if (filterTransitionStart < 0) return
@@ -817,6 +916,7 @@ function mountDailyWorkTerrain(
     frame = requestAnimationFrame(animate)
     if (!visible) return
     if (!revealed) reveal(now)
+    stepSplitFade()
     stepFilterMorph(now)
     stepCameraGlide(now)
     if (!cameraGlide) controls.update()
@@ -838,6 +938,8 @@ function mountDailyWorkTerrain(
     renderer.domElement.removeEventListener('wheel', onWheel)
     controls.dispose()
     disposeScene(scene)
+    sectionMaterial.dispose()
+    sectionEdgeMaterial.dispose()
     renderer.dispose()
     renderer.domElement.remove()
     onFocusAnchor(null)
@@ -926,6 +1028,16 @@ export default function DailyWorkTerrain({
   const competencyOpen = controlledCompetencyOpen !== undefined ? controlledCompetencyOpen : uncontrolledCompetencyOpen
   const competencyOpenRef = useRef(competencyOpen)
   const sliceFractionRef = useRef(1)
+  // The inspector's own query (same key, so one request): each submission's score colours its section.
+  const daySubmissions = useHistorySubmissions(inspectedDate, inspectedDate ? selectedAlgorithms : []).data
+  const sectionScores = useMemo(
+    // While another day loads, the query still holds the last one.
+    () => (inspectedDate && daySubmissions?.date === inspectedDate
+      ? daySubmissions.submissions.map((submission) => overallScore(submission.evaluation as Record<string, unknown>))
+      : null),
+    [daySubmissions, inspectedDate],
+  )
+  const sectionScoresRef = useRef(sectionScores)
   const algorithmNames = useMemo(
     () => new Map(algorithmOrder.map((algorithm) => [algorithm.slug, algorithm.algorithm])),
     [algorithmOrder],
@@ -1042,7 +1154,7 @@ export default function DailyWorkTerrain({
       )
       controllerRef.current = controller
       if (inspectedDateRef.current) {
-        controller.setInspection(inspectedDateRef.current, sliceFractionRef.current)
+        controller.setInspection(inspectedDateRef.current, sliceFractionRef.current, sectionScoresRef.current)
       } else if (competencyOpenRef.current) {
         controller.setDrawerOpen(true)
       }
@@ -1067,10 +1179,11 @@ export default function DailyWorkTerrain({
   useEffect(() => {
     inspectedDateRef.current = inspectedDate
     sliceFractionRef.current = sliceFraction
+    sectionScoresRef.current = sectionScores
     controllerRef.current?.setSelectedDate(inspectedDate)
-    controllerRef.current?.setInspection(inspectedDate, sliceFraction)
+    controllerRef.current?.setInspection(inspectedDate, sliceFraction, sectionScores)
     if (!inspectedDate) updateTether(null)
-  }, [inspectedDate, sliceFraction, updateTether])
+  }, [inspectedDate, sliceFraction, sectionScores, updateTether])
 
   // Escape closes the filter popover first, then whichever HUD drawer is open.
   useEffect(() => {

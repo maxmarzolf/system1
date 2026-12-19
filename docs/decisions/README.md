@@ -19,6 +19,7 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0011](0011-retire-2d-daily-work-history-card.md) | Retire the 2D Daily Work History card once the 3D hologram covers its workflows | accepted |
 | [0012](0012-competency-hologram-hud.md) | Integrate Competency into the 3D hologram as a floating HUD and remove the separate Journey card | accepted |
 | [0013](0013-square-day-grid.md) | Lay the daily work terrain out as a square of consecutive days | accepted |
+| [0014](0014-score-sections.md) | Split the inspected column into sections coloured by score | accepted |
 
 ## Rules
 
