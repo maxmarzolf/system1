@@ -91,9 +91,10 @@ export function useRecallDeck(
       const streamed = await requestSkillMapDrillsStream(body, (drill) => {
         if (signal.aborted) return
         queryClient.setQueryData<DeckResult<Flashcard>>(key, (previous) => ({ drills: [...(previous?.drills ?? []), drill], error: '' }))
-      })
+      }, signal)
       return { drills: streamed.drills, error: '' }
-    } catch {
+    } catch (streamError) {
+      if (signal.aborted) throw streamError
       if (requestedPlaylist?.staticDeck) return { drills: [], error: 'Static playlist is unavailable right now.' }
       if (!requestedPlaylist && coreFamiliesOnly) return { drills: [], error: 'Core algorithm cards are unavailable right now.' }
       try {

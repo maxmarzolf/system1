@@ -44,7 +44,7 @@ PROMPT = GeneratorPrompt(
         "When it is remediate, stay narrow and corrective."
     ),
     output=(
-        "Give exactly one correct choice. Put Python snippets in ```python fences, at most 4 short lines in `question` and one short line in each of the `choices`. "
+        "Exactly one choice is correct: before replying, check that each other choice is false, not just a weaker answer. Put Python snippets in ```python fences, at most 4 short lines in `question` and one short line in each of the `choices`. "
         "`explanation` says why the answer is right in one or two sentences; don't refer to choices by letter, because they are shuffled."
     ),
 )
@@ -57,7 +57,7 @@ class McqReplyChoice(BaseModel):
 
 class McqReply(BaseModel):
     title: str = Field(min_length=1, description="Short, pattern first")
-    skill: str = Field(min_length=1, description="The one technique or decision it tests, in a few words")
+    skill: str = Field(min_length=1, description="The one technique or decision it tests, in two to four words, like \"shrinking the window\"")
     question: str = Field(min_length=1)
     choices: list[McqReplyChoice] = Field(min_length=4, max_length=4)
     correctChoiceId: ChoiceId

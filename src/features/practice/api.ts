@@ -56,14 +56,18 @@ export const requestMultipleChoiceDrills = async (body: MultipleChoiceDrillsRequ
 export const requestSkillMapDrillsStream = async (
   body: SkillMapDrillsRequest,
   onDrill: (drill: Flashcard, index: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<SkillMapDrillsResponse> => {
-  const { response } = await api.POST('/api/coach/skill-map-drills-stream', { body, parseAs: 'stream' })
+  const { response } = await api.POST('/api/coach/skill-map-drills-stream', { body, parseAs: 'stream', signal })
   if (!response.ok || !response.body) throw new Error('Streaming unavailable')
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   const drills: Flashcard[] = []
+  // Kept between reads: an event can be split across two of them.
+  let eventType = ''
+  let eventData = ''
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -72,8 +76,6 @@ export const requestSkillMapDrillsStream = async (
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''
 
-    let eventType = ''
-    let eventData = ''
     for (const line of lines) {
       if (line.startsWith('event: ')) {
         eventType = line.slice(7).trim()

@@ -164,7 +164,7 @@ Days are computed in the viewer's time zone (`resolve_timezone`, falling back to
 
 - Catalog drills (`/api/coach/problem-drills…`, `/playlist-drills/…`) are read from the seeded catalog by `problem_practice_service`. The random deck accepts `coreFamiliesOnly=true` and repeatable `family=<slug>` filters. `problem_practice_service` refuses an unknown or `meta` family (the endpoint returns 422), and the repository applies the filters before random ordering.
 - Generated recall decks (`/api/coach/skill-map-drills[-stream]`) go through `services/recall_service.py`: it leaves out switched-off algorithms, makes one call per card, and stores each card before serving it. A card no model could write, or every card when no provider is available, is a template card.
-- The streaming endpoint sends each card, in deck order, as soon as it is ready: server-sent `drill` events, then `done` (or `error`). The service yields plain strings and the endpoint wraps them.
+- The streaming endpoint sends each card, in deck order, as soon as it is ready: server-sent `drill` events, then `done` (or `error`). When the page drops a deck it cancels the request, and no more cards are generated. The service yields plain strings and the endpoint wraps them.
 
 ### Reset practice history: `POST /api/admin/reset-practice-history`
 

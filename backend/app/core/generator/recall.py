@@ -47,6 +47,7 @@ PROMPT = GeneratorPrompt(
     ),
     output=(
         "`solution` is the complete working code with every line written out, including the one in `missing`. "
+        "Keep its indentation in the JSON string: four spaces for each level, so a line inside a loop inside a function starts with eight. "
         "`missing` is one whole line copied exactly from `solution`: the line that carries the key decision. It must appear only once in `solution`. "
         "`prompt` says why the pattern helps and then names the key move, like \"Exploit sorted data; discard half each step.\", "
         "in at most `task.maxPromptWords` words. `hint` points at the idea without giving the code away. No Markdown fences."
