@@ -16,10 +16,6 @@ class GameMode(str, Enum):
     main_recall = "main-recall"
 
 
-class TemplateMode(str, Enum):
-    algorithm = "algorithm"
-
-
 class SubmissionModality(str, Enum):
     total_recall = "total-recall"
     ghost_rep = "ghost-rep"

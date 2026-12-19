@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core.focused_core_algorithm_cards import focused_profile, pattern_examples
-from app.core.generator.text import clean_concise_prompt, display_label, limit_words
+from app.core.focused_core_algorithm_cards import focused_profile
+from app.core.generator.text import clean_concise_prompt, display_label
 from app.core.taxonomy import algorithm_slug, slugify
 
 # Why each pattern helps, and what to code; used when a card has no usable prompt of its own.
@@ -39,72 +39,17 @@ def _extract_function_signature(target: str) -> tuple[str, str, str]:
     return name, params, f"{name}({params})"
 
 
-def _sample_value_for_param(param: str) -> str:
-    name = param.split("=", 1)[0].replace("*", "").strip().lower()
-    if not name:
-        return "value"
-    if name in {"s", "text", "expr", "expression"} or "string" in name:
-        return '"abc"'
-    if "graph" in name or name in {"adj"}:
-        return '{"A": ["B"], "B": []}'
-    if "interval" in name:
-        return "[[1, 3], [2, 6]]"
-    if name in {"target", "limit"}:
-        return "5"
-    if name == "k":
-        return "2"
-    if name == "n":
-        return "3"
-    if any(token in name for token in ("num", "arr", "item", "value")):
-        return "[1, 2, 3]"
-    return "..."
-
-
-def _input_example_from_signature(target: str) -> str:
-    name, params, _signature = _extract_function_signature(target)
-    param_names = [
-        param.split(":", 1)[0].split("=", 1)[0].strip()
-        for param in params.split(",")
-        if param.strip()
-    ]
-    if not param_names:
-        return f"{name}()"
-    assignments = [f"{param} = {_sample_value_for_param(param)}" for param in param_names]
-    return f"{chr(10).join(assignments)}\n\n{name}({', '.join(param_names)})"
-
-
-def plain_english_prompt_detail(
-    *,
-    pattern: str,
-    method: str,
-    title: str,
-    prompt: str,
-    target: str,
-    hint: str,
-) -> dict[str, Any]:
+def plain_english_prompt_detail(pattern: str, method: str) -> dict[str, Any]:
+    """The handwritten plain-English question, example and related problems for a pattern's method."""
     profile = focused_profile(pattern, method)
-    if profile:
-        return {
-            "plainEnglish": str(profile.get("plainEnglish", "")),
-            "interviewQuestion": str(profile.get("interviewQuestion", "")),
-            "inputExample": str(profile.get("inputExample", "")),
-            "outputExample": str(profile.get("outputExample", "")),
-            "explanation": str(profile.get("explanation", "")),
-            "brassTacks": str(profile.get("brassTacks", "")),
-            "leetcodeExamples": [str(example) for example in profile.get("leetcodeExamples", [])],
-        }
-    pattern_label = display_label(pattern or "pattern")
-    method_label = display_label(method or "core move").lower()
-    _name, _params, signature = _extract_function_signature(target)
-    brass_tacks = hint or f"Recall the {method_label} shape without changing the pattern."
     return {
-        "plainEnglish": f"What is the {method_label} move?",
-        "interviewQuestion": f"Recall {signature}: use {pattern_label} for {method_label}.",
-        "inputExample": _input_example_from_signature(target),
-        "outputExample": "returns the value produced by the skeleton",
-        "explanation": f"{title} practices one reusable move: {prompt.rstrip('.')}.",
-        "brassTacks": limit_words(brass_tacks, 14),
-        "leetcodeExamples": pattern_examples(pattern)[:3],
+        "plainEnglish": str(profile.get("plainEnglish", "")),
+        "interviewQuestion": str(profile.get("interviewQuestion", "")),
+        "inputExample": str(profile.get("inputExample", "")),
+        "outputExample": str(profile.get("outputExample", "")),
+        "explanation": str(profile.get("explanation", "")),
+        "brassTacks": str(profile.get("brassTacks", "")),
+        "leetcodeExamples": [str(example) for example in profile.get("leetcodeExamples", [])],
     }
 
 

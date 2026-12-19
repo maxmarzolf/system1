@@ -1,4 +1,4 @@
-"""Small text helpers: prompt trimming, labels and word limits."""
+"""Small text helpers: prompt trimming, labels and tag slugs."""
 
 from __future__ import annotations
 
@@ -22,10 +22,3 @@ def clean_concise_prompt(value: str, max_chars: int = 80) -> str:
 def display_label(value: str) -> str:
     cleaned = re.sub(r"\s+", " ", str(value or "").replace("-", " ").replace("_", " ")).strip()
     return cleaned[:1].upper() + cleaned[1:] if cleaned else ""
-
-
-def limit_words(value: str, max_words: int) -> str:
-    words = re.findall(r"[A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)?", str(value or ""))
-    if len(words) <= max_words:
-        return re.sub(r"\s+", " ", str(value or "").strip())
-    return " ".join(words[:max_words])

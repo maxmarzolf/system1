@@ -168,14 +168,6 @@ def test_specimen_tuning_omits_hints_comments_and_renames_x_loop_value() -> None
     assert "cnt[val] += 1" in styled
 
 
-def test_sample_inputs_come_from_the_function_signature() -> None:
-    assert prompts._extract_function_signature("not code") == ("solve", "", "solve()")
-    example = prompts._input_example_from_signature("def window(nums: list[int], k: int, s, graph, target=0, n=1, *rest):\n    pass")
-    for line in ("nums = [1, 2, 3]", "k = 2", 's = "abc"', "graph = {", "target = 5", "n = 3", "rest = ..."):
-        assert line in example
-    assert prompts._input_example_from_signature("def f():\n    pass") == "f()"
-
-
 def test_a_prompt_that_says_nothing_is_replaced_by_the_patterns() -> None:
     for empty in ("", "Recall the code template"):
         assert prompts.recall_prompt("Two Pointers", empty, "def f(nums):\n    pass", 80) == (

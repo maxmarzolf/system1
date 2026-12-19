@@ -122,9 +122,7 @@ def _card(
         missing=missing,
         hint=hint,
         tags=list(dict.fromkeys(tag for tag in tags if tag)),
-        plainEnglishPromptDetail=plain_english_prompt_detail(
-            pattern=node.algorithm, method=_first_skill(node), title=title, prompt=prompt, target=target, hint=hint
-        ),
+        plainEnglishPromptDetail=plain_english_prompt_detail(node.algorithm, _first_skill(node)),
     )
 
 
