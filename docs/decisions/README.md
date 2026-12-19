@@ -20,7 +20,8 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0012](0012-competency-hologram-hud.md) | Integrate Competency into the 3D hologram as a floating HUD and remove the separate Journey card | accepted |
 | [0013](0013-square-day-grid.md) | Lay the daily work terrain out as a square of consecutive days | accepted |
 | [0014](0014-score-sections.md) | Split the inspected column into sections coloured by score | accepted |
-| [0015](0015-section-click-selects.md) | Clicking a section of the inspected column selects its submission | accepted |
+| [0015](0015-section-click-selects.md) | Clicking a section of the inspected column selects its submission | superseded by 0016 |
+| [0016](0016-selected-section-click-closes.md) | Clicking a section selects its submission, and clicking the selected one zooms back out | accepted |
 
 ## Rules
 

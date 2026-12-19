@@ -721,6 +721,7 @@ describe('DailyWorkTerrain', () => {
       return { y: matrix.elements[13], height: matrix.elements[5] }
     }
     const wholeHeight = scaleOf(columns, 1).height
+    const controlsOrigin = new THREE.Vector3()
     const fullOpacity = (columns.material as THREE.Material).opacity
 
     columnHits = [{ instanceId: 1 }]
@@ -780,6 +781,17 @@ describe('DailyWorkTerrain', () => {
     const hoverOutline = scene.getObjectByName('daily-work-hover-outline') as THREE.LineSegments
     expect(hoverOutline.position.y).toBeCloseTo(slices[1].y)
     expect(hoverOutline.scale.y).toBeCloseTo(slice)
+    // Its tooltip describes that submission alone, not the day's four across two algorithms.
+    const tooltip = screen.getByRole('status')
+    expect(tooltip).toHaveTextContent('Tue Mar 3')
+    expect(tooltip).toHaveTextContent('Score 57.0')
+    expect(tooltip).toHaveTextContent('Heap')
+    expect(tooltip).not.toHaveTextContent('submissions')
+    expect(tooltip).not.toHaveTextContent('Sliding Window')
+    sectionHits = [{ instanceId: 3, distance: 1 }]
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 })
+    expect(screen.getByRole('status')).toHaveTextContent('Not scored')
+    sectionHits = [{ instanceId: 1, distance: 1 }]
     await userEvent.click(screen.getByRole('tab', { name: 'Signals' }))
     clickCanvas(canvas, 400, 300)
     expect(await screen.findByText('Attempt 2')).toBeInTheDocument()
@@ -793,9 +805,16 @@ describe('DailyWorkTerrain', () => {
     clickCanvas(canvas, 400, 300)
     expect(await screen.findByText('Attempt 2')).toBeInTheDocument()
 
-    // Closing puts the whole column back.
-    fireEvent.keyDown(document, { key: 'Escape' })
+    // Clicking the selected section again closes the day and zooms back out, whatever selected it.
+    expect(onInspectDate).not.toHaveBeenCalled()
+    const zoomedIn = camera.position.clone()
+    clickCanvas(canvas, 400, 300)
     expect(onInspectDate).toHaveBeenCalledWith(null)
+    expect(screen.queryByRole('complementary', { name: /Submission inspector for/ })).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(hoverOutline.visible).toBe(false)
+    runFor(performance.now() + 1800, 600)
+    expect(camera.position.distanceTo(controlsOrigin)).toBeGreaterThan(zoomedIn.distanceTo(controlsOrigin))
     expect(scene.getObjectByName('daily-work-sections')).toBeUndefined()
     expect(scaleOf(columns, 1).height).toBeCloseTo(wholeHeight)
     for (let step = 0; step < 40; step += 1) runFrames(performance.now() + 2000 + step * 16)
@@ -835,6 +854,26 @@ describe('DailyWorkTerrain', () => {
     expect(camera.position.distanceTo(settled)).toBeLessThan(0.001)
     const steps = travelled.map((distance, index) => distance - (travelled[index - 1] ?? 0))
     expect(Math.max(...steps) / total).toBeLessThan(0.05)
+  })
+
+  it('ignores a click on the column while it is still opening, so a double-click does not close it', () => {
+    const onInspectDate = vi.fn()
+    renderTerrain({ activity: sampleActivity(), algorithmOrder: sampleAlgorithms, onInspectDate })
+    runFrames(0)
+    runFrames(performance.now() + 2000)
+    const canvas = renderers[0].domElement
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    columnHits = [{ instanceId: 1 }]
+    clickCanvas(canvas, 400, 300)
+    runFor(performance.now() + 2100, 100)
+    clickCanvas(canvas, 400, 300)
+    expect(onInspectDate.mock.calls).toEqual([['2026-03-03']])
+    // The second press doesn't strand the camera part-way either.
+    const partWay = renderers[0].camera!.position.clone()
+    runFor(performance.now() + 2300, 600)
+    expect(renderers[0].camera!.position.distanceTo(partWay)).toBeGreaterThan(1)
+    clickCanvas(canvas, 400, 300)
+    expect(onInspectDate).toHaveBeenLastCalledWith(null)
   })
 
   it('keeps the same scene when its owner changes the inspected day or the Competency HUD', async () => {

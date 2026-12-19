@@ -11,6 +11,7 @@ import {
   practisedAlgorithms,
   rowDays,
   scoreBucket,
+  sectionAt,
   sectionFraction,
   submissionHeat,
 } from './terrainLayout'
@@ -59,6 +60,16 @@ describe('scoreBucket', () => {
   it('rounds down to the ten, keeping 100 for a perfect score', () => {
     expect([0, 9.9, 10, 47, 99.9, 100].map(scoreBucket)).toEqual([0, 0, 10, 40, 90, 100])
     expect([-5, 140].map(scoreBucket)).toEqual([0, 100])
+  })
+})
+
+describe('sectionAt', () => {
+  it('recovers every submission from the position the inspector reports', () => {
+    for (const count of [2, 3, 7, 15]) {
+      const reported = Array.from({ length: count }, (_, index) => 0.92 - (index / (count - 1)) * 0.77)
+      expect(reported.map((fraction) => sectionAt(fraction, count))).toEqual(reported.map((_, index) => index))
+    }
+    expect(sectionAt(1, 1)).toBe(0)
   })
 })
 

@@ -16,6 +16,7 @@ import {
   filteredTileWork,
   practisedAlgorithms,
   scoreBucket,
+  sectionAt,
   sectionFraction,
   submissionHeat,
   type DailyWorkTerrainLayout,
@@ -31,7 +32,11 @@ type Tooltip = {
   totalCount: number
   filtered: boolean
   algorithms: string[]
+  /** Set over one section of the open column: only that submission is described. */
+  submission?: SectionDetail
 }
+
+type SectionDetail = { algorithms: string[]; score: number | null }
 
 type ScreenPoint = { x: number; y: number }
 
@@ -168,6 +173,7 @@ function mountDailyWorkTerrain(
   initialFilter: readonly string[],
   onSelectDate: (date: string) => void,
   onSelectSection: (index: number) => void,
+  sectionDetail: (index: number) => SectionDetail | undefined,
   onFocusAnchor: (point: ScreenPoint | null) => void,
   light: boolean,
   setTooltip: (tooltip: Tooltip | null) => void,
@@ -582,6 +588,7 @@ function mountDailyWorkTerrain(
   let inspectedTile: DailyWorkTile | null = null
   let currentSliceFraction = 1
   let targetSliceFraction = 1
+  let selectedSection: number | null = null
   let overviewCamera: { position: THREE.Vector3; target: THREE.Vector3 } | null = null
   let cameraGlide: {
     fromPosition: THREE.Vector3
@@ -593,9 +600,9 @@ function mountDailyWorkTerrain(
   } | null = null
 
   const controls = new OrbitControls(camera, renderer.domElement)
+  // Pressing the pointer stops the idle rotation but lets a glide finish; dragging or zooming takes over from it.
   const stopRotating = () => {
     controls.autoRotate = false
-    cameraGlide = null
     userMoved = true
   }
   controls.target.copy(target)
@@ -614,6 +621,7 @@ function mountDailyWorkTerrain(
     if (!event.ctrlKey && !event.metaKey) return
     event.preventDefault()
     stopRotating()
+    cameraGlide = null
     offset.subVectors(camera.position, controls.target)
     const distance = THREE.MathUtils.clamp(offset.length() * Math.exp(event.deltaY * 0.0025), controls.minDistance, controls.maxDistance)
     camera.position.copy(controls.target).add(offset.setLength(distance))
@@ -727,6 +735,7 @@ function mountDailyWorkTerrain(
   const setInspection = (date: string | null, sliceFraction: number, scores: SectionScores | null) => {
     const nextTile = date ? tileByDate.get(date) ?? null : null
     setSections(nextTile, scores)
+    selectedSection = scores?.length ? sectionAt(sliceFraction, scores.length) : null
     targetSliceFraction = scores?.length ? sectionFraction(sliceFraction, scores.length) : sliceFraction
     if (reduceMotion || nextTile !== inspectedTile) currentSliceFraction = targetSliceFraction
 
@@ -785,7 +794,10 @@ function mountDailyWorkTerrain(
   const onPointerDown = (event: PointerEvent) => {
     dragOrigin = { x: event.clientX, y: event.clientY }
   }
+  const dragged = (event: MouseEvent) =>
+    dragOrigin !== null && Math.hypot(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y) >= DRAG_CLICK_THRESHOLD_PX
   const onPointerMove = (event: PointerEvent) => {
+    if (event.buttons && dragged(event)) cameraGlide = null
     const picked = pick(event)
     if (picked) {
       const { tile, section } = picked
@@ -803,6 +815,7 @@ function mountDailyWorkTerrain(
         totalCount: tile.count,
         filtered: activeFilter.length > 0,
         algorithms: slugs.map((slug) => names.get(slug) ?? slug),
+        submission: section !== null ? sectionDetail(section) : undefined,
       })
       return
     }
@@ -818,14 +831,20 @@ function mountDailyWorkTerrain(
     controls.autoRotate = resumeRotation()
   }
   const onCanvasClick = (event: MouseEvent) => {
-    if (dragOrigin && Math.hypot(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y) >= DRAG_CLICK_THRESHOLD_PX) return
+    if (dragged(event)) return
     const picked = pick(event)
     if (!picked) return
     const { tile, section } = picked
-    if (section !== null) {
+    // The second click of a double-click lands while the column is still opening: don't close it again.
+    const opening = tile === inspectedTile && cameraGlide !== null
+    if (section !== null && section !== selectedSection) {
       onSelectSection(section)
+    } else if (opening) {
+      return
     } else if (tileWork[tile.slot].count > 0) {
       setTooltip(null)
+      // The camera is about to move this column out from under the pointer.
+      setHoveredTile(null)
       onSelectDate(tile.day.date)
     }
   }
@@ -1003,7 +1022,9 @@ function DayTooltip({ tooltip }: { tooltip: Tooltip }) {
     card.style.left = `${Math.min(Math.max(left, margin), Math.max(viewportWidth - width - margin, margin))}px`
     card.style.top = `${Math.min(Math.max(top, margin), Math.max(viewportHeight - height - margin, margin))}px`
   }, [tooltip])
-  const countLine = tooltip.filtered && tooltip.count !== tooltip.totalCount
+  const { submission } = tooltip
+  const algorithms = submission?.algorithms ?? tooltip.algorithms
+  const dayLine = tooltip.filtered && tooltip.count !== tooltip.totalCount
     ? `${tooltip.count} matching (${tooltip.totalCount} total)`
     : tooltip.count
       ? `${tooltip.count} submission${tooltip.count === 1 ? '' : 's'}`
@@ -1011,9 +1032,9 @@ function DayTooltip({ tooltip }: { tooltip: Tooltip }) {
   return (
     <div ref={ref} className="signal-hologram-tooltip" role="status">
       <strong>{formatCalendarWeekday(tooltip.date)} {formatCalendarDate(tooltip.date)}</strong>
-      <span>{countLine}</span>
-      {tooltip.algorithms.length ? (
-        <span className="signal-hologram-tooltip-title">{tooltip.algorithms.join(', ')}</span>
+      <span>{submission ? (submission.score === null ? 'Not scored' : `Score ${submission.score.toFixed(1)}`) : dayLine}</span>
+      {algorithms.length ? (
+        <span className="signal-hologram-tooltip-title">{algorithms.join(', ')}</span>
       ) : null}
     </div>
   )
@@ -1181,6 +1202,14 @@ export default function DailyWorkTerrain({
     if (submission) setSectionPick({ id: submission.id })
   }, [])
 
+  const sectionDetail = useCallback((index: number): SectionDetail | undefined => {
+    const submission = daySubmissionsRef.current?.submissions[index]
+    return submission && {
+      algorithms: submission.algorithms.map((item) => item.algorithm),
+      score: overallScore(submission.evaluation as Record<string, unknown>),
+    }
+  }, [])
+
   const handleSliceChange = useCallback((fraction: number) => {
     setSliceFraction(fraction)
   }, [])
@@ -1198,6 +1227,7 @@ export default function DailyWorkTerrain({
         selectedAlgorithmsRef.current,
         inspectDay,
         selectSection,
+        sectionDetail,
         updateTether,
         theme === 'light-high-contrast',
         setTooltip,
@@ -1214,7 +1244,7 @@ export default function DailyWorkTerrain({
       controllerRef.current?.dispose()
       controllerRef.current = null
     }
-  }, [layout, theme, webgl, inspectDay, selectSection, updateTether])
+  }, [layout, theme, webgl, inspectDay, selectSection, sectionDetail, updateTether])
 
   useEffect(() => {
     selectedAlgorithmsRef.current = selectedAlgorithms

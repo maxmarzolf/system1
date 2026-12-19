@@ -84,15 +84,17 @@ export const submissionHeat = (count: number) => 1 - Math.pow(Math.max(count, 1)
 export const scoreBucket = (score: number) => Math.min(Math.max(Math.floor(score / 10) * 10, 0), 100)
 
 /**
- * The middle of the section the inspector is showing, as a fraction of the column's height.
- * The inspector reports a position between 0.92 (first submission) and 0.15 (last); sections are equal
- * slices with the first submission on top, so recover which submission it means and centre on its slice.
+ * Which section (0 is the first submission, on top) the inspector is showing. The inspector reports a position between 0.92 (first submission) and 0.15 (last); sections are equal
+ * slices, so recover which submission it means.
  */
-export function sectionFraction(sliceFraction: number, sectionCount: number): number {
+export function sectionAt(sliceFraction: number, sectionCount: number): number {
   const index = Math.round(((0.92 - sliceFraction) / 0.77) * (sectionCount - 1))
-  const section = Math.min(Math.max(index, 0), sectionCount - 1)
-  return (sectionCount - section - 0.5) / sectionCount
+  return Math.min(Math.max(index, 0), sectionCount - 1)
 }
+
+/** The middle of the section the inspector is showing, as a fraction of the column's height. */
+export const sectionFraction = (sliceFraction: number, sectionCount: number) =>
+  (sectionCount - sectionAt(sliceFraction, sectionCount) - 0.5) / sectionCount
 
 export type PractisedAlgorithm = {
   slug: string
