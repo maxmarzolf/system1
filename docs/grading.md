@@ -218,7 +218,7 @@ shows:
 - the written feedback;
 - each scored signal as a meter, plus the diagnoses.
 
-MCQ and Ghost show the compact form (no meters). Journey's submission detail shows the same view
+MCQ and Ghost show the compact form (no meters). Journey's hologram submission inspector shows the same view
 above the full stored evaluation and the raw model calls.
 
 ## Traces

@@ -69,7 +69,7 @@ Top-level modules:
 |---|---|
 | Contracts | `contracts/evaluation.py` (`Evaluation`, builders, `from_stored`/`to_stored`), `contracts/submission.py` (`SubmissionRecord`, `EvaluationOutcome`), `contracts/errors.py`, `contracts/coaching.py`, `contracts/coerce.py`, `contracts/catalog_ids.py` |
 | Submissions | `services/submission_service.py` (runs the pipeline, captures LLM traces), `services/submission_store.py` (validates the `Evaluation` and writes the row) |
-| Read models | `services/read_models/overview.py` (the daily work grid, skill map), `services/read_models/history.py` (submissions by day and algorithm, competency), `services/read_models/common.py`, `domain/readiness.py`, `domain/rubric_summary.py` |
+| Read models | `services/read_models/overview.py` (daily work activity, skill map), `services/read_models/history.py` (submissions by day and algorithm, competency), `services/read_models/common.py`, `domain/readiness.py`, `domain/rubric_summary.py` |
 | Grading (every modality) | `services/evaluation/` (`pipeline`, `context`, `contexts/{mcq,code}`, `jev`, `verdict`, `feedback`), `core/jev/client.py`, `services/jev_gateway.py`, `core/signals/` (`base`, `definitions`, `deterministic`, `spec`, `seed`, `defaults`, one module per modality), `core/code_checks.py`, `core/feedback_writer.py`, `services/signal_registry_service.py`, `domain/feedback_builder.py`. See [grading.md](grading.md) |
 | `/admin` | `services/signal_admin_service.py`, `services/app_settings_service.py`, `domain/signal_definition_rules.py`, `repositories/signal_definition_repository.py`, `repositories/app_setting_repository.py`, `endpoints/admin.py` |
 | Questions | `contracts/question_rows.py` (question tables per modality, `CodeQuestion` and its content hash), `repositories/question_repository.py` (`SUBMISSION_WITH_QUESTION` reader join, `link_question` on write), `repositories/exercise_repository.py` (`microdrill_question` / `ladder_question`, written when generated), `repositories/multiple_choice_repository.py` (`mcq_question`) |
@@ -134,7 +134,7 @@ Every `core/llm` call logs its provider, model, latency and tokens at INFO. Insi
 
 - Generation: each generated MCQ, microdrill and Ladder rung stores its exchanges, retries included, in its question row's `generation_trace` (`mcq_question`, `microdrill_question`, `ladder_question`).
 - Grading: `submission_service` captures the pipeline's LLM calls (the feedback writer) into `evaluation.llmTrace`. Jev calls are in `evaluation.jevTrace` with the state and full questions sent, the answers, usage, latency and attempts.
-- `GET /api/history/submissions` returns `generationTrace` with each submission; Journey's Submission Detail shows all three under **Model calls**.
+- `GET /api/history/submissions` returns `generationTrace` with each submission; Journey's hologram submission inspector shows all three under **Model calls**.
 
 ### Editing signals and settings: `/api/admin/signals/{modality}…`, `/api/admin/settings`
 
@@ -154,7 +154,7 @@ Nothing is deleted: past answers still show in history and Journey. Unit tests r
 
 ### Reads for Journey
 
-- `GET /api/skill-map-overview?historyDays=&tz=` → `read_models/overview.get_skill_map_overview`: the daily work grid's algorithms (catalog order) and its work per algorithm per day.
+- `GET /api/skill-map-overview?historyDays=&tz=` → `read_models/overview.get_skill_map_overview`: the 3D daily work terrain's algorithms (catalog order) and its work per algorithm per day.
 - `GET /api/history/submissions?date=&algorithm=&tz=` → `read_models/history.get_history_submissions`: the daily-work submissions on one local day (oldest first), for any of the `algorithm` slugs over the last year (newest first), or both, each with its stored evaluation and local `date`.
 - `GET /api/history/competency?tz=` → `read_models/history.get_competency_terrain`: competency per algorithm per day, computed by one aggregate query (`attempts_repository.fetch_competency_terrain`; see [data-flow.md](data-flow.md#3-review-journey)).
 

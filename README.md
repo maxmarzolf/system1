@@ -3,7 +3,7 @@
 System 1 is a practice app for coding-interview algorithms. You recall code from memory, get graded, and track where you're weak over time.
 
 - **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive **flows** that mix all four modalities.
-- **Journey** (`/`, the home page): a 3D *competency terrain* (each algorithm's average signal score per day, fading 2% a day without practice), a daily work grid, and the full stored evaluation of each submission on any day.
+- **Journey** (`/`, the home page): a single full-viewport 3D *daily work terrain* (weeks across, weekdays deep, extruded column height and color showing submissions per day) with floating frosted HUDs for algorithm filtering, live **Competency** (overall score/trend, weakest-first rankings, history graphs, signals, and `Practise` links), and 3D-tethered submission inspection (full stored evaluations and traces on any clicked day).
 - **Tune** (`/tune`): personal preferences: choose the core algorithm families in random practice decks, code editor, AI completion, hotkeys.
 - **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults and Total Recall ghost script visibility.
 
@@ -98,7 +98,7 @@ Docs ([index](docs/README.md)):
 | `backend/app/services/read_models/` | Journey: daily activity, submissions and competency |
 | `src/api/` | The typed API client: `client.ts` (openapi-fetch typed from the generated `schema.d.ts`, one `ApiError` for every error shape) and `queries.ts` (TanStack Query hooks for shared reads) |
 | `src/app/` | The shell: routes, TopNav, theme and the global styles (`app/styles/`, imported in cascade order) |
-| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the competency terrain), `admin/`, `tune/` |
+| `src/features/` | One folder per page: `practice/` (the practice screen: `modalities/`, `submission/`, flow and editor), `journey/` (incl. the 3D daily work terrain), `admin/`, `tune/` |
 | `src/shared/` | Components, helpers, settings and catalogs used by more than one page |
 
 ## API
@@ -107,7 +107,7 @@ Docs ([index](docs/README.md)):
 |---|---|---|
 | GET | `/api/health` | Health check |
 | POST | `/api/attempts` | Submit an answer; returns the evaluation |
-| GET | `/api/skill-map`, `/api/skill-map-overview?historyDays=&tz=` | Algorithm catalog; the daily work grid's algorithms and activity |
+| GET | `/api/skill-map`, `/api/skill-map-overview?historyDays=&tz=` | Algorithm catalog; the 3D daily work terrain's algorithms and activity |
 | GET | `/api/history/submissions?date=&algorithm=&tz=`, `/api/history/competency?tz=` | Submissions for a day, algorithms over the last year, or both; competency per algorithm per day |
 | GET | `/api/catalog/playlists`, `/api/catalog/signal-specs` | Playlists; recall signal specs |
 | GET | `/api/coach/problem-drills[/{algorithm}]`, `/api/coach/playlist-drills/{slug}` | Catalog drills |

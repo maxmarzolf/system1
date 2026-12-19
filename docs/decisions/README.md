@@ -14,6 +14,10 @@ The other docs describe *what* the system does now. Read these before changing a
 | [0006](0006-one-call-per-question.md) | One model call makes one question | accepted |
 | [0007](0007-generators-do-not-store.md) | Generators don't store questions; services do | accepted |
 | [0008](0008-server-derives-what-it-can.md) | The server derives what it can instead of asking the model | accepted |
+| [0009](0009-daily-work-3d-terrain.md) | Journey's 3D terrain shows daily work instead of competency | accepted |
+| [0010](0010-hologram-hud-submission-inspector.md) | Inspect 3D daily work submissions via a 3D-tethered HUD drawer | accepted |
+| [0011](0011-retire-2d-daily-work-history-card.md) | Retire the 2D Daily Work History card once the 3D hologram covers its workflows | accepted |
+| [0012](0012-competency-hologram-hud.md) | Integrate Competency into the 3D hologram as a floating HUD and remove the separate Journey card | accepted |
 
 ## Rules
 

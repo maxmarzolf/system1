@@ -227,7 +227,7 @@ erDiagram
 
 ## Questions
 
-Every answer points at the question it answered, in one table per question type. Answer snapshot rows are never edited. Every question table has `algorithm_slug`: the algorithm the question practises, which is the algorithm its answers count toward everywhere (the Journey grid, Submission Detail, Competency and the coach).
+Every answer points at the question it answered, in one table per question type. Answer snapshot rows are never edited. Every question table has `algorithm_slug`: the algorithm the question practises, which is the algorithm its answers count toward everywhere (Journey's 3D daily work terrain and submission inspector, Competency, and the coach).
 
 | Table | Holds | Written by |
 |---|---|---|

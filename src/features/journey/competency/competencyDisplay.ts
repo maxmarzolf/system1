@@ -49,6 +49,13 @@ export const pluralize = (count: number, one: string, many = `${one}s`) => `${co
 
 export const daysAgo = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`)
 
+/** The day indices to label along a timeline: evenly spread, always the first and the last. */
+export function dayTicks(dayCount: number, ticks = 5): number[] {
+  if (dayCount <= 0) return []
+  if (dayCount <= ticks) return Array.from({ length: dayCount }, (_, index) => index)
+  return [...new Set(Array.from({ length: ticks }, (_, tick) => Math.round((tick / (ticks - 1)) * (dayCount - 1))))]
+}
+
 /** The deck to practise an algorithm with (`focusPattern` on /practice). */
 export const practiceHref = (algorithm: Pick<UnpractisedAlgorithm, 'slug'>) =>
   `/practice?${new URLSearchParams({ focusPattern: algorithm.slug })}`

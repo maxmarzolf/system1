@@ -1,8 +1,28 @@
 /**
- * Lays the daily activity out like a contribution graph: one column per week (Sunday first),
+ * Lays daily activity out like a calendar grid: one column per week (Sunday first),
  * one row per weekday. Only places days; the counts come from the server.
  */
-import type { DailyWorkDay } from './DailyWorkHistory'
+
+export type DailyWorkSegment = {
+  slug: string
+  count: number
+}
+
+export type DailyWorkDay = {
+  date: string
+  segments: DailyWorkSegment[]
+}
+
+export type DailyWorkActivity = {
+  windowStart?: string
+  windowEnd: string
+  days: DailyWorkDay[]
+}
+
+export type DailyWorkAlgorithm = {
+  algorithm: string
+  slug: string
+}
 
 const weekday = (date: string) => new Date(`${date}T12:00:00`).getDay()
 const monthFormatter = new Intl.DateTimeFormat(undefined, { month: 'short' })
@@ -14,9 +34,6 @@ export function activityWeeks(days: DailyWorkDay[]): (DailyWorkDay | null)[][] {
   while (slots.length % 7) slots.push(null)
   return Array.from({ length: slots.length / 7 }, (_, index) => slots.slice(index * 7, index * 7 + 7))
 }
-
-/** Decorative weeks after the last day, shared by the history grid and hologram. */
-export const activityFillerWeeks = (weekCount: number) => Math.round(weekCount / 4)
 
 /** A label for each week that starts a new month (the first week only if a full label fits). */
 export function monthLabels(weeks: (DailyWorkDay | null)[][]): { week: number; label: string }[] {
