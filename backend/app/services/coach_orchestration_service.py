@@ -17,7 +17,7 @@ from app.repositories.coach_repository import insert_generated_multiple_choice_q
 from app.repositories.unified_catalog_repository import upsert_generated_recall_question
 from app.services import history_service
 from app.services import drill_generation_service
-from app.services import practice_availability, session_service
+from app.services import practice_availability, session_service, target_adaptation_service
 from app.services.contracts import (
     MultipleChoiceQuestionPayload,
     SkillMapCardGenerationContext,
@@ -90,7 +90,8 @@ async def coach_skill_map_drills(body: SkillMapDrillsRequest):
         progress_summary=progress_summary,
         persist_skill_map_drills=_persist_skill_map_drills,
     )
-    return {**result, "drills": available.drills(result["drills"])}
+    drills = await target_adaptation_service.apply_learner_variants(available.drills(result["drills"]))
+    return {**result, "drills": drills}
 
 
 async def coach_skill_map_drills_stream(body: SkillMapDrillsRequest):

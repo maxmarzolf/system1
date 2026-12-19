@@ -70,6 +70,7 @@ export type PracticeFlowState = {
   step: number
   runId: string
   focus: MultipleChoiceSpecimenFocus
+  adaptedTarget?: string | null
   completedAnchorIds: string[]
 }
 
@@ -113,6 +114,7 @@ export type AttemptPayload = {
   signals?: AttemptRequestSignals
   liveCoachUsed: boolean
   liveCoachSessionId?: number | null
+  adaptedTarget?: string | null
   outsideFlow?: boolean
   /** The stored microdrill or ladder rung this answers; the server grades against it. */
   exerciseId?: string

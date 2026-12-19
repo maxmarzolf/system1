@@ -54,6 +54,59 @@ export const requestMultipleChoiceDrills = async (body: MultipleChoiceDrillsRequ
     'Unable to generate multiple choice questions',
   ) as unknown as MultipleChoiceDrillsResponse
 
+export type AdaptTargetResult = {
+  adaptedTarget: string
+  adaptedBy: 'none' | 'naming' | 'idiom'
+  viable: boolean
+  namingMap: Record<string, string>
+  reason: string
+}
+
+export const requestAdaptTarget = async (body: {
+  cardId: string
+  cardTitle: string
+  prompt: string
+  referenceTarget: string
+  learnerCode: string
+  allowLlm?: boolean
+  llmProvider?: string
+}): Promise<AdaptTargetResult> => {
+  try {
+    const result = unwrap(
+      await api.POST('/api/coach/adapt-target', {
+        body: {
+          cardId: body.cardId,
+          cardTitle: body.cardTitle,
+          prompt: body.prompt,
+          referenceTarget: body.referenceTarget,
+          learnerCode: body.learnerCode,
+          allowLlm: body.allowLlm ?? true,
+          llmProvider: body.llmProvider ?? '',
+        },
+      }),
+      'Unable to adapt target',
+    ) as Partial<AdaptTargetResult>
+    if (result?.adaptedTarget?.trim()) {
+      return {
+        adaptedTarget: result.adaptedTarget,
+        adaptedBy: result.adaptedBy ?? 'none',
+        viable: result.viable ?? true,
+        namingMap: result.namingMap ?? {},
+        reason: result.reason ?? '',
+      }
+    }
+  } catch {
+    // Graceful fallback: keep the reference target if adaptation fails or is offline.
+  }
+  return {
+    adaptedTarget: body.referenceTarget,
+    adaptedBy: 'none',
+    viable: true,
+    namingMap: {},
+    reason: '',
+  }
+}
+
 export const requestSkillMapDrillsStream = async (
   body: SkillMapDrillsRequest,
   onDrill: (drill: Flashcard, index: number, total: number) => void,

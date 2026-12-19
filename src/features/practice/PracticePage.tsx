@@ -29,7 +29,7 @@ import type { StuckPivotTarget } from './modalities/recall/LiveAiCoach'
 import SessionSummary from './components/SessionSummary'
 import SubmissionFailureModal from './components/SubmissionFailureModal'
 import { useFlowMultipleChoiceDeck, useMultipleChoiceDeck, useRecallDeck } from './hooks/useDecks'
-import { cardSpecimen, flowMultipleChoiceRequest, multipleChoiceDeckRequest } from './api'
+import { cardSpecimen, flowMultipleChoiceRequest, multipleChoiceDeckRequest, requestAdaptTarget } from './api'
 import { submitAnswer, type ModalityDraft } from './submission/submission'
 import { mcqDraft } from './modalities/mcq/draft'
 import { recallDraft } from './modalities/recall/draft'
@@ -119,9 +119,10 @@ function PracticePage() {
   const card = (practiceFlow ? filteredDeck.find(item => item.id === practiceFlow.anchorCardId) : filteredDeck[currentDeckIndex]) ?? filteredDeck[0] ?? emptySkillMapCard
   const ladderTechnique = slidingWindowTechnique(card)
   const { practiceTarget, inlineTaskProgression, practicePrompt } = useMemo(() => derivePracticeTargets(card), [card])
+  const effectivePracticeTarget = practiceFlow?.adaptedTarget?.trim() || practiceTarget
   const flowMcqDeck = useFlowMultipleChoiceDeck(
     practiceFlow?.stage === 'multiple-choice'
-      ? flowMultipleChoiceRequest({ flow: practiceFlow, card, prompt: practicePrompt, target: practiceTarget, context: flowState.generationContext, llmProvider: requestLlmProvider })
+      ? flowMultipleChoiceRequest({ flow: practiceFlow, card, prompt: practicePrompt, target: effectivePracticeTarget, context: flowState.generationContext, llmProvider: requestLlmProvider })
       : null,
     practiceFlow ? { runId: practiceFlow.runId, step: practiceFlow.step } : null,
   )
@@ -142,10 +143,10 @@ function PracticePage() {
     [practiceFlow]
   )
   const flowGhostScaffold = useMemo(
-    () => buildFlowGhostScaffold(practiceTarget, practiceFlow?.focus.missedLines ?? []),
-    [practiceFlow, practiceTarget]
+    () => buildFlowGhostScaffold(effectivePracticeTarget, practiceFlow?.focus.missedLines ?? []),
+    [practiceFlow, effectivePracticeTarget]
   )
-  const activeRecallTarget = practiceFlow?.stage === 'ghost' && flowGhostTarget ? flowGhostTarget : practiceTarget
+  const activeRecallTarget = practiceFlow?.stage === 'ghost' && flowGhostTarget ? flowGhostTarget : effectivePracticeTarget
 
   const hasRecallDeck = filteredDeck.length > 0
   const hasMultipleChoiceDeck = isFlowActive ? flowMultipleChoiceDeck.length > 0 : multipleChoiceDeck.length > 0
@@ -177,6 +178,7 @@ function PracticePage() {
     flowFocus: practiceFlow?.focus ?? null,
     ghostStage: practiceFlow?.stage === 'ghost',
     ghostScaffold: flowGhostScaffold,
+    adaptedTarget: practiceFlow?.adaptedTarget ?? null,
     supportLayer: effectiveSupportLayer,
     inlineEnabled,
     target: activeRecallTarget,
@@ -288,11 +290,39 @@ function PracticePage() {
     setCodeEditorTuning((prev) => ({ ...prev, aiCompletion: !prev.aiCompletion }))
   }
 
-  const handleRecallSubmitted = ({ sound, closeEnough, isGhostRep, elapsedMs, lineReviews }: RecallSubmitted) => {
+  const handleRecallSubmitted = async ({ sound, closeEnough, isGhostRep, elapsedMs, lineReviews, submittedCode }: RecallSubmitted) => {
     if (practiceFlow) {
       if (practiceFlow.stage === 'recall') {
-        const missedLines = toMultipleChoiceFocusLines(lineReviews)
-        flowState.setFocus({ sequenceStage: 'recall', focusSummary: buildFlowFocusSummary(card.title, missedLines), missedLines })
+        const initialMissed = toMultipleChoiceFocusLines(lineReviews)
+        const initialFocus = { sequenceStage: 'recall' as const, focusSummary: buildFlowFocusSummary(card.title, initialMissed), missedLines: initialMissed }
+        if (sound && submittedCode.trim()) {
+          const nextAdapted = submittedCode.trim() !== practiceTarget.trim() ? submittedCode.trim() : null
+          flowState.setFocus(initialFocus, nextAdapted)
+          return
+        }
+        if (!submittedCode.trim()) {
+          flowState.setFocus(initialFocus)
+          return
+        }
+        const flowVersion = flowState.versionRef.current
+        const adapted = await requestAdaptTarget({
+          cardId: card.id,
+          cardTitle: card.title,
+          prompt: practicePrompt,
+          referenceTarget: effectivePracticeTarget,
+          learnerCode: submittedCode,
+          allowLlm: true,
+          llmProvider: requestLlmProvider,
+        })
+        if (flowState.versionRef.current !== flowVersion) return
+        const targetCode = adapted.adaptedTarget.trim() || effectivePracticeTarget
+        const { reviews } = computeLineReview(targetCode, submittedCode)
+        const adaptedMissed = toMultipleChoiceFocusLines(reviews)
+        const nextAdapted = targetCode !== practiceTarget ? targetCode : null
+        flowState.setFocus(
+          { sequenceStage: 'recall', focusSummary: buildFlowFocusSummary(card.title, adaptedMissed), missedLines: adaptedMissed },
+          nextAdapted,
+        )
       }
       return
     }
@@ -304,22 +334,43 @@ function PracticePage() {
     [offStages],
   )
 
-  const handleStuckPivot = (targetStage: StuckPivotTarget, frontierLine: number) => {
-    const { reviews } = computeLineReview(practiceTarget, recall.input)
-    let missedLines = toMultipleChoiceFocusLines(reviews)
-    if (missedLines.length === 0) {
-      const refLines = practiceTarget.replace(/\r\n/g, '\n').split('\n')
-      const expected = (refLines[frontierLine - 1] ?? '').trimEnd()
-      if (expected.trim()) {
-        missedLines = [{ lineNumber: frontierLine, expected, actual: '', status: 'missing' }]
+  const stuckPivotingRef = useRef(false)
+  const handleStuckPivot = async (targetStage: StuckPivotTarget, frontierLine: number) => {
+    if (stuckPivotingRef.current) return
+    stuckPivotingRef.current = true
+    try {
+      const learnerInput = recall.input
+      const adapted = learnerInput.trim()
+        ? await requestAdaptTarget({
+            cardId: card.id,
+            cardTitle: card.title,
+            prompt: practicePrompt,
+            referenceTarget: effectivePracticeTarget,
+            learnerCode: learnerInput,
+            allowLlm: true,
+            llmProvider: requestLlmProvider,
+          })
+        : { adaptedTarget: effectivePracticeTarget, adaptedBy: 'none' as const, viable: true, namingMap: {}, reason: '' }
+      const targetCode = adapted.adaptedTarget.trim() || effectivePracticeTarget
+      const { reviews } = computeLineReview(targetCode, learnerInput)
+      let missedLines = toMultipleChoiceFocusLines(reviews)
+      if (missedLines.length === 0) {
+        const refLines = targetCode.replace(/\r\n/g, '\n').split('\n')
+        const expected = (refLines[frontierLine - 1] ?? '').trimEnd()
+        if (expected.trim()) {
+          missedLines = [{ lineNumber: frontierLine, expected, actual: '', status: 'missing' }]
+        }
       }
+      const focus = {
+        sequenceStage: 'recall' as const,
+        focusSummary: buildFlowFocusSummary(card.title, missedLines),
+        missedLines,
+      }
+      const nextAdapted = targetCode !== practiceTarget ? targetCode : null
+      await flowControls.activateStage(targetStage, focus, nextAdapted)
+    } finally {
+      stuckPivotingRef.current = false
     }
-    const focus = {
-      sequenceStage: 'recall' as const,
-      focusSummary: buildFlowFocusSummary(card.title, missedLines),
-      missedLines,
-    }
-    void flowControls.activateStage(targetStage, focus)
   }
 
   const submitMultipleChoice = async () => {
@@ -425,7 +476,7 @@ function PracticePage() {
 
   const chooseMultipleChoice = () => {
     if (practiceMode === 'multiple-choice') return
-    setMcqSourceSpecimen(cardSpecimen(card, practicePrompt, practiceTarget))
+    setMcqSourceSpecimen(cardSpecimen(card, practicePrompt, effectivePracticeTarget))
     setMcqRequestId((id) => id + 1)
     setPracticeMode('multiple-choice')
   }
@@ -472,7 +523,7 @@ function PracticePage() {
       cardId={card.id}
       cardTitle={card.title}
       cardPrompt={practicePrompt}
-      cardTarget={practiceTarget}
+      cardTarget={effectivePracticeTarget}
       technique={ladderTechnique}
       provider={requestLlmProvider}
       theme={theme}
@@ -489,7 +540,7 @@ function PracticePage() {
   ) : practiceFlow?.stage === 'microdrill' ? (
     <MicroDrillCard
       key={flowMicroDrillActionKey}
-      title={card.title} prompt={practicePrompt} target={practiceTarget} tags={card.tags}
+      title={card.title} prompt={practicePrompt} target={effectivePracticeTarget} tags={card.tags}
       focus={practiceFlow.focus.focusSummary} rep={practiceFlow.step + 1}
       context={flowState.generationContext}
       provider={requestLlmProvider} theme={theme} syntaxTheme={syntaxTheme}
@@ -529,7 +580,7 @@ function PracticePage() {
           loading={activeLoading}
           error={activeError}
           attempt={recall}
-          target={practiceTarget}
+          target={effectivePracticeTarget}
           theme={theme}
           tuning={codeEditorTuning}
           ghostReps={isGhostRepsEnabled}

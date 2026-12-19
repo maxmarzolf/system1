@@ -5,6 +5,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.contracts.coaching import (  # noqa: F401  (re-exported API schemas)
+    AdaptTargetRequest,
+    AdaptTargetResponse,
+    CardVariantResetResponse,
     FlowAttemptContext,
     FlowMicroDrillRequest,
     GameMode,
@@ -67,6 +70,7 @@ class AttemptCreate(BaseModel):
     modality: SubmissionModality | None = None
     liveCoachUsed: bool = False
     liveCoachSessionId: int | None = Field(default=None, ge=1)
+    adaptedTarget: str | None = Field(default=None, max_length=12000)
     activityFormat: Literal["recall", "multiple-choice", "code-completion"] | None = None
     signals: dict[str, Any] = Field(default_factory=dict)
     llmProvider: str = "openai"

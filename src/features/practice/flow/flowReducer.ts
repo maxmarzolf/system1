@@ -37,7 +37,7 @@ export type FlowAction =
   | { type: 'recommendationLoaded'; recommendation: FlowRecommendation }
   | { type: 'recommendationFailed' }
   | { type: 'flowChanged'; flow: PracticeFlowState }
-  | { type: 'focusChanged'; focus: MultipleChoiceSpecimenFocus }
+  | { type: 'focusChanged'; focus: MultipleChoiceSpecimenFocus; adaptedTarget?: string | null }
   | { type: 'stopped' }
   | { type: 'microDrillActionChanged'; state: FlowMicroDrillPrimaryActionState }
 
@@ -52,7 +52,16 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case 'flowChanged':
       return { ...state, flow: action.flow, microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE }
     case 'focusChanged':
-      return state.flow ? { ...state, flow: { ...state.flow, focus: action.focus } } : state
+      return state.flow
+        ? {
+            ...state,
+            flow: {
+              ...state.flow,
+              focus: action.focus,
+              ...(action.adaptedTarget !== undefined ? { adaptedTarget: action.adaptedTarget } : {}),
+            },
+          }
+        : state
     case 'stopped':
       return { ...state, flow: null, recommendation: null, recommendationLoading: false,
         recommendationError: '', microDrillAction: EMPTY_FLOW_MICRODRILL_ACTION_STATE }
@@ -103,6 +112,7 @@ export function planFlowAdvance(
         cycle: recommendation.cycle,
         step,
         focus: initialFlowFocus(anchor),
+        adaptedTarget: null,
         completedAnchorIds: [...flow.completedAnchorIds, flow.anchorCardId],
       },
     }
@@ -111,8 +121,21 @@ export function planFlowAdvance(
 }
 
 /** Jump the running flow directly to a modality. */
-export function planStageJump(flow: PracticeFlowState, stage: FlowStage, focus?: MultipleChoiceSpecimenFocus): FlowMove {
-  return { flow: { ...flow, stage, step: flow.step + 1, ...(focus ? { focus } : {}) } }
+export function planStageJump(
+  flow: PracticeFlowState,
+  stage: FlowStage,
+  focus?: MultipleChoiceSpecimenFocus,
+  adaptedTarget?: string | null,
+): FlowMove {
+  return {
+    flow: {
+      ...flow,
+      stage,
+      step: flow.step + 1,
+      ...(focus ? { focus } : {}),
+      ...(adaptedTarget !== undefined ? { adaptedTarget } : {}),
+    },
+  }
 }
 
 /** Start an adaptive flow on a card directly at a chosen modality. */
@@ -121,6 +144,7 @@ export function planFlowAtStage(
   stage: FlowStage,
   runId: string,
   focus?: MultipleChoiceSpecimenFocus,
+  adaptedTarget?: string | null,
 ): FlowMove {
   return {
     flow: {
@@ -131,6 +155,7 @@ export function planFlowAtStage(
       step: 0,
       runId,
       focus: focus ?? initialFlowFocus(card),
+      ...(adaptedTarget !== undefined ? { adaptedTarget } : {}),
       completedAnchorIds: [],
     },
   }

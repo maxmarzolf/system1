@@ -1,6 +1,96 @@
 {
   "components": {
     "schemas": {
+      "AdaptTargetRequest": {
+        "properties": {
+          "allowLlm": {
+            "default": true,
+            "title": "Allowllm",
+            "type": "boolean"
+          },
+          "cardId": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Cardid",
+            "type": "string"
+          },
+          "cardTitle": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Cardtitle",
+            "type": "string"
+          },
+          "learnerCode": {
+            "default": "",
+            "maxLength": 12000,
+            "title": "Learnercode",
+            "type": "string"
+          },
+          "llmProvider": {
+            "default": "",
+            "title": "Llmprovider",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 3000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "referenceTarget": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Referencetarget",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cardId",
+          "referenceTarget"
+        ],
+        "title": "AdaptTargetRequest",
+        "type": "object"
+      },
+      "AdaptTargetResponse": {
+        "properties": {
+          "adaptedBy": {
+            "default": "none",
+            "enum": [
+              "none",
+              "naming",
+              "idiom"
+            ],
+            "title": "Adaptedby",
+            "type": "string"
+          },
+          "adaptedTarget": {
+            "title": "Adaptedtarget",
+            "type": "string"
+          },
+          "namingMap": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Namingmap",
+            "type": "object"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "viable": {
+            "default": true,
+            "title": "Viable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adaptedTarget"
+        ],
+        "title": "AdaptTargetResponse",
+        "type": "object"
+      },
       "AdminAlgorithm": {
         "additionalProperties": true,
         "properties": {
@@ -279,6 +369,18 @@
             ],
             "title": "Activityformat"
           },
+          "adaptedTarget": {
+            "anyOf": [
+              {
+                "maxLength": 12000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adaptedtarget"
+          },
           "cardId": {
             "minLength": 1,
             "title": "Cardid",
@@ -493,6 +595,24 @@
           "evaluation"
         ],
         "title": "AttemptSubmitResponse",
+        "type": "object"
+      },
+      "CardVariantResetResponse": {
+        "properties": {
+          "cardId": {
+            "title": "Cardid",
+            "type": "string"
+          },
+          "reset": {
+            "title": "Reset",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cardId",
+          "reset"
+        ],
+        "title": "CardVariantResetResponse",
         "type": "object"
       },
       "CoachPracticeHistoryEntry": {
@@ -4851,6 +4971,89 @@
         "summary": "Get Practice Settings",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/coach/adapt-target": {
+      "post": {
+        "operationId": "coach_adapt_target_api_coach_adapt_target_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdaptTargetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdaptTargetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach Adapt Target",
+        "tags": [
+          "coach"
+        ]
+      }
+    },
+    "/api/coach/card-variant/{card_id}": {
+      "delete": {
+        "operationId": "coach_reset_card_variant_api_coach_card_variant__card_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardVariantResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach Reset Card Variant",
+        "tags": [
+          "coach"
         ]
       }
     },

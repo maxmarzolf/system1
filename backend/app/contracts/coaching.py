@@ -146,3 +146,26 @@ class SlidingWindowLadderRequest(BaseModel):
     rep: int = Field(ge=1, le=10)
     recentAttempts: list[SlidingWindowLadderAttempt] = Field(default_factory=list, max_length=8)
     llmProvider: str = ""
+
+
+class AdaptTargetRequest(BaseModel):
+    cardId: str = Field(min_length=1, max_length=160)
+    cardTitle: str = Field(default="", max_length=200)
+    prompt: str = Field(default="", max_length=3000)
+    referenceTarget: str = Field(min_length=1, max_length=12000)
+    learnerCode: str = Field(default="", max_length=12000)
+    allowLlm: bool = True
+    llmProvider: str = ""
+
+
+class AdaptTargetResponse(BaseModel):
+    adaptedTarget: str
+    adaptedBy: Literal["none", "naming", "idiom"] = "none"
+    viable: bool = True
+    namingMap: dict[str, str] = Field(default_factory=dict)
+    reason: str = ""
+
+
+class CardVariantResetResponse(BaseModel):
+    cardId: str
+    reset: bool

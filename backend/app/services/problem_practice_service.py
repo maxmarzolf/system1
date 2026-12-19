@@ -11,7 +11,7 @@ from app.repositories.problems_repository import (
     fetch_random_problem_practice_rows,
 )
 from app.repositories.unified_catalog_repository import fetch_static_playlist_drills
-from app.services import practice_availability
+from app.services import practice_availability, target_adaptation_service
 
 
 class UnknownFamiliesError(ValueError):
@@ -43,8 +43,9 @@ async def random_problem_drills(count: int, *, core_families_only: bool = False,
         core_families_only=core_families_only,
         family_slugs=family_slugs if core_families_only else None,
     )
+    drills = await target_adaptation_service.apply_learner_variants([build_core_algorithm_drill(row) for row in rows])
     return {
-        "drills": [build_core_algorithm_drill(row) for row in rows],
+        "drills": drills,
         "llmUsed": False,
     }
 
@@ -52,23 +53,26 @@ async def problem_drills_for_tag(tag: str, count: int):
     safe_count = max(1, min(int(count or 10), 30))
     available = await practice_availability.availability()
     rows = await fetch_problem_practice_rows_by_tag(tag, safe_count, exclude_algorithms=sorted(available.disabled_algorithms))
+    drills = await target_adaptation_service.apply_learner_variants([build_core_algorithm_drill(row) for row in rows])
     return {
-        "drills": [build_core_algorithm_drill(row) for row in rows],
+        "drills": drills,
         "llmUsed": False,
     }
 
 async def problem_drills_for_algorithm(algorithm_slug: str):
     await practice_availability.require(algorithm_slug=algorithm_slug)
     rows = await fetch_problem_practice_rows(algorithm_slug)
+    drills = await target_adaptation_service.apply_learner_variants([build_core_algorithm_drill(row) for row in rows])
     return {
-        "drills": [build_core_algorithm_drill(row) for row in rows],
+        "drills": drills,
         "llmUsed": False,
     }
 
 async def static_playlist_drills(playlist_slug: str, order: str = "curated"):
     available = await practice_availability.availability()
     result = await _static_playlist_drills(playlist_slug, order)
-    return {**result, "drills": available.drills(result["drills"])}
+    drills = await target_adaptation_service.apply_learner_variants(available.drills(result["drills"]))
+    return {**result, "drills": drills}
 
 
 async def _static_playlist_drills(playlist_slug: str, order: str):

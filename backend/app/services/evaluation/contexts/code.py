@@ -28,7 +28,7 @@ from app.core import code_checks
 from app.core.signals.measurements import measured
 from app.models import AttemptCreate
 from app.repositories import exercise_repository, unified_catalog_repository
-from app.services import signal_registry_service
+from app.services import signal_registry_service, target_adaptation_service
 from app.services.evaluation.context import SubmissionContext, SubmissionContextError
 
 REFERENCE_FROM_CLIENT = "reference_from_client"  # legacy microdrill and ladder copies
@@ -76,19 +76,23 @@ class TotalRecallContextBuilder:
         if not reference:
             raise SubmissionContextError("recall_no_reference", "No stored recall question for this card.")
         prompt = str(source.get("prompt") or "")
+        saved_variant = await target_adaptation_service.fetch_saved_variant_target(body.generatedCardId or body.cardId)
         overrides = code_checks.hard_failures(reference, submitted)
         algorithm = _algorithm(source.get("algorithm_slug"), body)
+        matches_reference = code_checks.structural_match(reference, submitted) or (
+            bool(saved_variant) and code_checks.structural_match(saved_variant, submitted)
+        )
         return SubmissionContext(
             modality=self.modality,
             algorithm_slug=algorithm,
             state={
                 "prompt": prompt,
-                "referenceSolution": reference,
+                "referenceSolution": saved_variant or reference,
                 "submittedAnswer": submitted,
             },
             measurements=measured(elapsed_ms=body.elapsedMs),
             record=SubmissionRecord(user_answer=submitted, code_question=_question(body, reference, source, algorithm, prompt=prompt)),
-            deterministic_correct=not overrides and code_checks.structural_match(reference, submitted),
+            deterministic_correct=not overrides and matches_reference,
             overrides=overrides,
         )
 

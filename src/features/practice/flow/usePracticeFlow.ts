@@ -60,7 +60,8 @@ export function usePracticeFlowState() {
     (microDrill: FlowMicroDrillPrimaryActionState) => dispatch({ type: 'microDrillActionChanged', state: microDrill }),
     [],
   )
-  const setFocus = (focus: MultipleChoiceSpecimenFocus) => dispatch({ type: 'focusChanged', focus })
+  const setFocus = (focus: MultipleChoiceSpecimenFocus, adaptedTarget?: string | null) =>
+    dispatch({ type: 'focusChanged', focus, ...(adaptedTarget !== undefined ? { adaptedTarget } : {}) })
 
   return { ...state, state, dispatch, versionRef, mastery, generationContext, loadRecommendation, signals, setMicroDrillAction, setFocus }
 }
@@ -115,11 +116,11 @@ export function usePracticeFlowControls(
     apply(planFlowAdvance(flow, deck, recommendation), 'move')
   }
 
-  const activateStage = async (stage: FlowStage, focus?: MultipleChoiceSpecimenFocus) => {
+  const activateStage = async (stage: FlowStage, focus?: MultipleChoiceSpecimenFocus, adaptedTarget?: string | null) => {
     if (!canStart || flow?.stage === stage) return
     const activated = ++versionRef.current
     if (flow) {
-      apply(planStageJump(flow, stage, focus), 'move')
+      apply(planStageJump(flow, stage, focus, adaptedTarget), 'move')
       // A direct jump keeps the selected card and stage, but refreshes its evidence.
       const recommendation = await loadRecommendation(flow.anchorCardId, 0, flow.cycle, deck, flow.completedAnchorIds)
       if (versionRef.current === activated) loaded(recommendation)
@@ -129,7 +130,7 @@ export function usePracticeFlowControls(
     if (versionRef.current !== activated) return
     loaded(recommendation)
     if (!recommendation) return
-    apply(planFlowAtStage(card, stage, createRunId(), focus), 'start')
+    apply(planFlowAtStage(card, stage, createRunId(), focus, adaptedTarget), 'start')
   }
 
   return { start, stop, advance, activateStage, statusText: flowStatusText(flow, flowState.mastery, flowState.recommendationLoading, flowState.recommendationError) }

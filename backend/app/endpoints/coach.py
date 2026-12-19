@@ -2,6 +2,9 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket
 from fastapi.responses import StreamingResponse
 
 from app.models import (
+    AdaptTargetRequest,
+    AdaptTargetResponse,
+    CardVariantResetResponse,
     FlowMicroDrillRequest,
     FlowMicroDrillResponse,
     FlowControlRequest,
@@ -22,7 +25,7 @@ from app.models import (
 )
 from app.services import inline_completion_service, live_coach_service, micro_drill_service, sliding_window_ladder_service
 from app.services import coach_orchestration_service, flow_control, history_service
-from app.services import problem_practice_service
+from app.services import problem_practice_service, target_adaptation_service
 
 router = APIRouter(prefix="/api/coach", tags=["coach"])
 
@@ -122,3 +125,13 @@ async def coach_sliding_window_ladder(body: SlidingWindowLadderRequest):
         return await sliding_window_ladder_service.generate_ladder_question(body)
     except sliding_window_ladder_service.LadderGenerationError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@router.post("/adapt-target", response_model=AdaptTargetResponse)
+async def coach_adapt_target(body: AdaptTargetRequest):
+    return await target_adaptation_service.adapt_target(body)
+
+
+@router.delete("/card-variant/{card_id}", response_model=CardVariantResetResponse)
+async def coach_reset_card_variant(card_id: str):
+    return await target_adaptation_service.reset_card_variant(card_id)

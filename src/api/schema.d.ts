@@ -303,6 +303,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/coach/adapt-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Coach Adapt Target */
+        post: operations["coach_adapt_target_api_coach_adapt_target_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/coach/card-variant/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Coach Reset Card Variant */
+        delete: operations["coach_reset_card_variant_api_coach_card_variant__card_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/coach/flow-control": {
         parameters: {
             query?: never;
@@ -620,6 +654,63 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdaptTargetRequest */
+        AdaptTargetRequest: {
+            /**
+             * Allowllm
+             * @default true
+             */
+            allowLlm?: boolean;
+            /** Cardid */
+            cardId: string;
+            /**
+             * Cardtitle
+             * @default
+             */
+            cardTitle?: string;
+            /**
+             * Learnercode
+             * @default
+             */
+            learnerCode?: string;
+            /**
+             * Llmprovider
+             * @default
+             */
+            llmProvider?: string;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt?: string;
+            /** Referencetarget */
+            referenceTarget: string;
+        };
+        /** AdaptTargetResponse */
+        AdaptTargetResponse: {
+            /**
+             * Adaptedby
+             * @default none
+             * @enum {string}
+             */
+            adaptedBy?: "none" | "naming" | "idiom";
+            /** Adaptedtarget */
+            adaptedTarget: string;
+            /** Namingmap */
+            namingMap?: {
+                [key: string]: string;
+            };
+            /**
+             * Reason
+             * @default
+             */
+            reason?: string;
+            /**
+             * Viable
+             * @default true
+             */
+            viable?: boolean;
+        };
         /** AdminAlgorithm */
         AdminAlgorithm: {
             /** Name */
@@ -731,6 +822,8 @@ export interface components {
         AttemptCreate: {
             /** Activityformat */
             activityFormat?: ("recall" | "multiple-choice" | "code-completion") | null;
+            /** Adaptedtarget */
+            adaptedTarget?: string | null;
             /** Cardid */
             cardId: string;
             /** Cardtitle */
@@ -797,6 +890,13 @@ export interface components {
             successful: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** CardVariantResetResponse */
+        CardVariantResetResponse: {
+            /** Cardid */
+            cardId: string;
+            /** Reset */
+            reset: boolean;
         };
         /** CoachPracticeHistoryEntry */
         CoachPracticeHistoryEntry: {
@@ -3227,6 +3327,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PracticeSettings"];
+                };
+            };
+        };
+    };
+    coach_adapt_target_api_coach_adapt_target_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdaptTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdaptTargetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    coach_reset_card_variant_api_coach_card_variant__card_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardVariantResetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

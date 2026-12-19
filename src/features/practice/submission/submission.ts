@@ -30,6 +30,7 @@ export type SubmissionDraft = {
   supportLayer?: SupportLayer
   liveCoachUsed?: boolean
   liveCoachSessionId?: number | null
+  adaptedTarget?: string | null
   /** The flow context, or null outside a flow. */
   flowSignals?: Record<string, unknown> | null
   llmProvider: string
@@ -67,6 +68,7 @@ export function buildAttemptBody(draft: SubmissionDraft): AttemptBody {
     signals: draft.flowSignals ? { flow: draft.flowSignals } : {},
     liveCoachUsed: draft.liveCoachUsed ?? false,
     liveCoachSessionId: draft.liveCoachSessionId ?? undefined,
+    adaptedTarget: draft.adaptedTarget ?? undefined,
     llmProvider: draft.llmProvider,
   }
 }
