@@ -191,7 +191,7 @@ sequenceDiagram
   Note over DB: The next submission in that modality reads the new definition.
 ```
 
-Settings (`GET/PUT /api/admin/settings/{section}`) work the same way: one versioned `app_setting` row per section, 422 with field errors, 409 if stale. The pipeline and generators read them on each request; the practice screen reads its section from `/api/catalog/practice-settings`.
+Settings (`GET/PUT /api/admin/settings/{section}`) work the same way: one versioned `app_setting` row per section, 422 with field errors, 409 if stale. The pipeline and generators read them on each request; the practice screen reads its section from `/api/catalog/practice-settings` and Journey reads its section from `/api/catalog/journey-settings`.
 
 ## Drill generation (for completeness)
 

@@ -163,6 +163,9 @@
           "grading": {
             "$ref": "#/components/schemas/SettingsSection"
           },
+          "journey": {
+            "$ref": "#/components/schemas/SettingsSection"
+          },
           "practice": {
             "$ref": "#/components/schemas/SettingsSection"
           }
@@ -170,7 +173,8 @@
         "required": [
           "grading",
           "generation",
-          "practice"
+          "practice",
+          "journey"
         ],
         "title": "AdminSettings",
         "type": "object"
@@ -2048,6 +2052,22 @@
           }
         },
         "title": "InlineCompletionResponse",
+        "type": "object"
+      },
+      "JourneySettings": {
+        "additionalProperties": true,
+        "properties": {
+          "terrainShape": {
+            "default": "rectangular",
+            "enum": [
+              "rectangular",
+              "square"
+            ],
+            "title": "Terrainshape",
+            "type": "string"
+          }
+        },
+        "title": "JourneySettings",
         "type": "object"
       },
       "McqChoice": {
@@ -4866,6 +4886,28 @@
         "summary": "Create Attempt",
         "tags": [
           "attempts"
+        ]
+      }
+    },
+    "/api/catalog/journey-settings": {
+      "get": {
+        "description": "How Journey's 3D terrain is shaped, set on /admin.",
+        "operationId": "get_journey_settings_api_catalog_journey_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Journey Settings",
+        "tags": [
+          "catalog"
         ]
       }
     },

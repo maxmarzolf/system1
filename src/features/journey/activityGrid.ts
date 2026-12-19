@@ -1,6 +1,6 @@
 /**
- * Lays daily activity out like a calendar grid: one column per week (Sunday first),
- * one row per weekday. Only places days; the counts come from the server.
+ * Daily activity as the server sends it, and the calendar/date readings Journey's 3D terrain takes from it
+ * (weeks × weekdays for the rectangular grid, and row dates / month tinting for the square grid).
  */
 
 export type DailyWorkSegment = {
@@ -26,6 +26,7 @@ export type DailyWorkAlgorithm = {
 
 const weekday = (date: string) => new Date(`${date}T12:00:00`).getDay()
 const monthFormatter = new Intl.DateTimeFormat(undefined, { month: 'short' })
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 /** Weeks of seven slots, Sunday to Saturday; ``null`` before the first day and after the last. */
 export function activityWeeks(days: DailyWorkDay[]): (DailyWorkDay | null)[][] {
@@ -53,6 +54,12 @@ export function monthLabels(weeks: (DailyWorkDay | null)[][]): { week: number; l
   })
   return labels
 }
+
+/** A compact date, such as "Mar 4". */
+export const shortDate = (date: string) => shortDateFormatter.format(new Date(`${date}T12:00:00`))
+
+/** Months counted across years, so neighbouring months always differ by one. */
+export const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
 
 /** The algorithms a day had work in, and its total. */
 export const dayWork = (day: DailyWorkDay) => ({

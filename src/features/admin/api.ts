@@ -1,6 +1,6 @@
 import { api, ApiError, queryClient, unwrap } from '@/api/client'
 import type { Modality } from '@/shared/modality'
-import { queryKeys, type PracticeSettings } from '@/api/queries'
+import { queryKeys, type JourneySettings, type PracticeSettings } from '@/api/queries'
 
 export type SignalPrimitive = 'choice' | 'score' | 'noul'
 export type SignalRole = 'dimension' | 'modifier' | 'diagnostic'
@@ -210,7 +210,7 @@ export const draftFromSignal = (signal: AdminSignal): SignalDraft => ({
 })
 
 
-// ─── Server-side settings (grading, generation, practice) ───
+// ─── Server-side settings (grading, generation, practice, journey) ───
 
 export type GradingSettings = {
   feedbackModalities: Modality[]
@@ -231,6 +231,7 @@ export type AdminSettings = {
   grading: SettingsSection<GradingSettings>
   generation: SettingsSection<GenerationSettings>
   practice: SettingsSection<PracticeSettings>
+  journey: SettingsSection<JourneySettings>
 }
 
 export type SettingsKey = keyof AdminSettings
@@ -242,6 +243,7 @@ export const saveSettingsSection = async <K extends SettingsKey>(section: K, val
     await api.PUT('/api/admin/settings/{section}', { params: { path: { section } }, body: { value, version } }),
   ) as unknown as AdminSettings[K]
   if (section === 'practice') queryClient.setQueryData(queryKeys.practiceSettings, saved.value)
+  if (section === 'journey') queryClient.setQueryData(queryKeys.journeySettings, saved.value)
   return saved
 }
 

@@ -38,7 +38,9 @@ def stored(monkeypatch):
 
 async def test_never_saved_sections_use_their_defaults(stored) -> None:
     everything = await service.all_settings()
-    assert {key: section["version"] for key, section in everything.items()} == {"grading": 0, "generation": 0, "practice": 0}
+    assert {key: section["version"] for key, section in everything.items()} == {
+        "grading": 0, "generation": 0, "practice": 0, "journey": 0,
+    }
     assert everything["grading"]["value"] == {
         "feedbackModalities": ["total-recall", "microdrill", "ladder"], "nearMissThreshold": 75.0, "lowConfidenceThreshold": 0.6, "competencyDecayPerDay": 0.02, "competencyFreeFallDays": 10,
     }
@@ -46,6 +48,7 @@ async def test_never_saved_sections_use_their_defaults(stored) -> None:
         "mcqQuestionCount": 5, "playlistOrder": "mastery",
         "ghostScriptEnabled": True, "disabledModalities": [], "disabledAlgorithms": [],
     }
+    assert everything["journey"]["value"] == {"terrainShape": "rectangular"}
     assert everything["generation"]["value"]["mcqModels"]["claude"] == app_config.coach_mcq_anthropic_model
 
 
@@ -96,22 +99,30 @@ async def test_the_pipeline_reads_grading_settings(stored) -> None:
 def test_settings_endpoints(stored) -> None:
     with TestClient(create_app()) as client:
         practice = client.get("/api/catalog/practice-settings")
+        journey_before = client.get("/api/catalog/journey-settings")
         everything = client.get("/api/admin/settings")
         saved = client.put("/api/admin/settings/practice", json={"value": {"mcqQuestionCount": 3, "ghostScriptEnabled": False}, "version": 0})
         stale = client.put("/api/admin/settings/practice", json={"value": {"mcqQuestionCount": 4}, "version": 0})
         invalid = client.put("/api/admin/settings/practice", json={"value": {"playlistOrder": "chaos"}, "version": 1})
         after = client.get("/api/catalog/practice-settings")
+        saved_journey = client.put("/api/admin/settings/journey", json={"value": {"terrainShape": "square"}, "version": 0})
+        invalid_journey = client.put("/api/admin/settings/journey", json={"value": {"terrainShape": "hex"}, "version": 1})
+        journey_after = client.get("/api/catalog/journey-settings")
 
     assert practice.json() == {
         "mcqQuestionCount": 5, "playlistOrder": "mastery",
         "ghostScriptEnabled": True, "disabledModalities": [], "disabledAlgorithms": [],
     }
-    assert set(everything.json()) == {"grading", "generation", "practice"}
+    assert journey_before.json() == {"terrainShape": "rectangular"}
+    assert set(everything.json()) == {"grading", "generation", "practice", "journey"}
     assert saved.status_code == 200 and saved.json()["version"] == 1
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "conflict"
     assert invalid.status_code == 422 and "playlistOrder" in invalid.json()["detail"]["errors"]
     assert after.json()["mcqQuestionCount"] == 3
     assert after.json()["ghostScriptEnabled"] is False
+    assert saved_journey.status_code == 200 and saved_journey.json() == {"value": {"terrainShape": "square"}, "version": 1}
+    assert invalid_journey.status_code == 422 and "terrainShape" in invalid_journey.json()["detail"]["errors"]
+    assert journey_after.json() == {"terrainShape": "square"}
 
 
 async def _db_round_trip() -> tuple[int, int, dict]:

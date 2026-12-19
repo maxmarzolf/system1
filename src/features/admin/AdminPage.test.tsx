@@ -14,7 +14,7 @@ import {
   type SignalAdminCatalog,
 } from './api'
 import { ThemeProvider } from '@/app/theme'
-import { usePracticeSettings } from '@/api/queries'
+import { useJourneySettings, usePracticeSettings } from '@/api/queries'
 import { mockFetch } from '@/test/fetch'
 
 const signal = (overrides: Partial<AdminSignal> = {}): AdminSignal => ({
@@ -82,11 +82,17 @@ const SETTINGS = {
     version: 2,
   },
   practice: { value: { mcqQuestionCount: 5, playlistOrder: 'mastery', ghostScriptEnabled: true, disabledModalities: [], disabledAlgorithms: [] }, version: 0 },
+  journey: { value: { terrainShape: 'rectangular' }, version: 0 },
 }
 
 const PracticeSettingsReader = () => {
   const { data } = usePracticeSettings()
   return <output data-testid="ghost-script-setting">{data?.ghostScriptEnabled ? 'on' : 'off'}</output>
+}
+
+const JourneySettingsReader = () => {
+  const { data } = useJourneySettings()
+  return <output data-testid="terrain-shape-setting">{data?.terrainShape ?? 'loading'}</output>
 }
 
 function routes(overrides: { catalogStatus?: number; write?: { status: number; body: unknown } } = {}) {
@@ -122,6 +128,7 @@ function routes(overrides: { catalogStatus?: number; write?: { status: number; b
     }) },
     { match: '/api/admin/settings', method: 'GET', body: SETTINGS },
     { match: '/api/catalog/practice-settings', body: SETTINGS.practice.value },
+    { match: '/api/catalog/journey-settings', body: SETTINGS.journey.value },
     { method: 'PUT', match: '/api/admin/settings/', status, respond: (url, init) => {
       record(url, init)
       return overrides.write?.body ?? { value: JSON.parse(String(init?.body)).value, version: 1 }
@@ -528,8 +535,9 @@ describe('AdminPage: code modalities and settings', () => {
 
   it('edits server settings section by section', async () => {
     const { sent } = routes()
-    render(<PracticeSettingsReader />)
+    render(<><PracticeSettingsReader /><JourneySettingsReader /></>)
     await waitFor(() => expect(screen.getByTestId('ghost-script-setting')).toHaveTextContent('on'))
+    await waitFor(() => expect(screen.getByTestId('terrain-shape-setting')).toHaveTextContent('rectangular'))
     renderAdmin('/admin?view=settings')
     const grading = (await screen.findByText('How answers are graded')).closest('section') as HTMLElement
     expect(within(grading).getByText('Defaults (never saved)')).toBeInTheDocument()
@@ -566,6 +574,17 @@ describe('AdminPage: code modalities and settings', () => {
       value: { ghostScriptEnabled: false, disabledModalities: ['ghost-rep'], disabledAlgorithms: ['heap'] },
     })
     expect(screen.getByTestId('ghost-script-setting')).toHaveTextContent('off')
+
+    const journey = screen.getByText('How Journey is shaped').closest('section') as HTMLElement
+    expect(within(journey).getByLabelText(/^Terrain shape/)).toHaveValue('rectangular')
+    await userEvent.selectOptions(within(journey).getByLabelText(/^Terrain shape/), 'square')
+    await userEvent.click(within(journey).getByRole('button', { name: 'Save journey' }))
+    await within(journey).findByText('Saved. Applies from the next request.')
+    expect(sent.at(-1)).toMatchObject({
+      method: 'PUT', url: expect.stringContaining('/api/admin/settings/journey'),
+      body: { value: { terrainShape: 'square' }, version: 0 },
+    })
+    expect(screen.getByTestId('terrain-shape-setting')).toHaveTextContent('square')
   })
 
   it('reports settings conflicts and load failures', async () => {

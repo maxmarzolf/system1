@@ -14,6 +14,7 @@ export const queryKeys = {
   historySubmissions: (date: string | null, algorithms: string[], tz: string) => ['history', 'submissions', date, algorithms, tz] as const,
   competencyTerrain: (tz: string) => ['history', 'competency', tz] as const,
   practiceSettings: ['catalog', 'practice-settings'] as const,
+  journeySettings: ['catalog', 'journey-settings'] as const,
 }
 
 export type PlaylistOrder = 'curated' | 'google-15' | 'solution-length' | 'family' | 'difficulty' | 'mastery'
@@ -40,6 +41,29 @@ export function usePracticeSettings() {
       queryKey: queryKeys.practiceSettings,
       queryFn: async ({ signal }) =>
         unwrap(await api.GET('/api/catalog/practice-settings', { signal })) as unknown as PracticeSettings,
+      staleTime: 60_000,
+    },
+    queryClient,
+  )
+}
+
+export type TerrainShape = 'rectangular' | 'square'
+
+/** How Journey's 3D daily work terrain is shaped, set on /admin (server-side). */
+export type JourneySettings = {
+  terrainShape: TerrainShape
+}
+
+export const DEFAULT_JOURNEY_SETTINGS: JourneySettings = {
+  terrainShape: 'rectangular',
+}
+
+export function useJourneySettings() {
+  return useQuery(
+    {
+      queryKey: queryKeys.journeySettings,
+      queryFn: async ({ signal }) =>
+        unwrap(await api.GET('/api/catalog/journey-settings', { signal })) as unknown as JourneySettings,
       staleTime: 60_000,
     },
     queryClient,

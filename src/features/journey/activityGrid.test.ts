@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityWeeks, dayWork, monthLabels } from './activityGrid'
+import { activityWeeks, dayWork, monthIndex, monthLabels, shortDate } from './activityGrid'
 
 const day = (date: string, count = 0) => ({ date, segments: count ? [{ slug: 'heap', count }] : [] })
 const range = (from: string, days: number) =>
@@ -38,6 +38,21 @@ describe('monthLabels', () => {
     expect(monthLabels(activityWeeks(range('2026-03-04', 6)))).toEqual([
       { week: 0, label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(new Date('2026-03-04T12:00:00')) },
     ])
+  })
+})
+
+describe('monthIndex', () => {
+  it('moves by one between neighbouring months, across a year too', () => {
+    expect(monthIndex('2026-03-31')).toBe(monthIndex('2026-03-01'))
+    expect(monthIndex('2027-01-01') - monthIndex('2026-12-31')).toBe(1)
+  })
+})
+
+describe('shortDate', () => {
+  it('names the calendar day without shifting it by time zone', () => {
+    expect(shortDate('2026-03-04')).toBe(
+      new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(2026, 2, 4)),
+    )
   })
 })
 

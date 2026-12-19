@@ -1,16 +1,22 @@
 /**
- * Lays daily work activity out on the 3D terrain grid: weeks left-to-right along X,
- * weekdays Sunday-to-Saturday along Z, and submission count rising vertically along Y
- * on a gently damped square-root curve. Kept free of three.js for testing.
+ * Lays daily work activity out on the 3D terrain grid: either rectangular (weeks left-to-right
+ * along X, weekdays Sunday-to-Saturday along Z) or square (consecutive days from the top left,
+ * 15–20 to a row), with submission count rising vertically along Y on a gently damped square-root
+ * curve. Kept free of three.js for testing.
  */
+import type { TerrainShape } from '@/api/queries'
 import {
   activityWeeks,
   dayWork,
+  monthIndex,
   monthLabels,
+  shortDate,
   type DailyWorkActivity,
   type DailyWorkAlgorithm,
   type DailyWorkDay,
 } from '../activityGrid'
+
+export type { TerrainShape }
 
 export const TILE_PITCH = 0.78
 export const MIN_COLUMN_HEIGHT = 0.35
@@ -18,9 +24,12 @@ export const MAX_COLUMN_HEIGHT = 6.2
 /** Reference ceiling so a sparse year doesn't turn a 1-submission day into a skyscraper. */
 export const HEIGHT_SCALE_FLOOR = 16
 export const WEEKDAY_ROWS = 7
+/** A square-grid row holds between these many days; the number closest to a square overall wins. */
+export const MIN_ROW_DAYS = 15
+export const MAX_ROW_DAYS = 20
 
 export type DailyWorkTile = {
-  /** Calendar slot index (column * 7 + row). */
+  /** Index inside ``tiles``: calendar slot (column * 7 + row) when rectangular, or day order when square. */
   slot: number
   /** Index inside ``columns`` when practised, otherwise null. */
   columnIndex: number | null
@@ -29,14 +38,19 @@ export type DailyWorkTile = {
   x: number
   z: number
   day: DailyWorkDay | null
+  /** Alternates each calendar month in the square grid so months stay visible without breaking rows. */
+  tinted: boolean
   count: number
   slugs: string[]
   height: number
 }
 
 export type DailyWorkTerrainLayout = {
+  shape: TerrainShape
   weeks: (DailyWorkDay | null)[][]
   weekCount: number
+  columnCount: number
+  rowCount: number
   width: number
   depth: number
   maxCount: number
@@ -46,6 +60,17 @@ export type DailyWorkTerrainLayout = {
   tiles: DailyWorkTile[]
   columns: DailyWorkTile[]
   months: { week: number; x: number; label: string }[]
+  /** Each row's first date in the square grid. */
+  rowLabels: { z: number; label: string }[]
+}
+
+/** Days per row that make the whole grid closest to a square. */
+export function rowDays(dayCount: number): number {
+  let best = MIN_ROW_DAYS
+  for (let days = MIN_ROW_DAYS + 1; days <= MAX_ROW_DAYS; days += 1) {
+    if (Math.abs(dayCount / days - days) < Math.abs(dayCount / best - best)) best = days
+  }
+  return best
 }
 
 /**
@@ -154,13 +179,72 @@ export function practisedAlgorithms(
   }))
 }
 
-export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTerrainLayout {
+function squareTerrainLayout(activity: DailyWorkActivity): DailyWorkTerrainLayout {
+  const { days } = activity
+  const columnCount = days.length ? rowDays(days.length) : 0
+  const rowCount = columnCount ? Math.ceil(days.length / columnCount) : 0
+  const work = days.map(dayWork)
+  const maxCount = work.reduce((max, { total }) => Math.max(max, total), 0)
+
+  const xOf = (column: number) => (column - (columnCount - 1) / 2) * TILE_PITCH
+  const zOf = (row: number) => (row - (rowCount - 1) / 2) * TILE_PITCH
+
+  const columns: DailyWorkTile[] = []
+  const tiles = days.map((day, slot): DailyWorkTile => {
+    const column = slot % columnCount
+    const row = Math.floor(slot / columnCount)
+    const { total: count, slugs } = work[slot]
+    const tile: DailyWorkTile = {
+      slot,
+      columnIndex: count > 0 ? columns.length : null,
+      column,
+      row,
+      x: xOf(column),
+      z: zOf(row),
+      day,
+      tinted: monthIndex(day.date) % 2 === 1,
+      count,
+      slugs,
+      height: columnHeight(count, maxCount),
+    }
+    if (count > 0) columns.push(tile)
+    return tile
+  })
+
+  return {
+    shape: 'square',
+    weeks: [],
+    weekCount: 0,
+    columnCount,
+    rowCount,
+    width: columnCount * TILE_PITCH,
+    depth: rowCount * TILE_PITCH,
+    maxCount,
+    maxHeight: columnHeight(maxCount, maxCount),
+    totalSubmissions: work.reduce((sum, { total }) => sum + total, 0),
+    activeDays: columns.length,
+    tiles,
+    columns,
+    months: [],
+    rowLabels: tiles.filter((tile) => tile.column === 0).map((tile) => ({ z: tile.z, label: shortDate(tile.day!.date) })),
+  }
+}
+
+export function dailyWorkTerrainLayout(
+  activity: DailyWorkActivity,
+  shape: TerrainShape = 'rectangular',
+): DailyWorkTerrainLayout {
+  if (shape === 'square') return squareTerrainLayout(activity)
+
   const weeks = activityWeeks(activity.days)
   const weekCount = weeks.length
   if (!weekCount) {
     return {
+      shape: 'rectangular',
       weeks,
       weekCount: 0,
+      columnCount: 0,
+      rowCount: 0,
       width: 0,
       depth: 0,
       maxCount: 0,
@@ -170,6 +254,7 @@ export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTe
       tiles: [],
       columns: [],
       months: [],
+      rowLabels: [],
     }
   }
 
@@ -209,6 +294,7 @@ export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTe
         x: xOf(column),
         z: zOf(row),
         day,
+        tinted: false,
         count,
         slugs,
         height,
@@ -219,8 +305,11 @@ export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTe
   }
 
   return {
+    shape: 'rectangular',
     weeks,
     weekCount,
+    columnCount: weekCount,
+    rowCount: WEEKDAY_ROWS,
     width: weekCount * TILE_PITCH,
     depth: WEEKDAY_ROWS * TILE_PITCH,
     maxCount,
@@ -230,5 +319,6 @@ export function dailyWorkTerrainLayout(activity: DailyWorkActivity): DailyWorkTe
     tiles,
     columns,
     months: monthLabels(weeks).map(({ week, label }) => ({ week, x: xOf(week), label })),
+    rowLabels: [],
   }
 }

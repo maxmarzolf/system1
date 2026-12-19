@@ -8,7 +8,7 @@ than silently dropped; declare it here to make it part of the contract.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -289,6 +289,7 @@ class AdminSettings(ApiModel):
     grading: SettingsSection
     generation: SettingsSection
     practice: SettingsSection
+    journey: SettingsSection
 
 
 class PracticeSettings(ApiModel):
@@ -297,6 +298,10 @@ class PracticeSettings(ApiModel):
     ghostScriptEnabled: bool
     disabledModalities: list[str] = []
     disabledAlgorithms: list[str] = []
+
+
+class JourneySettings(ApiModel):
+    terrainShape: Literal["rectangular", "square"] = "rectangular"
 
 
 class SignalResultJson(ApiModel):

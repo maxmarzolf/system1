@@ -96,9 +96,10 @@ const submissions = (url: string) => {
 }
 
 describe('JourneyPage', () => {
-  const routes = (overrides: Record<string, unknown> = {}) =>
+  const routes = (overrides: Record<string, unknown> = {}, journeySettings: Record<string, unknown> = { body: { terrainShape: 'rectangular' } }) =>
     mockFetch([
       { match: '/api/coach/provider-default', body: { provider: 'openai' } },
+      { match: '/api/catalog/journey-settings', ...journeySettings },
       { match: '/api/history/competency', body: competencyTerrain() },
       { match: '/api/history/submissions', respond: submissions },
       { match: '/api/skill-map-overview', body: overview, ...overrides },
@@ -176,5 +177,17 @@ describe('JourneyPage', () => {
     routes({ status: 500 })
     renderJourney()
     expect(await screen.findByRole('alert')).toHaveTextContent('500')
+  })
+
+  it('uses the square terrain layout when configured in Admin settings, and falls back to rectangular on error', async () => {
+    routes({}, { body: { terrainShape: 'square' } })
+    const { unmount } = renderJourney()
+    expect(await screen.findByRole('group', { name: /across 3 days/ })).toBeInTheDocument()
+    unmount()
+
+    queryClient.clear()
+    routes({}, { status: 500 })
+    renderJourney()
+    expect(await screen.findByRole('group', { name: /across 1 week/ })).toBeInTheDocument()
   })
 })

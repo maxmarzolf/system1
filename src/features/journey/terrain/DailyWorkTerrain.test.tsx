@@ -9,7 +9,7 @@ import { queryClient } from '@/api/client'
 import { ThemeProvider, useTheme } from '@/app/theme'
 import { competencyTerrain } from '@/test/competency'
 import { mockFetch } from '@/test/fetch'
-import type { DailyWorkActivity, DailyWorkAlgorithm } from '../activityGrid'
+import { shortDate, type DailyWorkActivity, type DailyWorkAlgorithm } from '../activityGrid'
 
 // A WebGL renderer that draws nothing: the scene, camera, controls and raycasting are real three.js.
 const renderers: FakeRenderer[] = []
@@ -240,6 +240,57 @@ describe('DailyWorkTerrain', () => {
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(new THREE.Vector2(midPoint.x, midPoint.y), camera)
     expect(raycaster.intersectObject(columns)[0]?.instanceId).toBe(1)
+  })
+
+  it('renders a near-square consecutive-day grid with row date labels when shape is square', () => {
+    const activity: DailyWorkActivity = {
+      windowEnd: '2027-02-28',
+      days: Array.from({ length: 365 }, (_, index) => ({
+        date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
+        segments: index === 0 || index === 364 ? [{ slug: 'heap', count: index === 364 ? 12 : 2 }] : [],
+      })),
+    }
+    renderTerrain({ activity, algorithmOrder: sampleAlgorithms, shape: 'square' })
+    expect(screen.getByRole('group', { name: /across 365 days/ })).toBeInTheDocument()
+    runFrames(0)
+    runFrames(performance.now() + 2000)
+
+    const scene = renderers[0].scene!
+    const camera = renderers[0].camera!
+    scene.updateMatrixWorld(true)
+    camera.updateMatrixWorld(true)
+
+    const tileFrames = scene.getObjectByName('daily-work-tile-frames') as THREE.InstancedMesh
+    const tileFills = scene.getObjectByName('daily-work-tile-fills') as THREE.InstancedMesh
+    expect(tileFrames.count).toBe(365)
+    expect(context2d.fillText).toHaveBeenCalledWith(shortDate('2026-03-01'), expect.any(Number), expect.any(Number))
+    expect(context2d.fillText).toHaveBeenCalledWith('12 peak', expect.any(Number), expect.any(Number))
+
+    // Alternate calendar months tint the empty floor tiles (Mar 31 vs Apr 1).
+    const marchEmpty = new THREE.Color()
+    const aprilEmpty = new THREE.Color()
+    tileFills.getColorAt(30, marchEmpty)
+    tileFills.getColorAt(31, aprilEmpty)
+    expect(marchEmpty.equals(aprilEmpty)).toBe(false)
+
+    // Full year fits inside view with day 0 at top-left, row end at right, last day below.
+    const first = new THREE.Matrix4()
+    const rowEnd = new THREE.Matrix4()
+    const last = new THREE.Matrix4()
+    tileFrames.getMatrixAt(0, first)
+    tileFrames.getMatrixAt(18, rowEnd)
+    tileFrames.getMatrixAt(tileFrames.count - 1, last)
+    const [firstPoint, rowEndPoint, lastPoint] = [first, rowEnd, last].map((matrix) =>
+      new THREE.Vector3().setFromMatrixPosition(matrix).project(camera),
+    )
+    for (const point of [firstPoint, rowEndPoint, lastPoint]) {
+      expect(Math.abs(point.x)).toBeLessThan(1)
+      expect(Math.abs(point.y)).toBeLessThan(1)
+    }
+    expect(firstPoint.x).toBeLessThan(0)
+    expect(firstPoint.y).toBeGreaterThan(0)
+    expect(rowEndPoint.x).toBeGreaterThan(0)
+    expect(lastPoint.y).toBeLessThan(0)
   })
 
   it('hovers columns and empty tiles, distinguishes clicks from orbit drags, and highlights inspectedDate', async () => {

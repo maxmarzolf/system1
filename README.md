@@ -3,9 +3,9 @@
 System 1 is a practice app for coding-interview algorithms. You recall code from memory, get graded, and track where you're weak over time.
 
 - **Practice** (`/practice`): recall a card's code from memory, or answer multiple-choice questions (MCQs). Cmd/Ctrl + double arrows selects Total Recall (↑), Microdrill (←), Ghost (→), or MCQ (↓); the navbar shows which is on. From any other page, Cmd/Ctrl + Enter starts an adaptive Flow at Coach's recommended modality. Optional supports: Ghost Reps (type over the target), Inline notes, AI completion, a Sliding Window Ladder, and adaptive **flows** that mix all four modalities.
-- **Journey** (`/`, the home page): a single full-viewport 3D *daily work terrain* (weeks across, weekdays deep, extruded column height and color showing submissions per day) with floating frosted HUDs for algorithm filtering, live **Competency** (overall score/trend, weakest-first rankings, history graphs, signals, and `Practise` links), and 3D-tethered submission inspection (full stored evaluations and traces on any clicked day).
+- **Journey** (`/`, the home page): a single full-viewport 3D *daily work terrain* (weeks across, weekdays deep by default, or consecutive days in a near-square grid via Admin → Settings; extruded column height and color showing submissions per day) with floating frosted HUDs for algorithm filtering, live **Competency** (overall score/trend, weakest-first rankings, history graphs, signals, and `Practise` links), and 3D-tethered submission inspection (full stored evaluations and traces on any clicked day).
 - **Tune** (`/tune`): personal preferences: choose the core algorithm families in random practice decks, code editor, AI completion, hotkeys.
-- **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults and Total Recall ghost script visibility.
+- **Admin** (`/admin`): configure grading and generation. For each modality, edit the correctness question and the signals Jev uses, and try a draft against a stored item; under Settings, edit grading thresholds, written feedback, code style for generated cards, MCQ models, practice defaults, Total Recall ghost script visibility, and Journey's terrain shape (rectangular vs square).
 
 Grading:
 
@@ -119,8 +119,9 @@ Docs ([index](docs/README.md)):
 | PUT | `/api/admin/signals/{modality}/{key}`, `/api/admin/signals/{modality}/directive` | Edit a signal; edit the correctness question |
 | POST | `/api/admin/signals/{modality}/{key}/archive`, `/restore` | Archive or restore |
 | POST, GET | `/api/admin/signals/{modality}/preview`, `/try`, `/samples`, `/revisions/{subject}` | Preview the Jev question; try a draft; sample stored items; change history |
-| GET, PUT | `/api/admin/settings`, `/api/admin/settings/{section}` | Read all settings; save one section (`grading`, `generation`, `practice`) |
+| GET, PUT | `/api/admin/settings`, `/api/admin/settings/{section}` | Read all settings; save one section (`grading`, `generation`, `practice`, `journey`) |
 | GET | `/api/catalog/practice-settings` | The practice section, for the practice screen |
+| GET | `/api/catalog/journey-settings` | The journey section, for the Journey terrain |
 | POST | `/api/admin/reset-practice-history` | Clear submissions and generated problems |
 
 ## Testing

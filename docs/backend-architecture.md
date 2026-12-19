@@ -140,7 +140,7 @@ Every `core/llm` call logs its provider, model, latency and tokens at INFO. Insi
 
 `signal_admin_service` validates every write with `domain/signal_definition_rules.py` (422 with per-field errors). It writes through `signal_definition_repository`, which checks the row's `version` (409 if stale) and appends a `signal_definition_revision`. A content change also bumps `version` and stores the new version's content in `signal_definition_version`; archive, restore and a save that changes nothing keep the number. `GET …/{key}/versions` lists them and `POST …/{key}/versions/{n}/restore` makes version n's content the next version (`directive` names the correctness question).
 
-"Try it" grades one stored item of the modality with the unsaved draft (one Jev call) and saves nothing. Settings are saved per section (`grading`, `generation`, `practice`) in `app_setting`, versioned the same way (409 if stale). There is no admin token for now.
+"Try it" grades one stored item of the modality with the unsaved draft (one Jev call) and saves nothing. Settings are saved per section (`grading`, `generation`, `practice`, `journey`) in `app_setting`, versioned the same way (409 if stale). There is no admin token for now.
 
 ### Switching modalities and algorithms off
 
@@ -155,6 +155,7 @@ Nothing is deleted: past answers still show in history and Journey. Unit tests r
 ### Reads for Journey
 
 - `GET /api/skill-map-overview?historyDays=&tz=` → `read_models/overview.get_skill_map_overview`: the 3D daily work terrain's algorithms (catalog order) and its work per algorithm per day.
+- `GET /api/catalog/journey-settings` → `app_settings_service.journey`: Journey's configured 3D terrain shape (`rectangular` or `square`).
 - `GET /api/history/submissions?date=&algorithm=&tz=` → `read_models/history.get_history_submissions`: the daily-work submissions on one local day (oldest first), for any of the `algorithm` slugs over the last year (newest first), or both, each with its stored evaluation and local `date`.
 - `GET /api/history/competency?tz=` → `read_models/history.get_competency_terrain`: competency per algorithm per day, computed by one aggregate query (`attempts_repository.fetch_competency_terrain`; see [data-flow.md](data-flow.md#3-review-journey)).
 

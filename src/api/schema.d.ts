@@ -266,6 +266,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/journey-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Journey Settings
+         * @description How Journey's 3D terrain is shaped, set on /admin.
+         */
+        get: operations["get_journey_settings_api_catalog_journey_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalog/playlists": {
         parameters: {
             query?: never;
@@ -751,6 +771,7 @@ export interface components {
         AdminSettings: {
             generation: components["schemas"]["SettingsSection"];
             grading: components["schemas"]["SettingsSection"];
+            journey: components["schemas"]["SettingsSection"];
             practice: components["schemas"]["SettingsSection"];
         } & {
             [key: string]: unknown;
@@ -1591,6 +1612,17 @@ export interface components {
              * @default
              */
             prediction?: string;
+        };
+        /** JourneySettings */
+        JourneySettings: {
+            /**
+             * Terrainshape
+             * @default rectangular
+             * @enum {string}
+             */
+            terrainShape?: "rectangular" | "square";
+        } & {
+            [key: string]: unknown;
         };
         /** McqChoice */
         McqChoice: {
@@ -3251,6 +3283,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_journey_settings_api_catalog_journey_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JourneySettings"];
                 };
             };
         };

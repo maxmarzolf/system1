@@ -1,6 +1,6 @@
-"""Server-side settings, edited on /admin and read by the graders and generators.
+"""Server-side settings, edited on /admin and read by the graders, generators, practice and Journey.
 
-Three sections, each one versioned JSON document (``app_setting``):
+Four sections, each one versioned JSON document (``app_setting``):
 
 - ``grading``: which modalities get written feedback, the near-miss threshold that bands a wrong
   answer as "close", the confidence below which Jev's correctness is flagged, and how fast
@@ -10,6 +10,8 @@ Three sections, each one versioned JSON document (``app_setting``):
 - ``practice``: what the practice screen asks for: MCQ set size and order, playlist order,
   Total Recall ghost script, and which modalities and algorithms are switched off
   (``practice_availability`` enforces them).
+- ``journey``: how Journey's 3D daily work terrain is shaped (``rectangular`` weeks × weekdays
+  or ``square`` consecutive days).
 
 A section that was never saved uses its defaults; a saved section is merged over them, so a
 setting added later gets its default until it is edited.
@@ -86,10 +88,15 @@ class PracticeSettingsModel(BaseModel):
         return sorted({slug.strip() for slug in value if slug.strip()})
 
 
+class JourneySettingsModel(BaseModel):
+    terrainShape: Literal["rectangular", "square"] = "rectangular"
+
+
 SECTIONS: dict[str, type[BaseModel]] = {
     "grading": GradingSettingsModel,
     "generation": GenerationSettingsModel,
     "practice": PracticeSettingsModel,
+    "journey": JourneySettingsModel,
 }
 
 
@@ -142,6 +149,10 @@ async def generation() -> GenerationSettingsModel:
 
 async def practice() -> PracticeSettingsModel:
     return await section("practice")  # type: ignore[return-value]
+
+
+async def journey() -> JourneySettingsModel:
+    return await section("journey")  # type: ignore[return-value]
 
 
 async def update_section(key: str, value: dict[str, Any], version: int) -> dict[str, Any]:

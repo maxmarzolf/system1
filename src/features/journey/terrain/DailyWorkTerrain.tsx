@@ -23,6 +23,7 @@ import {
   type DailyWorkTerrainLayout,
   type DailyWorkTile,
   type FilteredTileWork,
+  type TerrainShape,
 } from './terrainLayout'
 
 type Tooltip = {
@@ -169,7 +170,8 @@ function writeBoxEdges(target: Float32Array, index: number, x: number, z: number
 
 /**
  * Build the 3D daily work column terrain inside ``container`` and start rendering.
- * Weeks run left-to-right (X), weekdays Sunday-to-Saturday (Z), and submissions rise vertically (Y).
+ * Rectangular: weeks left-to-right (X), weekdays Sunday-to-Saturday (Z).
+ * Square: consecutive days left-to-right (X), rows back-to-front (Z). Submissions always rise vertically (Y).
  */
 function mountDailyWorkTerrain(
   container: HTMLDivElement,
@@ -256,6 +258,7 @@ function mountDailyWorkTerrain(
   const dimmedDayColor = backgroundColor.clone().lerp(accent, light ? 0.16 : 0.14)
   const dimmedFrameColor = frameColor.clone().lerp(accent, 0.3)
   const outOfRangeColor = backgroundColor.clone().lerp(accent, light ? 0.03 : 0.02)
+  const tintedDayColor = backgroundColor.clone().lerp(accent, light ? 0.17 : 0.15)
   const transform = new THREE.Object3D()
   for (const [index, tile] of layout.tiles.entries()) {
     transform.position.set(tile.x, 0, tile.z)
@@ -428,7 +431,7 @@ function mountDailyWorkTerrain(
         ? backgroundColor.clone().lerp(submissionColor(work.count), 0.34 + 0.18 * submissionHeat(work.count))
         : work.dimmed
           ? dimmedDayColor
-          : tile.day ? emptyDayColor : outOfRangeColor
+          : !tile.day ? outOfRangeColor : tile.tinted ? tintedDayColor : emptyDayColor
       tileFills.setColorAt(index, fill)
 
       const frame = tile.day?.date === activeSelectedDate
@@ -550,22 +553,36 @@ function mountDailyWorkTerrain(
   applyColumnGeometry()
   applyColors()
 
-  // Axis labels: months along the front edge, weekdays on the left, peak count at the scale tick.
-  const labelHeight = THREE.MathUtils.clamp(layout.width * 0.015, 0.26, 0.62)
+  // Axis labels and overview framing depend on the chosen shape (rectangular calendar vs square day grid).
+  const square = layout.shape === 'square'
+  const labelHeight = square ? 0.42 : THREE.MathUtils.clamp(layout.width * 0.015, 0.26, 0.62)
   const labels: THREE.Sprite[] = []
-  for (const month of layout.months) {
-    const label = textSprite(month.label, accent, labelHeight)
-    label.position.set(month.x, -0.04, layout.depth / 2 + labelHeight * 1.15)
-    labels.push(label)
+  let rowLabelWidth = 0
+  if (square) {
+    for (const row of layout.rowLabels) {
+      const label = textSprite(row.label, accent, labelHeight)
+      label.position.set(-layout.width / 2 - 0.35 - label.scale.x / 2, 0, row.z)
+      // Bars along the left edge lean over the dates, so draw the dates on top.
+      label.material.depthTest = false
+      label.renderOrder = 6
+      rowLabelWidth = Math.max(rowLabelWidth, label.scale.x)
+      labels.push(label)
+    }
+  } else {
+    for (const month of layout.months) {
+      const label = textSprite(month.label, accent, labelHeight)
+      label.position.set(month.x, -0.04, layout.depth / 2 + labelHeight * 1.15)
+      labels.push(label)
+    }
+    const weekdayColor = frameColor.clone().lerp(accent, 0.55)
+    for (const [row, text] of WEEKDAY_TICKS) {
+      const z = (row - (WEEKDAY_ROWS - 1) / 2) * TILE_PITCH
+      const label = textSprite(text, weekdayColor, labelHeight * 0.88)
+      label.position.set(-layout.width / 2 - labelHeight * 1.7, 0, z)
+      labels.push(label)
+    }
   }
-  const weekdayColor = frameColor.clone().lerp(accent, 0.55)
-  for (const [row, text] of WEEKDAY_TICKS) {
-    const z = (row - (WEEKDAY_ROWS - 1) / 2) * TILE_PITCH
-    const label = textSprite(text, weekdayColor, labelHeight * 0.88)
-    label.position.set(-layout.width / 2 - labelHeight * 1.7, 0, z)
-    labels.push(label)
-  }
-  const peakLabel = textSprite(`${layout.maxCount} peak`, accent, labelHeight * 0.86)
+  const peakLabel = textSprite(`${layout.maxCount} peak`, accent, square ? labelHeight : labelHeight * 0.86)
   peakLabel.position.set(tickX, layout.maxHeight + labelHeight * 0.7, tickZ)
   labels.push(peakLabel)
   for (const label of labels) {
@@ -575,13 +592,14 @@ function mountDailyWorkTerrain(
 
   columnGroup.scale.y = 0.001
 
-  // Camera framing: angled front-right elevation that fits the entire calendar box cleanly.
+  // Camera framing: raised and nearly head-on for the square grid, angled front-right elevation for the rectangular strip.
   const target = new THREE.Vector3(0, layout.maxHeight * 0.24, 0)
-  const viewDirection = new THREE.Vector3(0.32, 0.52, 0.79).normalize()
+  const viewDirection = (square ? new THREE.Vector3(0.18, 0.7, 0.69) : new THREE.Vector3(0.32, 0.52, 0.79)).normalize()
   const camRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), viewDirection).normalize()
   const camUp = new THREE.Vector3().crossVectors(viewDirection, camRight).normalize()
-  const boxHalfX = layout.width / 2 + labelHeight * 2.2
-  const boxHalfZ = layout.depth / 2 + labelHeight * 1.9
+  const boxHalfX = square ? layout.width / 2 + 0.35 + rowLabelWidth : layout.width / 2 + labelHeight * 2.2
+  const boxHalfZ = square ? layout.depth / 2 + 0.6 : layout.depth / 2 + labelHeight * 1.9
+  const verticalFit = square ? 0.92 : 0.84
   const boxMinY = -0.2
   const boxMaxY = Math.max(layout.maxHeight + labelHeight * 1.2, 1.5)
   const boxCorners = [-boxHalfX, boxHalfX].flatMap((x) =>
@@ -656,7 +674,7 @@ function mountDailyWorkTerrain(
       const rx = Math.abs(corner.dot(camRight))
       const ry = Math.abs(corner.dot(camUp))
       const rz = corner.dot(viewDirection)
-      distance = Math.max(distance, rz + rx / (0.88 * tanH), rz + ry / (0.84 * tanV))
+      distance = Math.max(distance, rz + rx / (0.88 * tanH), rz + ry / (verticalFit * tanV))
     }
     fittedDistance = distance
     controls.maxDistance = Math.max(fittedDistance * 2.2, 60)
@@ -1053,6 +1071,7 @@ function DayTooltip({ tooltip }: { tooltip: Tooltip }) {
 export default function DailyWorkTerrain({
   activity,
   algorithmOrder = [],
+  shape = 'rectangular',
   inspectedDate: controlledDate,
   onInspectDate,
   selectedAlgorithms = [],
@@ -1065,6 +1084,7 @@ export default function DailyWorkTerrain({
 }: {
   activity?: DailyWorkActivity
   algorithmOrder?: DailyWorkAlgorithm[]
+  shape?: TerrainShape
   inspectedDate?: string | null
   onInspectDate?: (date: string | null) => void
   selectedAlgorithms?: string[]
@@ -1114,7 +1134,7 @@ export default function DailyWorkTerrain({
     [algorithmOrder],
   )
   const algorithmNamesRef = useRef(algorithmNames)
-  const layout = useMemo(() => (activity ? dailyWorkTerrainLayout(activity) : null), [activity])
+  const layout = useMemo(() => (activity ? dailyWorkTerrainLayout(activity, shape) : null), [activity, shape])
   const filterOptions = useMemo(
     () => (layout ? practisedAlgorithms(layout, algorithmOrder, selectedAlgorithms) : []),
     [layout, algorithmOrder, selectedAlgorithms],
@@ -1420,7 +1440,7 @@ export default function DailyWorkTerrain({
             controllerRef.current?.setSelectedDate(inspectedDateRef.current)
           }}
           onKeyDown={onStageKeyDown}
-          aria-label={`3D daily work terrain: ${displayedDays} active day${displayedDays === 1 ? '' : 's'} and ${displayedSubmissions} submission${displayedSubmissions === 1 ? '' : 's'} across ${layout!.weekCount} week${layout!.weekCount === 1 ? '' : 's'} (peak ${layout!.maxCount} in a day).${selectedAlgorithms.length ? ` Filtered to ${selectedAlgorithms.map((slug) => algorithmNames.get(slug) ?? slug).join(', ')}.` : ''}${keyboardDate ? ` Focused ${formatCalendarDate(keyboardDate)}.` : ''} Drag to rotate, pinch or hold Ctrl or Command and scroll to zoom, click or press Enter on a practised day to inspect submissions.`}
+          aria-label={`3D daily work terrain: ${displayedDays} active day${displayedDays === 1 ? '' : 's'} and ${displayedSubmissions} submission${displayedSubmissions === 1 ? '' : 's'} across ${layout!.shape === 'square' ? `${layout!.tiles.length} day${layout!.tiles.length === 1 ? '' : 's'}` : `${layout!.weekCount} week${layout!.weekCount === 1 ? '' : 's'}`} (peak ${layout!.maxCount} in a day).${selectedAlgorithms.length ? ` Filtered to ${selectedAlgorithms.map((slug) => algorithmNames.get(slug) ?? slug).join(', ')}.` : ''}${keyboardDate ? ` Focused ${formatCalendarDate(keyboardDate)}.` : ''} Drag to rotate, pinch or hold Ctrl or Command and scroll to zoom, click or press Enter on a practised day to inspect submissions.`}
         >
           {/* Portaled to <body> so it draws above the pinned nav. */}
           {tooltip ? createPortal(<DayTooltip tooltip={tooltip} />, document.body) : null}

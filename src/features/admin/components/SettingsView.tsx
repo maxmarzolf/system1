@@ -139,6 +139,19 @@ export function SettingsView() {
           </>
         )}
       </SectionForm>
+
+      <SectionForm section="journey" settings={settings} onSaved={load} eyebrow="Journey" title="How Journey is shaped"
+        copy="Read by the Journey page for the 3D daily work terrain.">
+        {(value, set) => (
+          <SelectControl label="Terrain shape" value={value.terrainShape}
+            options={[
+              { value: 'rectangular', label: 'Rectangular (weeks × weekdays)' },
+              { value: 'square', label: 'Square (consecutive days)' },
+            ]}
+            onChange={(terrainShape) => set({ ...value, terrainShape })}
+            description="Rectangular lays weeks across and Sunday–Saturday deep; square packs consecutive days into a near-square grid." />
+        )}
+      </SectionForm>
     </>
   )
 }

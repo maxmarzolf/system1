@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DailyWorkActivity } from '../activityGrid'
+import { shortDate, type DailyWorkActivity } from '../activityGrid'
 import {
   HEIGHT_SCALE_FLOOR,
   MAX_COLUMN_HEIGHT,
@@ -9,6 +9,7 @@ import {
   dailyWorkTerrainLayout,
   filteredTileWork,
   practisedAlgorithms,
+  rowDays,
   scoreBucket,
   sectionAt,
   sectionFraction,
@@ -72,6 +73,20 @@ describe('sectionFraction', () => {
   })
 })
 
+describe('rowDays', () => {
+  it('picks the row length from 15 to 20 that is closest to a square', () => {
+    expect(rowDays(365)).toBe(19)
+    expect(rowDays(366)).toBe(19)
+    expect(rowDays(15 * 15)).toBe(15)
+    expect(rowDays(17 * 17)).toBe(17)
+  })
+
+  it('stays inside the range for very short and very long histories', () => {
+    expect(rowDays(3)).toBe(15)
+    expect(rowDays(2000)).toBe(20)
+  })
+})
+
 describe('dailyWorkTerrainLayout', () => {
   it('returns an empty layout when there are no days', () => {
     const empty = dailyWorkTerrainLayout({ windowEnd: '2026-03-01', days: [] })
@@ -128,6 +143,51 @@ describe('dailyWorkTerrainLayout', () => {
     expect(layout.maxHeight).toBeCloseTo(layout.columns[2].height)
     expect(layout.months).toHaveLength(1)
     expect(layout.months[0].x).toBeCloseTo(layout.tiles[0].x)
+    expect(layout.shape).toBe('rectangular')
+    expect(layout.rowLabels).toEqual([])
+  })
+
+  it('lays a year out in order from the top left, 19 days to a row, when square', () => {
+    const empty = dailyWorkTerrainLayout({ windowEnd: '2026-03-01', days: [] }, 'square')
+    expect(empty.shape).toBe('square')
+    expect(empty.columnCount).toBe(0)
+    expect(empty.rowCount).toBe(0)
+    expect(empty.tiles).toEqual([])
+
+    const days = Array.from({ length: 365 }, (_, index) => {
+      const date = new Date('2025-12-20T12:00:00Z')
+      date.setUTCDate(date.getUTCDate() + index)
+      return {
+        date: date.toISOString().slice(0, 10),
+        segments: index === 0 ? [{ slug: 'heap', count: 2 }] : [],
+      }
+    })
+    const layout = dailyWorkTerrainLayout({ windowEnd: days[364].date, days }, 'square')
+    expect(layout.shape).toBe('square')
+    expect([layout.columnCount, layout.rowCount]).toEqual([19, 20])
+    expect(layout.width).toBeCloseTo(19 * TILE_PITCH)
+    expect(layout.depth).toBeCloseTo(20 * TILE_PITCH)
+    expect(layout.activeDays).toBe(1)
+    expect(layout.totalSubmissions).toBe(2)
+
+    expect(layout.tiles.map((tile) => tile.day?.date)).toEqual(days.map((day) => day.date))
+    layout.tiles.forEach((tile, index) => {
+      expect([tile.row, tile.column]).toEqual([Math.floor(index / 19), index % 19])
+    })
+    const [first, second] = layout.tiles
+    expect(first.x).toBe(Math.min(...layout.tiles.map((tile) => tile.x)))
+    expect(first.z).toBe(Math.min(...layout.tiles.map((tile) => tile.z)))
+    expect(second.x - first.x).toBeCloseTo(TILE_PITCH)
+    expect(layout.tiles[19].x).toBe(first.x)
+    expect(layout.tiles[19].z - first.z).toBeCloseTo(TILE_PITCH)
+
+    // Dec 31 and Jan 1 sit side by side; only the tint changes.
+    expect(layout.tiles[12].column - layout.tiles[11].column).toBe(1)
+    expect(layout.tiles[12].tinted).not.toBe(layout.tiles[11].tinted)
+
+    expect(layout.months).toEqual([])
+    expect(layout.rowLabels).toHaveLength(20)
+    expect(layout.rowLabels[1]).toEqual({ z: layout.tiles[19].z, label: shortDate('2026-01-08') })
   })
 })
 
